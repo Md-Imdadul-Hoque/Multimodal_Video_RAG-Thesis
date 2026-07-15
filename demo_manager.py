@@ -1,0 +1,268 @@
+"""
+demo_manager.py - Save and load pre-processed video data for demo mode.
+
+Sample questions are defined HERE so they are always available,
+regardless of what was saved in demo_metadata.json.
+"""
+
+import json
+import os
+import shutil
+from typing import Tuple
+
+# ── Category display names ───────────────────────────────
+FOLDER_TO_CATEGORY = {
+    "lecture_slides": "📚 Lecture Slides",
+    "coding_tutorial": "💻 Coding Tutorial",
+    "conference_talk": "🎤 Conference Talk",
+    "documentary": "🎬 Documentary",
+    "howto_cooking": "🍳 Cooking",
+    "cooking": "🍳 Cooking",
+    "science_medical": "🔬 Science / Medical",
+    "news_report": "📰 News Report",
+    "whiteboard": "✏️ Whiteboard",
+}
+
+# ── Sample questions per category (always available) ─────
+CATEGORY_QUESTIONS = {
+    "lecture_slides": [
+        "What title or heading is shown on the slides?",
+        "What did the professor verbally explain about the main topic?",
+        "Explain the concept shown on the slide with the professor's explanation.",
+        "Which frames show key definitions or formulas?",
+        "Summarize the main points covered in this lecture.",
+    ],
+    "coding_tutorial": [
+        "What code or function is visible on the screen?",
+        "What did the instructor say about how the code works?",
+        "Explain the programming concept shown in the editor with the instructor's explanation.",
+        "What output or error is shown in the terminal or console?",
+        "What programming language and tools are used in this tutorial?",
+    ],
+    "conference_talk": [
+        "What text or title is displayed on the presentation slides?",
+        "What main argument or claim did the speaker make?",
+        "What example did the speaker give to support their point on the slides?",
+        "At what point in the video does the speaker introduce the key topic?",
+        "Summarize the conclusion of this talk.",
+    ],
+    "documentary": [
+        "Is there any text or label shown on screen during the narration?",
+        "What topic does the narrator explain in detail?",
+        "What specific example or story does the narrator describe?",
+        "Does the video mention any specific person, technology, or event?",
+        "Summarize the key points and main argument of this video.",
+    ],
+    "howto_cooking": [
+        "Is there any text overlay showing recipe name or measurements?",
+        "What ingredients does the instructor mention verbally?",
+        "What cooking steps or instructions are described in the video?",
+        "Which frames show the key preparation or cooking actions?",
+        "What dish is being prepared and how long does it take?",
+    ],
+    "cooking": [
+        "Is there any text overlay showing recipe name or measurements?",
+        "What ingredients does the instructor mention verbally?",
+        "What cooking steps or instructions are described in the video?",
+        "Which frames show the key preparation or cooking actions?",
+        "What dish is being prepared and how long does it take?",
+    ],
+    "science_medical": [
+        "What scientific concept is explained?",
+        "What diagrams or charts are shown?",
+        "What key terms are mentioned?",
+        "What process or mechanism is described?",
+        "Summarize the main finding or explanation.",
+    ],
+    "news_report": [
+        "What text is shown in the headline, ticker, or lower third?",
+        "What did the reporter or anchor say about the main story?",
+        "What location or event is discussed with on-screen graphics?",
+        "Who is mentioned or shown in this news report?",
+        "Summarize the main news story covered in this report.",
+    ],
+    "whiteboard": [
+        "What text, formula, or diagram is written on the whiteboard?",
+        "What did the teacher verbally explain about the topic?",
+        "Explain the concept drawn on the board with the teacher's verbal explanation.",
+        "What examples did the teacher give while writing on the board?",
+        "Summarize the main lesson taught in this video.",
+    ],
+}
+
+DEMO_DATA_DIR = "demo_data"
+
+
+def _get_questions_for_folder(folder_name: str) -> list:
+    """Get sample questions for a category folder (case-insensitive)."""
+    return (
+        CATEGORY_QUESTIONS.get(folder_name)
+        or CATEGORY_QUESTIONS.get(folder_name.lower())
+        or []
+    )
+
+
+def _get_display_name(folder_name: str) -> str:
+    """Get display name for a category folder (case-insensitive)."""
+    return (
+        FOLDER_TO_CATEGORY.get(folder_name)
+        or FOLDER_TO_CATEGORY.get(folder_name.lower())
+        or folder_name
+    )
+
+
+def get_demo_base_dir() -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), DEMO_DATA_DIR)
+
+
+def _find_video_file(demo_path: str) -> str:
+    """Find the video file inside a demo folder."""
+    for fname in os.listdir(demo_path):
+        if any(fname.lower().endswith(e) for e in [".mp4",".avi",".mov",".mkv",".webm"]):
+            if not fname.startswith("."):
+                return os.path.join(demo_path, fname)
+    return ""
+
+
+def scan_demo_videos() -> dict:
+    """Scan demo_data/ and return available videos organized by category."""
+    base = get_demo_base_dir()
+    catalog = {}
+
+    if not os.path.exists(base):
+        return catalog
+
+    for cat_folder in sorted(os.listdir(base)):
+        cat_path = os.path.join(base, cat_folder)
+        if not os.path.isdir(cat_path) or cat_folder.startswith(("_", ".")):
+            continue
+
+        display_name = _get_display_name(cat_folder)
+
+        for video_folder in sorted(os.listdir(cat_path)):
+            video_path = os.path.join(cat_path, video_folder)
+            metadata_file = os.path.join(video_path, "demo_metadata.json")
+
+            if os.path.isdir(video_path) and os.path.exists(metadata_file):
+                with open(metadata_file, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+
+                if display_name not in catalog:
+                    catalog[display_name] = []
+
+                index_path = os.path.join(video_path, "index_store")
+                has_index = os.path.exists(index_path) and len(os.listdir(index_path)) > 0
+                video_file = _find_video_file(video_path)
+
+                # Always use built-in questions (not from json)
+                questions = _get_questions_for_folder(cat_folder)
+
+                catalog[display_name].append({
+                    "name": meta.get("video_title", video_folder),
+                    "path": video_path,
+                    "category": display_name,
+                    "category_folder": cat_folder,
+                    "frame_count": meta.get("frame_count", 0),
+                    "frames_with_text": meta.get("frames_with_text", 0),
+                    "duration": meta.get("duration", "unknown"),
+                    "source": meta.get("source", ""),
+                    "description": meta.get("description", ""),
+                    "sample_questions": questions,
+                    "has_index": has_index,
+                    "video_file": video_file,
+                })
+
+    return catalog
+
+
+def save_demo_data(
+    category_folder, video_name, frame_metadata, video_metadata,
+    source_frames_dir, source_video_path="", video_title="",
+    source_url="", description="", sample_questions=None,
+) -> str:
+    """Save processed video data for demo use."""
+    base = get_demo_base_dir()
+    demo_dir = os.path.join(base, category_folder, video_name)
+    frames_dir = os.path.join(demo_dir, "frames")
+    os.makedirs(frames_dir, exist_ok=True)
+
+    for meta in frame_metadata:
+        src = meta["file_path"]
+        if os.path.exists(src):
+            filename = os.path.basename(src)
+            dst = os.path.join(frames_dir, filename)
+            shutil.copy2(src, dst)
+            meta["file_path"] = dst
+
+    if source_video_path and os.path.exists(source_video_path):
+        ext = os.path.splitext(source_video_path)[1]
+        video_dst = os.path.join(demo_dir, f"video{ext}")
+        if not os.path.exists(video_dst):
+            shutil.copy2(source_video_path, video_dst)
+
+    with open(os.path.join(demo_dir, "frame_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(frame_metadata, f, indent=2, ensure_ascii=False)
+
+    transcription = video_metadata.get("transcription", "")
+    with open(os.path.join(demo_dir, "transcription.txt"), "w", encoding="utf-8") as f:
+        f.write(transcription)
+
+    # Save transcription segments (with timestamps) if available
+    segments = video_metadata.get("transcription_segments", [])
+    if segments:
+        with open(os.path.join(demo_dir, "transcription_segments.json"), "w", encoding="utf-8") as f:
+            json.dump(segments, f, indent=2, ensure_ascii=False)
+
+    demo_meta = {
+        "video_title": video_title or video_name,
+        "category": category_folder,
+        "frame_count": len(frame_metadata),
+        "frames_with_text": sum(1 for m in frame_metadata if m.get("has_text")),
+        "source": source_url,
+        "description": description,
+        "sample_questions": sample_questions or _get_questions_for_folder(category_folder),
+        "duration": video_metadata.get("duration", "unknown"),
+        "filename": video_metadata.get("filename", ""),
+    }
+    with open(os.path.join(demo_dir, "demo_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(demo_meta, f, indent=2, ensure_ascii=False)
+
+    text_data_src = os.path.join(source_frames_dir, "text_data")
+    text_data_dst = os.path.join(demo_dir, "text_data")
+    if os.path.exists(text_data_src):
+        if os.path.exists(text_data_dst):
+            shutil.rmtree(text_data_dst)
+        shutil.copytree(text_data_src, text_data_dst)
+
+    return demo_dir
+
+
+def load_demo_data(demo_path: str) -> Tuple[list, dict, str]:
+    """Load pre-processed demo video data."""
+    with open(os.path.join(demo_path, "frame_metadata.json"), "r", encoding="utf-8") as f:
+        frame_metadata = json.load(f)
+
+    transcription = ""
+    trans_file = os.path.join(demo_path, "transcription.txt")
+    if os.path.exists(trans_file):
+        with open(trans_file, "r", encoding="utf-8") as f:
+            transcription = f.read()
+
+    with open(os.path.join(demo_path, "demo_metadata.json"), "r", encoding="utf-8") as f:
+        demo_meta = json.load(f)
+
+    video_metadata = {
+        "filename": demo_meta.get("filename", "demo_video"),
+        "frame_count": demo_meta.get("frame_count", len(frame_metadata)),
+        "output_folder": demo_path,
+        "transcription": transcription,
+        "frames_with_text": demo_meta.get("frames_with_text", 0),
+    }
+
+    # Load transcription segments if available
+    seg_file = os.path.join(demo_path, "transcription_segments.json")
+    if os.path.exists(seg_file):
+        with open(seg_file, "r", encoding="utf-8") as f:
+            video_metadata["transcription_segments"] = json.load(f)
+
+    return frame_metadata, video_metadata, transcription

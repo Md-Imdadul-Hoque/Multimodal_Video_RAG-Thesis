@@ -1,0 +1,1619 @@
+"""
+app.py — Streamlit UI entry point for the Multimodal RAG Video Analyzer.
+
+Phase 7 redesign — Lab design (Direction B from the mockup round):
+  - Teal accent palette, stone neutrals (Hugging Face Spaces aesthetic)
+  - Three tabs: Watch & Ask | Upload new video | Settings
+  - Watch & Ask:
+      ① video catalog (category filter + 3-up card grid with thumbnails)
+      ② selected video pane: HTML5 player (45%) + ASK interface (55%)
+         Ask interface shows 4 prominent suggested-question buttons that
+         auto-fill the textarea below on click (single rerun, ~100ms).
+      ③ chat-style answer card with frame grid + thumbs feedback
+  - Sidebar is intentionally slim (status chips, loaded video, session counter)
+
+All backend function calls and session-state names are preserved.
+"""
+
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+import streamlit as st
+from PIL import Image
+
+from config import (
+    GWDG_AVAILABLE, GEMINI_AVAILABLE, MISTRAL_AVAILABLE, OCR_ENGINE, OpenAIClient,
+)
+from utils.rate_limiter import APIRateLimiter
+from processors.video_processor import VideoProcessor
+from rag.embeddings import setup_embedding_model
+from rag.indexer import (
+    create_multimodal_index, detect_available_vector_stores, load_persisted_index,
+)
+from rag.retriever import retrieve_context
+from rag.generator import ResponseGenerator
+from demo_manager import scan_demo_videos, load_demo_data
+
+
+# Answer-generation prompt (single source of truth — used by the query
+# runner and shown as the editable default in Settings). The audience is
+# the video VIEWER: frame numbers / file names / timestamps are internal
+# plumbing and belong in the "Source of answer" section of the UI, not in
+# the prose — unless the user explicitly asks where/when something occurs.
+DEFAULT_PROMPT = """You are answering a viewer's question about a video, using the retrieved context below.
+
+The context includes:
+1. OCR text extracted from video frames (actual text shown on screen)
+2. Audio transcription (spoken words)
+3. Frame metadata (frame numbers, timestamps)
+
+Context from video:
+{context_str}
+
+Video info: {metadata_str}
+
+Question: {query_str}
+
+Write the answer for the viewer, based only on what is shown or said in the video:
+- Use clear, natural prose in short paragraphs. Simple dash lists are fine where they genuinely help; do not over-structure a short answer.
+- You may highlight a few key terms or short section titles in bold using **double asterisks**. Do NOT use markdown headings (#, ##, ###), tables, or nested lists.
+- Do NOT mention frame numbers, image file names, or timestamps. The interface already shows the supporting frames and their video positions. Only describe WHERE or WHEN something appears if the question itself asks about location or timing in the video (e.g. "when does the speaker discuss X?").
+
+Answer:"""
+
+
+def _format_answer_html(text: str) -> str:
+    """Escape the model answer for the HTML chat bubble, rendering the
+    small markdown subset the prompt allows (bold). Heading markers that
+    slip through despite the prompt are downgraded to bold lines instead
+    of showing as literal ## characters."""
+    safe = (text.replace("&", "&amp;")
+                .replace("<", "&lt;").replace(">", "&gt;"))
+    safe = re.sub(r"^\s{0,3}#{1,6}\s+(.+)$", r"<strong>\1</strong>",
+                  safe, flags=re.MULTILINE)
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+    return safe.replace("\n", "<br/>")
+
+
+def _fmt_ts(seconds: float) -> str:
+    """Format seconds as h:mm:ss for the Source-of-answer section."""
+    s = int(seconds)
+    return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+st.set_page_config(
+    page_title="Multimodal Video Question Answering",
+    page_icon="🎥",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Color tokens (kept in one place so they're easy to tune)
+# ═══════════════════════════════════════════════════════════════
+TEAL_700 = "#0F766E"
+TEAL_50 = "#F0FDFA"
+TEAL_200 = "#99F6E4"
+STONE_50 = "#FAFAF9"
+STONE_100 = "#F5F5F4"
+STONE_200 = "#E7E5E4"
+STONE_300 = "#D6D3D1"
+STONE_600 = "#57534E"
+STONE_700 = "#44403C"
+STONE_900 = "#1C1917"
+
+# Per-category accent colours used for video card thumbnails when no
+# actual thumbnail is available, and for category badges.
+CATEGORY_ACCENTS = {
+    "Lecture Slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
+    "Lecture_slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
+    "Whiteboard":             {"bg": "#FEF3C7", "fg": "#92400E", "label": "Whiteboard"},
+    "Coding Tutorial":        {"bg": "#D1FAE5", "fg": "#065F46", "label": "Coding"},
+    "Conference Talk":        {"bg": "#EDE9FE", "fg": "#5B21B6", "label": "Conference"},
+    "Cooking":                {"bg": "#FFEDD5", "fg": "#9A3412", "label": "Cooking"},
+    "Documentary / Narration": {"bg": "#E0E7FF", "fg": "#3730A3", "label": "Documentary"},
+    "Documentary":            {"bg": "#E0E7FF", "fg": "#3730A3", "label": "Documentary"},
+    "News Report":            {"bg": "#FEE2E2", "fg": "#991B1B", "label": "News"},
+    "Uploaded":               {"bg": STONE_100,  "fg": STONE_700, "label": "Custom"},
+}
+
+
+# ═══════════════════════════════════════════════════════════════
+# Custom CSS — injected once at startup
+# ═══════════════════════════════════════════════════════════════
+def _build_css() -> str:
+    return f"""
+<style>
+/* ─── Typography ───────────────────────────────────────────── */
+html, body, [class*="css"] {{
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
+                 Roboto, "Helvetica Neue", Arial, sans-serif;
+}}
+
+/* ─── Hide developer chrome ────────────────────────────────── */
+#MainMenu {{visibility: hidden;}}
+footer {{visibility: hidden;}}
+header [data-testid="stToolbar"] {{visibility: hidden;}}
+
+/* ─── Top padding tightening ───────────────────────────────── */
+section.main > div.block-container {{
+    padding-top: 1.25rem;
+    padding-bottom: 4rem;
+    max-width: 1400px;
+}}
+
+/* ─── Header bar ───────────────────────────────────────────── */
+.lab-header {{
+    background: #FFFFFF;
+    border: 0.5px solid {STONE_200};
+    border-radius: 12px;
+    padding: 14px 22px;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}}
+.lab-header-left {{
+    display: flex; align-items: center; gap: 12px;
+}}
+.lab-logo {{
+    width: 30px; height: 30px;
+    background: {TEAL_700};
+    border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    color: #FFFFFF; font-weight: 600; font-size: 14px;
+}}
+.lab-title {{
+    font-size: 15px; font-weight: 500; color: {STONE_900};
+    letter-spacing: -0.01em; margin: 0;
+}}
+.lab-subtitle {{
+    font-size: 11px; color: {STONE_600}; margin: 2px 0 0 0;
+}}
+.lab-status-row {{
+    display: flex; gap: 6px; align-items: center;
+}}
+.lab-chip {{
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    background: {STONE_50};
+    color: {STONE_700};
+    border: 0.5px solid {STONE_200};
+}}
+.lab-chip.ok {{
+    background: {TEAL_50};
+    color: {TEAL_700};
+    border-color: {TEAL_200};
+}}
+.lab-chip.warn {{
+    background: #FEF3C7;
+    color: #92400E;
+    border-color: #FDE68A;
+}}
+.lab-chip.err {{
+    background: #FEE2E2;
+    color: #991B1B;
+    border-color: #FECACA;
+}}
+
+/* ─── Step labels ──────────────────────────────────────────── */
+.step-label {{
+    font-size: 13px;
+    font-weight: 500;
+    color: {STONE_900};
+    margin: 18px 0 10px 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}}
+.step-label .step-meta {{
+    font-size: 11px;
+    color: {STONE_600};
+    font-weight: 400;
+}}
+
+/* ─── Native Streamlit tabs → segmented control look ────────── */
+.stTabs [data-baseweb="tab-list"] {{
+    background: {STONE_100};
+    padding: 3px;
+    border-radius: 8px;
+    gap: 2px;
+    border-bottom: none !important;
+}}
+.stTabs [data-baseweb="tab"] {{
+    height: 32px !important;
+    padding: 0 14px !important;
+    background: transparent !important;
+    border-radius: 6px !important;
+    color: {STONE_600} !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+}}
+.stTabs [data-baseweb="tab"][aria-selected="true"] {{
+    background: #FFFFFF !important;
+    color: {STONE_900} !important;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}}
+.stTabs [data-baseweb="tab-highlight"] {{display: none !important;}}
+.stTabs [data-baseweb="tab-border"] {{display: none !important;}}
+
+/* ─── Radio (used as category filter pills) ────────────────── */
+div[role="radiogroup"] {{
+    gap: 6px !important;
+}}
+div[role="radiogroup"] label {{
+    background: #FFFFFF !important;
+    border: 0.5px solid {STONE_300} !important;
+    border-radius: 999px !important;
+    padding: 4px 12px !important;
+    margin: 0 !important;
+    font-size: 12px !important;
+    color: {STONE_700} !important;
+    cursor: pointer !important;
+    transition: all 0.15s ease;
+}}
+div[role="radiogroup"] label:has(input:checked) {{
+    background: {TEAL_700} !important;
+    color: #FFFFFF !important;
+    border-color: {TEAL_700} !important;
+}}
+div[role="radiogroup"] label > div:first-child {{
+    display: none !important;  /* hide the radio dot itself */
+}}
+
+/* ─── Video card grid containers ───────────────────────────── */
+.video-card-grid div[data-testid="stHorizontalBlock"] {{
+    gap: 10px;
+}}
+
+/* ─── Buttons ──────────────────────────────────────────────── */
+/* Secondary (default) buttons styled as cards */
+.stButton > button[kind="secondary"] {{
+    background: #FFFFFF;
+    color: {STONE_900};
+    border: 0.5px solid {STONE_200};
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 400;
+    transition: all 0.15s ease;
+    text-align: left;
+    line-height: 1.4;
+}}
+.stButton > button[kind="secondary"]:hover {{
+    background: {TEAL_50};
+    border-color: {TEAL_200};
+    color: {STONE_900};
+}}
+.stButton > button[kind="secondary"]:focus:not(:active) {{
+    border-color: {TEAL_700};
+    box-shadow: 0 0 0 2px {TEAL_200};
+}}
+
+/* Primary buttons (Get answer, Process, etc.) — solid teal CTA */
+.stButton > button[kind="primary"] {{
+    background: {TEAL_700};
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 16px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+.stButton > button[kind="primary"]:hover {{
+    background: #115E59;
+}}
+
+/* ─── Containers (borders look softer) ─────────────────────── */
+[data-testid="stVerticalBlockBorderWrapper"] {{
+    border-color: {STONE_200} !important;
+    border-radius: 10px !important;
+}}
+
+/* ─── Answer card ──────────────────────────────────────────── */
+.answer-bubble {{
+    display: flex; gap: 10px; align-items: flex-start;
+}}
+.answer-avatar {{
+    width: 28px; height: 28px;
+    background: {TEAL_50};
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: {TEAL_700};
+    font-weight: 600; font-size: 13px;
+    flex-shrink: 0;
+}}
+.answer-content {{ flex: 1; }}
+.answer-meta-row {{
+    display: flex; gap: 8px; align-items: center;
+    margin-bottom: 6px;
+}}
+.answer-label {{
+    font-size: 11px; color: {STONE_600};
+}}
+.answer-tag {{
+    background: {STONE_100};
+    color: {STONE_700};
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 10px;
+}}
+.answer-text {{
+    font-size: 14px;
+    color: {STONE_900};
+    line-height: 1.6;
+}}
+.user-bubble {{
+    display: flex; gap: 10px; align-items: flex-start;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 0.5px solid {STONE_200};
+}}
+.user-avatar {{
+    width: 28px; height: 28px;
+    background: {STONE_100};
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+}}
+.user-content {{ flex: 1; }}
+.user-text {{
+    font-size: 13px;
+    color: {STONE_900};
+}}
+
+/* ─── Frame caption pill ───────────────────────────────────── */
+.frame-caption {{
+    display: inline-block;
+    background: {STONE_100};
+    color: {STONE_700};
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    margin-top: 4px;
+}}
+
+/* ─── Suggested question hint ──────────────────────────────── */
+.suggest-hint {{
+    display: flex; align-items: center; gap: 6px;
+    margin-bottom: 4px;
+}}
+.suggest-hint-icon {{
+    font-size: 14px;
+}}
+.suggest-hint-label {{
+    font-size: 11px;
+    font-weight: 600;
+    color: {STONE_700};
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}}
+.suggest-hint-desc {{
+    font-size: 11px;
+    color: {STONE_600};
+    line-height: 1.45;
+    margin: 0 0 8px 0;
+}}
+
+/* ─── Video metadata chips strip ───────────────────────────── */
+.video-meta-strip {{
+    display: flex; gap: 6px; flex-wrap: wrap;
+    margin-top: 8px;
+}}
+.video-meta-chip {{
+    background: {STONE_100};
+    color: {STONE_700};
+    padding: 3px 9px;
+    border-radius: 5px;
+    font-size: 11px;
+}}
+
+/* ─── Sidebar look ─────────────────────────────────────────── */
+section[data-testid="stSidebar"] {{
+    background: #FFFFFF;
+    border-right: 0.5px solid {STONE_200};
+}}
+section[data-testid="stSidebar"] hr {{
+    margin: 0.6rem 0;
+}}
+section[data-testid="stSidebar"] .lab-chip {{
+    margin: 3px 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}}
+
+/* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
+.element-container:empty {{display: none;}}
+</style>
+"""
+
+
+# ═══════════════════════════════════════════════════════════════
+# Session-state initialisation — preserves all backend
+# ═══════════════════════════════════════════════════════════════
+def _init_state():
+    if "initialised" in st.session_state:
+        return
+
+    st.session_state.processor = VideoProcessor()
+    st.session_state.rate_limiter = APIRateLimiter(requests_per_minute=15, min_delay=1.0)
+    st.session_state.generator = ResponseGenerator(st.session_state.rate_limiter)
+
+    provider, gwdg_client = setup_embedding_model()
+    st.session_state.llm_provider = provider
+    st.session_state.gwdg_client = gwdg_client
+    st.session_state.generator.gwdg_client = gwdg_client
+    st.session_state.generator.llm_provider = provider or "gwdg"
+
+    # ── OpenAI direct (paid) — optional, for faster/reliable generation ──
+    # Only the answer-generation step uses this; embeddings stay on JinaCLIP.
+    openai_key = os.getenv("OPENAI_API_KEY")
+    st.session_state.openai_available = bool(openai_key)
+    if openai_key:
+        try:
+            st.session_state.generator.openai_client = OpenAIClient(api_key=openai_key)
+        except Exception:
+            st.session_state.openai_available = False
+    st.session_state.openai_vision_model = "gpt-5.4"
+    st.session_state.openai_chat_model = "gpt-5.4-mini"
+    # Dedicated rerank models — default to the strong model for quality
+    # ("works better"). Switch to gpt-5.4-mini in Settings to cut cost.
+    st.session_state.openai_rerank_text_model = "gpt-5.4"
+    st.session_state.openai_rerank_vision_model = "gpt-5.4"
+
+    # This is the fully-OpenAI text-only project: default generation AND
+    # reranking to OpenAI when the key is present (overrides the embedding
+    # provider name returned above).
+    if st.session_state.openai_available:
+        st.session_state.llm_provider = "openai"
+        st.session_state.generator.llm_provider = "openai"
+
+    st.session_state.index = None
+    st.session_state.retriever = None
+    st.session_state.text_top_k = 5
+    st.session_state.image_top_k = 3
+    st.session_state.score_threshold = 0.25
+    st.session_state.max_display_frames = 3
+    st.session_state.enable_reranking = True
+    st.session_state.vector_store_type = "chroma"
+    st.session_state.gwdg_vision_model = "internvl3.5-30b-a3b"
+    st.session_state.gwdg_chat_model = "llama-3.3-70b-instruct"
+
+    st.session_state.demo_loaded = False
+    st.session_state.demo_video_name = None
+    st.session_state.demo_frame_metadata = []
+    st.session_state.demo_video_metadata = {}
+    st.session_state.demo_video_file = ""
+    st.session_state.demo_sample_questions = []
+    st.session_state.demo_category = ""
+
+    st.session_state.session_query_count = 0
+    st.session_state.last_response = None
+    st.session_state.last_response_time = None
+    st.session_state.last_frames = []
+    st.session_state.last_query = ""
+    st.session_state.last_matched_texts = []
+    st.session_state.selected_category = "All"
+    st.session_state.watch_query_input = ""
+
+    st.session_state.initialised = True
+
+
+# ═══════════════════════════════════════════════════════════════
+# Header
+# ═══════════════════════════════════════════════════════════════
+def _render_header():
+    use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
+    gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
+
+    chips_html = []
+    chips_html.append('<span class="lab-chip ok">● Online</span>')
+    if use_local:
+        chips_html.append('<span class="lab-chip">JinaCLIP-v2</span>')
+    if st.session_state.get("llm_provider") == "openai":
+        chips_html.append('<span class="lab-chip ok">⚡ OpenAI gen</span>')
+    elif gwdg_key:
+        chips_html.append('<span class="lab-chip">GWDG gen</span>')
+    chips_str = "".join(chips_html)
+
+    st.markdown(
+        f"""
+        <div class="lab-header">
+            <div class="lab-header-left">
+                <div class="lab-logo">M</div>
+                <div>
+                    <div class="lab-title">Multimodal Video QA</div>
+                    <div class="lab-subtitle">Master's thesis · Md. Imdadul Hoque · University of Bremen</div>
+                </div>
+            </div>
+            <div class="lab-status-row">{chips_str}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Slim sidebar
+# ═══════════════════════════════════════════════════════════════
+def _render_sidebar():
+    with st.sidebar:
+        st.markdown("### Status")
+        gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
+        gemini_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+        mistral_key = os.getenv("MISTRAL_API_KEY")
+        use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
+
+        if gwdg_key:
+            st.markdown('<span class="lab-chip ok">✓ GWDG SAIA</span>', unsafe_allow_html=True)
+        elif gemini_key:
+            st.markdown('<span class="lab-chip ok">✓ Gemini</span>', unsafe_allow_html=True)
+        elif mistral_key:
+            st.markdown('<span class="lab-chip warn">⚠ Mistral</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="lab-chip err">✗ No API key</span>', unsafe_allow_html=True)
+
+        if use_local:
+            st.markdown('<span class="lab-chip ok">✓ JinaCLIP-v2 local</span>', unsafe_allow_html=True)
+        if OCR_ENGINE:
+            st.markdown(f'<span class="lab-chip">📝 OCR · {OCR_ENGINE}</span>', unsafe_allow_html=True)
+
+        st.markdown("---")
+        st.markdown("### Loaded video")
+        if st.session_state.demo_loaded and st.session_state.demo_video_name:
+            title = st.session_state.demo_video_name
+            if len(title) > 50:
+                title = title[:47] + "…"
+            st.markdown(f"**{title}**")
+            if st.session_state.demo_category:
+                accent = CATEGORY_ACCENTS.get(st.session_state.demo_category, {})
+                label = accent.get("label", st.session_state.demo_category)
+                st.caption(f"Category: {label}")
+            fc = len(st.session_state.demo_frame_metadata)
+            st.caption(f"{fc} frames indexed")
+        else:
+            st.caption("No video loaded.")
+            st.caption("Pick one in **Watch & Ask**.")
+
+        st.markdown("---")
+        st.markdown("### Session")
+        st.caption(f"Queries asked: **{st.session_state.session_query_count}**")
+        if st.session_state.last_response_time:
+            st.caption(f"Last response: **{st.session_state.last_response_time:.1f}s**")
+
+        st.markdown("---")
+        st.caption("Need to tune models or retrieval? Open the **Settings** tab.")
+
+
+# ═══════════════════════════════════════════════════════════════
+# Video card grid
+# ═══════════════════════════════════════════════════════════════
+def _render_video_card(video: dict, container):
+    """Render one video card inside the given column container."""
+    cat_key = video.get("category", "")
+    accent = CATEGORY_ACCENTS.get(cat_key, {"bg": STONE_100, "fg": STONE_700, "label": cat_key or "Other"})
+    is_loaded = (
+        st.session_state.demo_loaded
+        and st.session_state.demo_video_name == video["name"]
+    )
+
+    with container:
+        with st.container(border=True):
+            # Thumbnail row — try real first frame from frames/ folder
+            thumb_shown = False
+            frames_dir = Path(video["path"]) / "frames"
+            if frames_dir.exists():
+                # Prefer a mid-video frame (often more representative than first)
+                pngs = sorted(frames_dir.glob("*.png"))
+                if pngs:
+                    pick = pngs[len(pngs) // 2]
+                    try:
+                        st.image(str(pick), width="stretch")
+                        thumb_shown = True
+                    except Exception:
+                        thumb_shown = False
+            if not thumb_shown:
+                # Fallback coloured placeholder
+                st.markdown(
+                    f"""
+                    <div style="aspect-ratio: 16/9; background: {accent['bg']};
+                                color: {accent['fg']}; border-radius: 6px;
+                                display: flex; align-items: center; justify-content: center;
+                                font-size: 12px; font-weight: 500;">
+                        {accent['label']}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+            # Category badge + status
+            status_label = "✓ Loaded" if is_loaded else (
+                "● Indexed" if video.get("has_index") else "📦 Build needed"
+            )
+            status_colour = TEAL_700 if is_loaded else (
+                "#047857" if video.get("has_index") else "#92400E"
+            )
+            st.markdown(
+                f"""
+                <div style="display: flex; justify-content: space-between;
+                            align-items: center; margin-top: 6px;">
+                    <span style="background: {accent['bg']}; color: {accent['fg']};
+                                 padding: 1px 8px; border-radius: 4px;
+                                 font-size: 10px; font-weight: 600;">{accent['label']}</span>
+                    <span style="color: {status_colour}; font-size: 11px; font-weight: 500;">
+                        {status_label}
+                    </span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            # Title (truncated)
+            title = video["name"]
+            if len(title) > 60:
+                title = title[:57] + "…"
+            st.markdown(
+                f'<div style="font-size: 13px; font-weight: 500; '
+                f'color: {STONE_900}; margin-top: 6px; '
+                f'line-height: 1.3; min-height: 34px;">{title}</div>',
+                unsafe_allow_html=True,
+            )
+
+            # Metadata line
+            fc = video.get("frame_count", 0)
+            wt = video.get("frames_with_text", 0)
+            st.caption(f"{fc} frames · {wt} with OCR text")
+
+            # Load button
+            btn_label = "Active" if is_loaded else "Load this video"
+            if st.button(
+                btn_label,
+                key=f"load_{cat_key}_{video['name'][:30]}",
+                type="primary" if not is_loaded else "secondary",
+                disabled=is_loaded,
+                width="stretch",
+            ):
+                _load_demo_video(video)
+                st.rerun()
+
+
+def _render_video_grid(videos: list):
+    """3-up grid of video cards."""
+    if not videos:
+        st.info("No videos in this category yet.")
+        return
+
+    cols_per_row = 3
+    for row_start in range(0, len(videos), cols_per_row):
+        row = videos[row_start:row_start + cols_per_row]
+        cols = st.columns(cols_per_row)
+        for v, c in zip(row, cols):
+            _render_video_card(v, c)
+        # Pad short rows so cards keep their width
+        for _ in range(cols_per_row - len(row)):
+            pass  # empty columns already exist
+
+
+# ═══════════════════════════════════════════════════════════════
+# Watch & Ask: selected video pane (player + ask interface)
+# ═══════════════════════════════════════════════════════════════
+def _render_video_player_column():
+    """Left column (45%) — HTML5 video player + metadata chips."""
+    video_file = st.session_state.get("demo_video_file", "")
+    if video_file and os.path.exists(video_file):
+        st.video(video_file)
+    else:
+        # Fallback when no .mp4 is present (e.g. just-uploaded videos)
+        st.markdown(
+            f"""
+            <div style="aspect-ratio: 16/9; background: {STONE_100};
+                        border-radius: 8px; display: flex;
+                        align-items: center; justify-content: center;
+                        color: {STONE_600}; font-size: 12px;">
+                Video file not available for playback
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Metadata chips below player
+    meta = st.session_state.demo_video_metadata
+    fm = st.session_state.demo_frame_metadata
+    fc = len(fm)
+    wt = sum(1 for m in fm if m.get("has_text"))
+    tlen = len(meta.get("transcription", ""))
+    chips = [
+        f"{fc} frames",
+        f"{wt} with OCR",
+    ]
+    if tlen > 0:
+        chips.append(f"audio: {tlen} chars")
+    chips_html = "".join(
+        f'<span class="video-meta-chip">{c}</span>' for c in chips
+    )
+    st.markdown(
+        f'<div class="video-meta-strip">{chips_html}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _render_ask_column():
+    """Right column (55%) — suggested questions + textarea + Get Answer.
+
+    Suggested-question buttons set st.session_state.watch_query_input and
+    rerun. The textarea uses key='watch_query_input' so it picks up the
+    value on rerun. This is the canonical 'click suggestion → instant
+    autofill' Streamlit pattern."""
+
+    # Header for suggestion section
+    st.markdown(
+        f"""
+        <div class="suggest-hint">
+            <span class="suggest-hint-icon">💡</span>
+            <span class="suggest-hint-label">Suggested questions</span>
+        </div>
+        <p class="suggest-hint-desc">Click any question to fill the box below — then edit if you like.</p>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Up to 4 suggestion buttons
+    suggestions = st.session_state.demo_sample_questions or []
+    suggestions = suggestions[:4]  # cap at 4 as agreed
+
+    if not suggestions:
+        st.caption("(No suggestions configured for this video.)")
+    else:
+        for i, sug in enumerate(suggestions):
+            if st.button(
+                sug,
+                key=f"sug_btn_{i}",
+                width="stretch",
+                # Default type="secondary" so it picks up the card style.
+            ):
+                st.session_state.watch_query_input = sug
+                # No explicit rerun — Streamlit reruns automatically after a button
+                # click; the textarea below picks up the new state via its key.
+
+    # Spacer
+    st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
+
+    # Custom question label
+    st.markdown(
+        f"""
+        <div class="suggest-hint">
+            <span class="suggest-hint-icon">✏️</span>
+            <span class="suggest-hint-label">Your question</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Textarea — key matches the session-state name set by suggestion buttons
+    query = st.text_area(
+        "Your question",
+        key="watch_query_input",
+        placeholder="e.g. What main argument did the speaker make?",
+        height=80,
+        label_visibility="collapsed",
+    )
+
+    # CTA row
+    cta1, cta2 = st.columns([2, 1])
+    with cta1:
+        ask_clicked = st.button(
+            "Get answer →",
+            type="primary",
+            disabled=not (query and query.strip()),
+            width="stretch",
+            key="watch_ask_btn",
+        )
+    with cta2:
+        if st.button("Clear", width="stretch", key="watch_clear_btn"):
+            st.session_state.watch_query_input = ""
+            st.session_state.last_response = None
+            st.rerun()
+
+    if ask_clicked:
+        _run_query(query)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Watch & Ask: answer + frames area (chat style)
+# ═══════════════════════════════════════════════════════════════
+def _render_answer_section():
+    if not st.session_state.last_response:
+        return
+
+    elapsed = st.session_state.last_response_time or 0.0
+    response = st.session_state.last_response
+    user_q = st.session_state.last_query
+    images = st.session_state.last_frames
+    fm = st.session_state.demo_frame_metadata
+    # Show whichever model actually generated the answer.
+    if st.session_state.get("llm_provider") == "openai":
+        model = st.session_state.get("openai_vision_model", "gpt-5.4")
+    else:
+        model = st.session_state.gwdg_vision_model
+
+    st.markdown(
+        f'<div class="step-label">③  Answer<span class="step-meta">'
+        f'{elapsed:.1f}s · {model}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.container(border=True):
+        # User bubble
+        safe_q = (user_q.replace("&", "&amp;")
+                       .replace("<", "&lt;").replace(">", "&gt;"))
+        st.markdown(
+            f"""
+            <div class="user-bubble">
+                <div class="user-avatar">👤</div>
+                <div class="user-content">
+                    <div class="answer-label">You</div>
+                    <div class="user-text">{safe_q}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        # Model bubble (head only — frames + feedback rendered as
+        # native Streamlit components below for proper interaction)
+        safe_r = _format_answer_html(response)
+        num_frames = sum(1 for p in images if p and os.path.exists(p))
+        st.markdown(
+            f"""
+            <div class="answer-bubble">
+                <div class="answer-avatar">M</div>
+                <div class="answer-content">
+                    <div class="answer-meta-row">
+                        <span class="answer-label">Model</span>
+                        <span class="answer-tag">{model}</span>
+                        <span class="answer-label">{elapsed:.1f}s · {num_frames} frames</span>
+                    </div>
+                    <div class="answer-text">{safe_r}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        # Frame grid — native Streamlit components so they render reliably
+        if num_frames > 0:
+            st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
+            valid_paths = [p for p in images if p and os.path.exists(p)][
+                : st.session_state.max_display_frames
+            ]
+            cols = st.columns(len(valid_paths))
+            for col, path in zip(cols, valid_paths):
+                with col:
+                    try:
+                        img = Image.open(path)
+                        st.image(img, width="stretch")
+                        # Lookup timestamp
+                        ts = ""
+                        for m in fm:
+                            if m.get("file_path") == path:
+                                ts = m.get("timestamp_str", "")
+                                break
+                        if ts:
+                            st.markdown(
+                                f'<div class="frame-caption">⏱ {ts}</div>',
+                                unsafe_allow_html=True,
+                            )
+                    except Exception as e:
+                        st.caption(f"Could not load image: {e}")
+
+        # Feedback widget — uses native st.feedback (thumbs)
+        st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
+        fb_col, _ = st.columns([1, 3])
+        with fb_col:
+            fb = st.feedback(
+                "thumbs",
+                key=f"fb_{st.session_state.session_query_count}",
+            )
+            if fb is not None:
+                st.toast(
+                    "Thanks! 👍" if fb == 1 else "Got it — we'll improve.",
+                    icon="✅" if fb == 1 else "📝",
+                )
+
+    # Source of answer — the frame numbers / video positions backing the
+    # answer live here instead of cluttering the answer prose.
+    valid_paths = [p for p in images if p and os.path.exists(p)]
+    if valid_paths:
+        with st.expander("📌 Source of answer"):
+            st.caption("Frames and video positions this answer is based on:")
+            for path in valid_paths:
+                meta = next(
+                    (m for m in fm if m.get("file_path") == path), None,
+                )
+                if meta is None:
+                    continue
+                spans = meta.get("spans") or []
+                if spans:
+                    shown = ", ".join(
+                        _fmt_ts(s) if s == e else f"{_fmt_ts(s)} – {_fmt_ts(e)}"
+                        for s, e in spans
+                    )
+                else:
+                    shown = meta.get("timestamp_str", "?")
+                st.markdown(
+                    f"- **Frame {meta.get('frame_number', '?')}** · "
+                    f"appears at {meta.get('timestamp_str', '?')} · "
+                    f"on screen: {shown}"
+                )
+
+    # Retrieval details (collapsed)
+    with st.expander("🔬 Retrieval details (advanced)"):
+        st.caption("Matched moment-document text used for ranking:")
+        for i, txt in enumerate(
+            st.session_state.get("last_matched_texts", [])[:5]
+        ):
+            clipped = txt[:400] + ("…" if len(txt) > 400 else "")
+            st.text(clipped)
+            if i < 4:
+                st.markdown("---")
+
+
+# ═══════════════════════════════════════════════════════════════
+# Watch & Ask — full tab
+# ═══════════════════════════════════════════════════════════════
+def _render_watch_and_ask():
+    catalog = scan_demo_videos()
+    if not catalog:
+        st.warning(
+            "No demo videos found. Run `python prepare_demo.py` to index "
+            "videos before using this tab."
+        )
+        return
+
+    # ── ①  Choose a video ────────────────────────────────────
+    all_videos = []
+    for cat, vids in catalog.items():
+        for v in vids:
+            v["category"] = cat
+            all_videos.append(v)
+
+    total = len(all_videos)
+    cat_options = ["All"] + list(catalog.keys())
+    if st.session_state.selected_category not in cat_options:
+        st.session_state.selected_category = "All"
+
+    st.markdown(
+        f'<div class="step-label">①  Choose a video'
+        f'<span class="step-meta">{total} indexed</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    selected_cat = st.radio(
+        "Category",
+        options=cat_options,
+        index=cat_options.index(st.session_state.selected_category),
+        horizontal=True,
+        key="cat_filter",
+        label_visibility="collapsed",
+    )
+    st.session_state.selected_category = selected_cat
+
+    if selected_cat == "All":
+        videos_to_show = all_videos
+    else:
+        videos_to_show = catalog.get(selected_cat, [])
+
+    st.markdown('<div class="video-card-grid">', unsafe_allow_html=True)
+    _render_video_grid(videos_to_show)
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    if not st.session_state.demo_loaded:
+        st.info("👆 Load a video to start asking questions.")
+        return
+
+    # ── ②  Watch & ask ────────────────────────────────────────
+    title = st.session_state.demo_video_name
+    if title and len(title) > 60:
+        title = title[:57] + "…"
+    cat = st.session_state.demo_category
+    cat_label = CATEGORY_ACCENTS.get(cat, {}).get("label", cat)
+
+    st.markdown(
+        f'<div class="step-label">②  Watch & ask'
+        f'<span class="step-meta">{cat_label} · {title}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.container(border=True):
+        # 45/55 split — video player vs ask interface
+        video_col, ask_col = st.columns([45, 55])
+        with video_col:
+            _render_video_player_column()
+        with ask_col:
+            _render_ask_column()
+
+    # ── ③  Answer ────────────────────────────────────────────
+    _render_answer_section()
+
+
+# ═══════════════════════════════════════════════════════════════
+# Core query execution
+# ═══════════════════════════════════════════════════════════════
+def _run_query(query: str):
+    retriever = st.session_state.retriever
+    if not retriever:
+        st.error("No index loaded. Pick a video first.")
+        return
+
+    # Refresh retriever in case top-k changed in Settings
+    if st.session_state.index:
+        retriever = st.session_state.index.as_retriever(
+            similarity_top_k=st.session_state.text_top_k,
+            image_similarity_top_k=st.session_state.image_top_k,
+        )
+        st.session_state.retriever = retriever
+
+    custom_prompt = st.session_state.get("custom_prompt_text", DEFAULT_PROMPT)
+
+    frame_metadata = st.session_state.demo_frame_metadata
+    video_metadata = st.session_state.demo_video_metadata
+
+    start = time.time()
+    with st.status("Searching the video…", expanded=True) as status:
+        try:
+            status.write("🔍 Retrieving relevant moments…")
+            # When OpenAI is the active provider, run reranking through it too
+            # (fast + strong judge). Otherwise rerank stays on free GWDG.
+            rerank_client = None
+            rerank_chat_model = None
+            rerank_vision_model = None
+            if st.session_state.get("llm_provider") == "openai":
+                rerank_client = st.session_state.generator.openai_client
+                rerank_chat_model = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+                rerank_vision_model = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+
+            imgs, txts = retrieve_context(
+                retriever, query, frame_metadata,
+                score_threshold=st.session_state.score_threshold,
+                max_display_frames=st.session_state.max_display_frames,
+                enable_reranking=st.session_state.enable_reranking,
+                gwdg_client=st.session_state.gwdg_client,
+                gwdg_chat_model=st.session_state.gwdg_chat_model,
+                gwdg_vision_model=st.session_state.gwdg_vision_model,
+                enable_vision_rerank=st.session_state.get("enable_vision_rerank", True),
+                rerank_client=rerank_client,
+                rerank_chat_model=rerank_chat_model,
+                rerank_vision_model=rerank_vision_model,
+            )
+            status.write(f"🤖 Generating answer from {len(imgs)} frame(s)…")
+            response = st.session_state.generator.generate(
+                query, custom_prompt, txts, imgs, video_metadata,
+            )
+            elapsed = time.time() - start
+            status.update(
+                label=f"Done in {elapsed:.1f}s",
+                state="complete",
+                expanded=False,
+            )
+        except Exception as e:
+            status.update(label="Failed", state="error")
+            st.error(f"Error: {e}")
+            return
+
+    st.session_state.session_query_count += 1
+    st.session_state.last_query = query
+    st.session_state.last_response = response
+    st.session_state.last_response_time = elapsed
+    st.session_state.last_frames = imgs
+    st.session_state.last_matched_texts = txts
+
+
+# ═══════════════════════════════════════════════════════════════
+# Load demo video helper
+# ═══════════════════════════════════════════════════════════════
+def _load_demo_video(video_info: dict):
+    with st.spinner(f"Loading {video_info['name'][:50]}…"):
+        frame_metadata, video_metadata, transcription = load_demo_data(
+            video_info["path"]
+        )
+
+        idx, ret = None, None
+        if video_info.get("has_index"):
+            idx, ret = load_persisted_index(
+                persist_dir=video_info["path"],
+                text_top_k=st.session_state.text_top_k,
+                image_top_k=st.session_state.image_top_k,
+            )
+
+        if not idx:
+            idx, ret = create_multimodal_index(
+                frame_metadata, transcription,
+                vector_store_type=st.session_state.vector_store_type,
+                text_top_k=st.session_state.text_top_k,
+                image_top_k=st.session_state.image_top_k,
+                persist_dir=video_info["path"],
+                transcription_segments=video_metadata.get(
+                    "transcription_segments", []
+                ),
+            )
+
+        if idx and ret:
+            st.session_state.index = idx
+            st.session_state.retriever = ret
+            st.session_state.demo_loaded = True
+            st.session_state.demo_video_name = video_info["name"]
+            st.session_state.demo_category = video_info.get("category", "")
+            st.session_state.demo_frame_metadata = frame_metadata
+            st.session_state.demo_video_metadata = video_metadata
+            st.session_state.demo_sample_questions = video_info.get(
+                "sample_questions", []
+            )
+            st.session_state.demo_video_file = video_info.get("video_file", "")
+
+            st.session_state.processor.frame_metadata = frame_metadata
+            st.session_state.processor.video_metadata = video_metadata
+            st.session_state.processor.extracted_frames_count = len(frame_metadata)
+
+            st.session_state.last_response = None
+            st.session_state.last_frames = []
+            st.session_state.watch_query_input = ""
+        else:
+            st.error("Failed to load index for this video.")
+
+
+# ═══════════════════════════════════════════════════════════════
+# Upload new video tab
+# ═══════════════════════════════════════════════════════════════
+def _render_upload_tab():
+    st.markdown(
+        '<div class="step-label">①  Upload a video file</div>',
+        unsafe_allow_html=True,
+    )
+    uploaded = st.file_uploader(
+        "Drop or browse a video file",
+        type=["mp4", "avi", "mov", "mkv", "webm"],
+        key="upload_file",
+        label_visibility="collapsed",
+    )
+
+    if not uploaded:
+        st.info(
+            "Supported formats: MP4, AVI, MOV, MKV, WebM. "
+            "Maximum upload size is configured in `.streamlit/config.toml` "
+            "(currently 1 GB)."
+        )
+        return
+
+    st.markdown(
+        f'<span class="lab-chip">📁 {uploaded.name} · '
+        f'{uploaded.size / (1024 * 1024):.1f} MB</span>',
+        unsafe_allow_html=True,
+    )
+
+    with st.expander("Extraction settings (advanced)"):
+        extract_method = st.selectbox(
+            "Method",
+            options=["hybrid", "histogram", "difference", "interval"],
+            index=0,
+            key="upload_method",
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            hist_thresh = st.slider(
+                "Histogram threshold", 0.3, 0.95, 0.65, 0.05, key="upload_hist",
+            )
+            min_int = st.slider(
+                "Min interval (s)", 0.1, 2.0, 0.3, 0.1, key="upload_min",
+            )
+            ocr_check_int = st.slider(
+                "OCR check interval (s)", 0.3, 3.0, 1.0, 0.1, key="upload_ocr_check",
+            )
+        with c2:
+            diff_thresh = st.slider(
+                "Difference threshold", 5.0, 40.0, 12.0, 1.0, key="upload_diff",
+            )
+            max_int = st.slider(
+                "Max interval (s)", 0.5, 30.0, 1.5, 0.5, key="upload_max",
+            )
+            ocr_change_thresh = st.slider(
+                "OCR change threshold", 0.3, 0.9, 0.6, 0.05, key="upload_ocr_change",
+            )
+        dedup_thresh = st.slider(
+            "Duplicate merge threshold (hash bits)", -1, 12, 4, 1,
+            key="upload_dedup",
+            help=(
+                "A frame is merged with an already-saved frame when their "
+                "64-bit perceptual hashes differ by at most this many bits. "
+                "When OCR is active, moderately different frames (e.g. a "
+                "hand moving over a static scene) are ALSO merged if their "
+                "colour distribution and on-screen text both stay the same. "
+                "Higher = more aggressive deduplication, -1 = disabled."
+            ),
+        )
+
+    use_custom = st.checkbox(
+        "Use custom output folder", value=False, key="upload_custom"
+    )
+    if use_custom:
+        default = tempfile.gettempdir() + "/Frames"
+        folder = st.text_input("Folder path", value=default, key="upload_folder")
+        if folder:
+            st.session_state.processor.set_output_folder(folder)
+
+    st.markdown(
+        '<div class="step-label">②  Process and index</div>',
+        unsafe_allow_html=True,
+    )
+
+    if st.button(
+        "Process video",
+        type="primary",
+        width="stretch",
+        key="upload_process",
+    ):
+        progress = st.progress(0)
+        proc = st.session_state.processor
+
+        with st.status("Processing video…", expanded=True) as status:
+            status.write("🎞️ Extracting frames and running OCR…")
+            success = proc.process_uploaded_video(
+                uploaded, progress,
+                hist_threshold=hist_thresh,
+                diff_threshold=diff_thresh,
+                min_interval=min_int,
+                max_interval=max_int,
+                extract_method=extract_method,
+                ocr_check_interval_sec=ocr_check_int,
+                ocr_text_change_threshold=ocr_change_thresh,
+                dedup_hash_threshold=dedup_thresh,
+            )
+            if not success:
+                status.update(label="Failed", state="error")
+                return
+
+            status.write("🔗 Building vector index…")
+            progress.progress(0.85)
+            transcription = proc.video_metadata.get("transcription", "")
+            idx, ret = create_multimodal_index(
+                proc.frame_metadata, transcription,
+                vector_store_type=st.session_state.vector_store_type,
+                text_top_k=st.session_state.text_top_k,
+                image_top_k=st.session_state.image_top_k,
+                transcription_segments=proc.video_metadata.get(
+                    "transcription_segments", []
+                ),
+            )
+            st.session_state.index = idx
+            st.session_state.retriever = ret
+            st.session_state.demo_loaded = True
+            st.session_state.demo_video_name = uploaded.name
+            st.session_state.demo_frame_metadata = proc.frame_metadata
+            st.session_state.demo_video_metadata = proc.video_metadata
+            st.session_state.demo_sample_questions = []
+            st.session_state.demo_video_file = ""
+            st.session_state.demo_category = "Uploaded"
+            progress.progress(1.0)
+            status.update(
+                label="Ready to query",
+                state="complete",
+                expanded=False,
+            )
+
+        st.success("Video processed. Switch to **Watch & Ask** to query it.")
+
+        ca, cb = st.columns(2)
+        ca.metric("Total frames", proc.extracted_frames_count)
+        cb.metric(
+            "Frames with text",
+            sum(1 for m in proc.frame_metadata if m.get("has_text")),
+        )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Settings tab
+# ═══════════════════════════════════════════════════════════════
+def _render_settings_tab():
+    st.markdown(
+        '<div class="step-label">All advanced controls</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "These controls were previously in the sidebar. Defaults are tuned "
+        "for the user-study experience. Change only if you know what you're "
+        "doing."
+    )
+
+    # ── Provider ────────────────────────────────────────────
+    st.markdown("### LLM provider")
+    gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
+    gemini_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    mistral_key = os.getenv("MISTRAL_API_KEY")
+
+    providers = []
+    if gwdg_key and GWDG_AVAILABLE:
+        providers.append("gwdg")
+    if st.session_state.get("openai_available"):
+        providers.append("openai")
+    if gemini_key and GEMINI_AVAILABLE:
+        providers.append("gemini")
+    if mistral_key and MISTRAL_AVAILABLE:
+        providers.append("mistral")
+
+    if providers:
+        selected = st.selectbox(
+            "Active provider (for answer generation)",
+            options=providers,
+            index=providers.index(st.session_state.llm_provider) if st.session_state.llm_provider in providers else 0,
+            key="settings_provider",
+            help="Embeddings are controlled separately by USE_LOCAL_EMBEDDINGS "
+                 "in .env (currently JinaCLIP-v2). This selects which LLM writes "
+                 "the answer. Choose 'openai' for fast, reliable generation.",
+        )
+        st.session_state.llm_provider = selected
+        st.session_state.generator.llm_provider = selected
+        if selected == "openai":
+            st.success("⚡ Generation via OpenAI (paid). Embeddings still JinaCLIP-v2 (free, local).")
+    elif st.session_state.get("openai_available"):
+        # No free providers detected but OpenAI key present
+        st.session_state.llm_provider = "openai"
+        st.session_state.generator.llm_provider = "openai"
+
+    # ── GWDG models ─────────────────────────────────────────
+    if st.session_state.llm_provider == "gwdg":
+        st.markdown("### GWDG models")
+        c1, c2 = st.columns(2)
+        with c1:
+            vision_models = [
+                "internvl3.5-30b-a3b",
+                "qwen3.6-35b-a3b",
+                "gemma-3-27b-it",
+                "gemma-4-31b-it",
+                "qwen3.5-397b-a17b",
+                "qwen3.5-122b-a10b",
+                "qwen3.5-35b-a3b",
+                "qwen3.5-27b",
+                "mistral-large-instruct-2512",
+                "qwen3-omni-30b-a3b-instruct",
+            ]
+            current_v = st.session_state.gwdg_vision_model
+            v_idx = vision_models.index(current_v) if current_v in vision_models else 0
+            st.session_state.gwdg_vision_model = st.selectbox(
+                "Vision model",
+                options=vision_models,
+                index=v_idx,
+                key="settings_vision",
+                help="InternVL is the safest for multi-image queries. Qwen3.6 is a reasoning model and can return empty answers.",
+            )
+            st.session_state.generator.gwdg_vision_model = st.session_state.gwdg_vision_model
+        with c2:
+            chat_models = [
+                "llama-3.3-70b-instruct",
+                "qwen3-30b-a3b-instruct-2507",
+                "openai-gpt-oss-120b",
+                "glm-4.7",
+                "deepseek-r1-distill-llama-70b",
+                "meta-llama-3.1-8b-instruct",
+            ]
+            current_c = st.session_state.gwdg_chat_model
+            c_idx = chat_models.index(current_c) if current_c in chat_models else 0
+            st.session_state.gwdg_chat_model = st.selectbox(
+                "Chat / rerank model",
+                options=chat_models,
+                index=c_idx,
+                key="settings_chat",
+            )
+            st.session_state.generator.gwdg_chat_model = st.session_state.gwdg_chat_model
+
+    # ── OpenAI models ────────────────────────────────────────
+    if st.session_state.llm_provider == "openai":
+        st.markdown("### OpenAI models")
+        st.caption(
+            "Paid API. The vision model is used when frames are attached to the "
+            "question; the chat model is used for text-only answers. gpt-5.4 is "
+            "OpenAI's recommended workhorse; gpt-5.5 is newest; mini/4o-mini are cheaper."
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            openai_vision_options = [
+                "gpt-5.4", "gpt-5.5", "gpt-5.4-mini", "gpt-4o", "gpt-4o-mini",
+            ]
+            cv = st.session_state.openai_vision_model
+            vidx = openai_vision_options.index(cv) if cv in openai_vision_options else 0
+            st.session_state.openai_vision_model = st.selectbox(
+                "Vision model (frames attached)",
+                options=openai_vision_options,
+                index=vidx,
+                key="settings_openai_vision",
+            )
+            st.session_state.generator.openai_vision_model = st.session_state.openai_vision_model
+        with c2:
+            openai_chat_options = [
+                "gpt-5.4-mini", "gpt-5.4", "gpt-5.5", "gpt-4o-mini", "gpt-5.4-nano",
+            ]
+            cc = st.session_state.openai_chat_model
+            cidx = openai_chat_options.index(cc) if cc in openai_chat_options else 0
+            st.session_state.openai_chat_model = st.selectbox(
+                "Chat model (text-only)",
+                options=openai_chat_options,
+                index=cidx,
+                key="settings_openai_chat",
+            )
+            st.session_state.generator.openai_chat_model = st.session_state.openai_chat_model
+        custom = st.text_input(
+            "Custom model name (optional — overrides the vision model above)",
+            value="",
+            key="settings_openai_custom",
+            help="If your OpenAI account uses a different model string, type it "
+                 "here and it will be used for frame-based answers.",
+        )
+        if custom.strip():
+            st.session_state.openai_vision_model = custom.strip()
+            st.session_state.generator.openai_vision_model = custom.strip()
+        st.caption(
+            "💡 If you get a 'model not found' error, the exact API name may "
+            "differ for your account — set it in the custom field above."
+        )
+    st.markdown("### Retrieval")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.session_state.text_top_k = st.slider(
+            "Text top-k", 3, 15, st.session_state.text_top_k, 1, key="settings_textk",
+        )
+    with c2:
+        st.session_state.image_top_k = st.slider(
+            "Image top-k", 1, 10, st.session_state.image_top_k, 1, key="settings_imgk",
+        )
+    with c3:
+        st.session_state.max_display_frames = st.slider(
+            "Frames to show", 1, 5, st.session_state.max_display_frames, 1, key="settings_show",
+        )
+
+    st.session_state.score_threshold = st.slider(
+        "Minimum score", 0.0, 0.8, st.session_state.score_threshold, 0.05, key="settings_score",
+        help="Frames below this similarity score are discarded before reranking.",
+    )
+
+    # ── Reranking toggles ───────────────────────────────────
+    st.markdown("### Reranking")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.session_state.enable_reranking = st.toggle(
+            "Text LLM rerank (slower, better)",
+            value=st.session_state.enable_reranking,
+            key="settings_rerank",
+        )
+    with c2:
+        st.session_state["enable_vision_rerank"] = st.toggle(
+            "Vision LLM rerank (slower, best)",
+            value=st.session_state.get("enable_vision_rerank", True),
+            key="settings_visionrerank",
+        )
+
+    # Rerank model selection — only relevant when OpenAI is the provider.
+    if st.session_state.llm_provider == "openai":
+        st.caption(
+            "Reranking runs on OpenAI (fast + strong). Defaults to gpt-5.4 for "
+            "best quality. Switch to gpt-5.4-mini below to cut cost ~5x with a "
+            "small quality trade-off."
+        )
+        rr_options = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.5", "gpt-4o", "gpt-4o-mini"]
+        rc1, rc2 = st.columns(2)
+        with rc1:
+            cur = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+            idx = rr_options.index(cur) if cur in rr_options else 0
+            st.session_state.openai_rerank_text_model = st.selectbox(
+                "Text rerank model",
+                options=rr_options,
+                index=idx,
+                key="settings_rerank_text_model",
+                help="Judges relevance from OCR + transcript text. Cheap call — "
+                     "gpt-5.4 is affordable here.",
+            )
+        with rc2:
+            cur = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+            idx = rr_options.index(cur) if cur in rr_options else 0
+            st.session_state.openai_rerank_vision_model = st.selectbox(
+                "Vision rerank model",
+                options=rr_options,
+                index=idx,
+                key="settings_rerank_vision_model",
+                help="Looks at the frame images to judge relevance. This is the "
+                     "pricier call (sends images). gpt-5.4 = best, mini = cheaper.",
+            )
+    else:
+        st.caption(
+            "Reranking currently runs on GWDG (free). Switch the provider to "
+            "'openai' above to run faster, stronger reranking."
+        )
+
+    # ── Vector store ────────────────────────────────────────
+    st.markdown("### Vector store")
+    available = detect_available_vector_stores()
+    if available:
+        idx_default = available.index(st.session_state.vector_store_type) if st.session_state.vector_store_type in available else 0
+        st.session_state.vector_store_type = st.selectbox(
+            "Backend",
+            options=available,
+            index=idx_default,
+            key="settings_vs",
+        )
+
+    # ── Prompt template ────────────────────────────────────
+    st.markdown("### Prompt template")
+    st.session_state["custom_prompt_text"] = st.text_area(
+        "Edit the prompt sent to the model",
+        value=st.session_state.get("custom_prompt_text", DEFAULT_PROMPT),
+        height=240,
+        key="settings_prompt",
+    )
+    if st.button("↺ Reset prompt", key="settings_reset_prompt"):
+        st.session_state["custom_prompt_text"] = DEFAULT_PROMPT
+        st.rerun()
+
+    # ── System info ────────────────────────────────────────
+    st.markdown("### System")
+    use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
+    is_openai = st.session_state.get("llm_provider") == "openai"
+    if is_openai:
+        gen_vision = st.session_state.get("openai_vision_model", "gpt-5.4")
+        gen_chat = st.session_state.get("openai_chat_model", "gpt-5.4-mini")
+        gen_label = "OpenAI (paid)"
+    else:
+        gen_vision = st.session_state.gwdg_vision_model
+        gen_chat = st.session_state.gwdg_chat_model
+        gen_label = "GWDG SAIA (free)"
+    st.markdown(
+        f"""
+| Component | Value |
+|---|---|
+| Embeddings | {"JinaCLIP-v2 (local, 1024-dim, joint vision+text)" if use_local else "GWDG e5-mistral (cloud, text-only)"} |
+| Generation provider | {gen_label} |
+| Vision model (answers) | `{gen_vision}` |
+| Chat model (text-only) | `{gen_chat}` |
+| Rerank (retrieval) | GWDG `{st.session_state.gwdg_chat_model}` / `{st.session_state.gwdg_vision_model}` |
+| OCR engine | `{OCR_ENGINE or "none"}` |
+| Vector store | `{st.session_state.vector_store_type}` |
+| Speech-to-text | OpenAI Whisper (local) |
+"""
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Main
+# ═══════════════════════════════════════════════════════════════
+def main():
+    _init_state()
+    st.markdown(_build_css(), unsafe_allow_html=True)
+    _render_header()
+
+    if st.session_state.llm_provider is None:
+        st.error("Set GWDG_API_KEY, GOOGLE_API_KEY, or MISTRAL_API_KEY in your .env file.")
+        st.stop()
+
+    _render_sidebar()
+
+    watch_tab, upload_tab, settings_tab = st.tabs([
+        "🎬 Watch & Ask",
+        "📤 Upload new video",
+        "⚙️ Settings",
+    ])
+
+    with watch_tab:
+        _render_watch_and_ask()
+    with upload_tab:
+        _render_upload_tab()
+    with settings_tab:
+        _render_settings_tab()
+
+
+if __name__ == "__main__":
+    main()

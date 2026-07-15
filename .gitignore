@@ -1,0 +1,28 @@
+# ── Secrets — NEVER commit these ────────────────────────────
+.env
+*.env
+.streamlit/secrets.toml
+
+# ── Python virtual environment & caches ─────────────────────
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# ── Generated / heavy data (recreate with prepare_demo.py) ──
+demo_data/
+demo_videos/
+*.mp4
+*.wav
+*.avi
+*.mkv
+
+# ── Local tool settings ──────────────────────────────────────
+.claude/
+.vscode/
+.idea/
+
+# ── OS noise ─────────────────────────────────────────────────
+Thumbs.db
+.DS_Store

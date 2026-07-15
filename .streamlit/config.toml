@@ -1,0 +1,15 @@
+[theme]
+# Lab v2 — teal palette inspired by Hugging Face Spaces
+primaryColor = "#0F766E"
+backgroundColor = "#FAFAF9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1C1917"
+font = "sans serif"
+
+[server]
+runOnSave = true
+maxUploadSize = 1000
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "stacktrace"
