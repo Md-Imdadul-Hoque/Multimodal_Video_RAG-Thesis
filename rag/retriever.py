@@ -42,6 +42,39 @@ STOP_WORDS = {
 }
 
 
+# ═══════════════════════════════════════════════════════════════
+# Retrieval abstention (out-of-scope questions)
+# ═══════════════════════════════════════════════════════════════
+# Vector search is RELATIVE: it always returns the nearest moments, even
+# when the question is about something the video never covers ("what is
+# deep learning?" on a talk about success). Showing those frames is noise
+# — the answer text correctly says "not mentioned" while frames imply
+# otherwise. So we let the re-rankers, which already score relevance
+# 0-10, decide whether ANY frame is worth displaying.
+#
+# SAFETY DESIGN — abstention must never drop a genuinely relevant frame:
+#   1. The bar is deliberately LOW. The re-rank prompts define 0-3 as
+#      "a DIFFERENT subject"; only when the BEST frame lands in that band
+#      do we abstain. Anything the judge calls even loosely related (>=4)
+#      is still shown, exactly as before.
+#   2. Judges must be UNANIMOUS. The text judge reads OCR/speech, the
+#      vision judge looks at the images. A purely visual question scores
+#      low on text but high on vision, so requiring every judge that ran
+#      to agree keeps such questions working.
+#   3. No judgement, no abstention. If re-ranking is off or an LLM call
+#      fails, we never abstain — behaviour is identical to before.
+# The ranking itself is untouched; this only decides show-or-not at the end.
+ABSTAIN_MAX_RELEVANCE = 3
+
+
+def _should_abstain(relevance_report: dict) -> bool:
+    """True when every re-ranker that ran judged its best frame irrelevant."""
+    judged = [v for v in relevance_report.values() if v is not None]
+    if not judged:
+        return False  # nobody judged → never abstain
+    return all(v <= ABSTAIN_MAX_RELEVANCE for v in judged)
+
+
 def _extract_keywords(text: str) -> list:
     """Extract meaningful keywords from text."""
     return [
@@ -101,6 +134,7 @@ def retrieve_context(
     rerank_client=None,
     rerank_chat_model: str = None,
     rerank_vision_model: str = None,
+    enable_abstention: bool = True,
 ) -> Tuple[List[str], List[str]]:
     """Moment-based retrieval (Phase 2).
 
@@ -223,6 +257,10 @@ def retrieve_context(
         rr_chat = rerank_chat_model or gwdg_chat_model
         rr_vision = rerank_vision_model or gwdg_vision_model
 
+        # Relevance scores the re-rankers assign, used only by the
+        # abstention gate below (see _should_abstain).
+        relevance_report: dict = {}
+
         # Layer 4: Text LLM re-ranking (fast, looks only at OCR/audio text)
         if enable_reranking and sorted_frames and rr_client:
             sorted_frames = _rerank_frames_with_llm(
@@ -231,6 +269,7 @@ def retrieve_context(
                 frame_metadata,
                 rr_client,
                 rr_chat,
+                relevance_report=relevance_report,
             )
 
         # Layer 5: Vision LLM re-ranking (slower, looks at the frame images)
@@ -244,7 +283,14 @@ def retrieve_context(
                 frame_metadata,
                 rr_client,
                 rr_vision,
+                relevance_report=relevance_report,
             )
+
+        # ── Abstention gate: show NO frames for out-of-scope questions ──
+        # The moment texts are still returned, so the answer stays grounded
+        # and can correctly state that the video does not cover the topic.
+        if enable_abstention and _should_abstain(relevance_report):
+            return [], texts
 
         # Top-N selection with visual de-duplication: even a perfect
         # extractor can leave near-identical frames in the store, so the
@@ -482,8 +528,14 @@ def _rerank_frames_with_llm(
     frame_metadata: list,
     gwdg_client,
     gwdg_chat_model: str,
+    relevance_report: dict = None,
 ) -> list:
-    """Strict LLM re-ranking that distinguishes similar but different topics."""
+    """Strict LLM re-ranking that distinguishes similar but different topics.
+
+    When relevance_report is given, records the highest relevance score the
+    judge assigned under key "text" (None if it never produced scores), so
+    the caller can decide whether ANY frame is worth showing.
+    """
     if gwdg_client is None:
         return candidate_frames
 
@@ -529,11 +581,20 @@ def _rerank_frames_with_llm(
         if json_match:
             rankings = json.loads(json_match.group())
             rel_map = {item["frame"]: item["relevance"] for item in rankings}
-            
+
+            # Report the best score seen so the caller can gate on it.
+            # Only scores for frames actually in this candidate list count.
+            if relevance_report is not None:
+                scored_here = [
+                    rel_map[fn] for fn, _ in candidate_frames if fn in rel_map
+                ]
+                if scored_here:
+                    relevance_report["text"] = max(scored_here)
+
             reranked = sorted(
                 candidate_frames, key=lambda x: rel_map.get(x[0], 0), reverse=True,
             )
-            
+
             # Strict threshold: prefer >= 7
             strict = [f for f in reranked if rel_map.get(f[0], 0) >= 7]
             if strict:
@@ -572,11 +633,15 @@ def _rerank_frames_with_vision(
     gwdg_client,
     gwdg_vision_model: str,
     max_frames: int = 8,
+    relevance_report: dict = None,
 ) -> list:
     """
     Vision-based re-ranking.
     Sends each candidate frame image (up to max_frames) to a vision LLM
     and asks it to score visual relevance to the user's question.
+
+    When relevance_report is given, records the highest relevance the judge
+    assigned under key "vision" (None if it never produced scores).
     """
     if gwdg_client is None or not gwdg_vision_model:
         return candidate_frames
@@ -645,6 +710,17 @@ def _rerank_frames_with_vision(
         # Map response index -> relevance
         idx_to_rel = {item.get("frame_index"): item.get("relevance", 0)
                       for item in rankings}
+
+        # Report the best VISUAL relevance. Only real model scores count —
+        # the neutral default used below for unrated frames must not look
+        # like evidence of relevance.
+        if relevance_report is not None:
+            real_scores = [
+                v for k, v in idx_to_rel.items()
+                if isinstance(v, (int, float)) and k is not None
+            ]
+            if real_scores:
+                relevance_report["vision"] = max(real_scores)
 
         # Score each candidate; un-rated frames keep their position by getting
         # a small neutral score so the text-rerank order is preserved as fallback.

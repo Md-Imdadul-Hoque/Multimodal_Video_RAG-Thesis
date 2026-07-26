@@ -84,6 +84,36 @@ def _fmt_ts(seconds: float) -> str:
     return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
 
 
+# ── "Play this moment" — temporal grounding of an answer ─────────
+# A retrieved frame is the visual index card of a video SEGMENT (its
+# on-screen span). Jumping the player there is what makes answers useful
+# for videos with little on-screen text (documentary, interview, cooking),
+# where the moving segment carries the answer rather than the still frame.
+MOMENT_LEAD_IN_SEC = 1.5  # start slightly early so the sentence isn't cut
+
+
+def _seek_player_to(start_sec: float, label: str):
+    """Point the video player at a moment and rerun so it re-renders.
+
+    play_nonce is bumped on every request and feeds the player container's
+    key. Streamlit only re-seeks a <video> when start_time *changes*, so
+    without a changing key, clicking the same moment twice (after scrubbing
+    away) would do nothing. A new key remounts the player instead.
+    """
+    st.session_state.play_start_sec = max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC)
+    st.session_state.play_label = label
+    st.session_state.play_nonce = st.session_state.get("play_nonce", 0) + 1
+    st.rerun()
+
+
+def _moment_start(meta: dict) -> float:
+    """First on-screen second of a frame's content (spans, else timestamp)."""
+    spans = meta.get("spans") or []
+    if spans:
+        return float(spans[0][0])
+    return float(meta.get("timestamp_sec", 0.0))
+
+
 st.set_page_config(
     page_title="Multimodal Video Question Answering",
     page_icon="🎥",
@@ -484,6 +514,7 @@ def _init_state():
     st.session_state.score_threshold = 0.25
     st.session_state.max_display_frames = 3
     st.session_state.enable_reranking = True
+    st.session_state.enable_abstention = True
     st.session_state.vector_store_type = "chroma"
     st.session_state.gwdg_vision_model = "internvl3.5-30b-a3b"
     st.session_state.gwdg_chat_model = "llama-3.3-70b-instruct"
@@ -504,6 +535,11 @@ def _init_state():
     st.session_state.last_matched_texts = []
     st.session_state.selected_category = "All"
     st.session_state.watch_query_input = ""
+
+    # "Play this moment" — when set, the player seeks here instead of 0.
+    st.session_state.play_start_sec = None
+    st.session_state.play_label = ""
+    st.session_state.play_nonce = 0
 
     st.session_state.initialised = True
 
@@ -707,10 +743,35 @@ def _render_video_grid(videos: list):
 # Watch & Ask: selected video pane (player + ask interface)
 # ═══════════════════════════════════════════════════════════════
 def _render_video_player_column():
-    """Left column (45%) — HTML5 video player + metadata chips."""
+    """Left column (45%) — HTML5 video player + metadata chips.
+
+    When "Play this moment" was clicked under an answer frame, the player
+    starts at that moment (autoplay) instead of at 0. If the browser blocks
+    autoplay, the video is still seeked to the right position — the user
+    only has to press play.
+    """
     video_file = st.session_state.get("demo_video_file", "")
+    seek_to = st.session_state.get("play_start_sec")
     if video_file and os.path.exists(video_file):
-        st.video(video_file)
+        if seek_to is not None:
+            # Keyed container → new identity per seek → guaranteed remount.
+            with st.container(key=f"player_seek_{st.session_state.get('play_nonce', 0)}"):
+                st.video(video_file, start_time=int(seek_to), autoplay=True)
+            jump_col, reset_col = st.columns([3, 1])
+            with jump_col:
+                st.markdown(
+                    f'<div class="frame-caption">▶ Playing moment at '
+                    f'{st.session_state.get("play_label", "")}</div>',
+                    unsafe_allow_html=True,
+                )
+            with reset_col:
+                if st.button("↺ Start", key="player_reset_seek",
+                             help="Play from the beginning again"):
+                    st.session_state.play_start_sec = None
+                    st.session_state.play_label = ""
+                    st.rerun()
+        else:
+            st.video(video_file)
     else:
         # Fallback when no .mp4 is present (e.g. just-uploaded videos)
         st.markdown(
@@ -889,31 +950,54 @@ def _render_answer_section():
             unsafe_allow_html=True,
         )
 
-        # Frame grid — native Streamlit components so they render reliably
+        # Frame grid — native Streamlit components so they render reliably.
+        # Each frame gets a "Play this moment" button that seeks the player
+        # above to the segment this frame stands for.
         if num_frames > 0:
             st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
             valid_paths = [p for p in images if p and os.path.exists(p)][
                 : st.session_state.max_display_frames
             ]
+            video_playable = bool(
+                st.session_state.get("demo_video_file")
+                and os.path.exists(st.session_state.get("demo_video_file", ""))
+            )
             cols = st.columns(len(valid_paths))
-            for col, path in zip(cols, valid_paths):
+            for i, (col, path) in enumerate(zip(cols, valid_paths)):
                 with col:
                     try:
                         img = Image.open(path)
                         st.image(img, width="stretch")
-                        # Lookup timestamp
-                        ts = ""
-                        for m in fm:
-                            if m.get("file_path") == path:
-                                ts = m.get("timestamp_str", "")
-                                break
+                        meta = next(
+                            (m for m in fm if m.get("file_path") == path), None,
+                        )
+                        ts = (meta or {}).get("timestamp_str", "")
                         if ts:
                             st.markdown(
                                 f'<div class="frame-caption">⏱ {ts}</div>',
                                 unsafe_allow_html=True,
                             )
+                        if meta is not None and video_playable:
+                            start = _moment_start(meta)
+                            if st.button(
+                                "▶ Play this moment",
+                                key=f"play_{st.session_state.session_query_count}_{i}",
+                                width="stretch",
+                                help=f"Jump the player to {_fmt_ts(start)}",
+                            ):
+                                _seek_player_to(start, _fmt_ts(start))
                     except Exception as e:
                         st.caption(f"Could not load image: {e}")
+        else:
+            # No frames: retrieval abstained because no moment in this video
+            # was judged relevant. Saying so is more honest than showing the
+            # nearest-but-unrelated frames.
+            st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
+            st.info(
+                "No frame in this video matches your question, so none is "
+                "shown. The answer above is based on the video's transcript "
+                "and on-screen text only."
+            )
 
         # Feedback widget — uses native st.feedback (thumbs)
         st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
@@ -933,27 +1017,41 @@ def _render_answer_section():
     # answer live here instead of cluttering the answer prose.
     valid_paths = [p for p in images if p and os.path.exists(p)]
     if valid_paths:
+        video_playable = bool(
+            st.session_state.get("demo_video_file")
+            and os.path.exists(st.session_state.get("demo_video_file", ""))
+        )
         with st.expander("📌 Source of answer"):
-            st.caption("Frames and video positions this answer is based on:")
-            for path in valid_paths:
+            st.caption(
+                "Frames and video positions this answer is based on. "
+                "Each on-screen interval can be played directly."
+            )
+            for pi, path in enumerate(valid_paths):
                 meta = next(
                     (m for m in fm if m.get("file_path") == path), None,
                 )
                 if meta is None:
                     continue
-                spans = meta.get("spans") or []
-                if spans:
-                    shown = ", ".join(
-                        _fmt_ts(s) if s == e else f"{_fmt_ts(s)} – {_fmt_ts(e)}"
-                        for s, e in spans
-                    )
-                else:
-                    shown = meta.get("timestamp_str", "?")
                 st.markdown(
-                    f"- **Frame {meta.get('frame_number', '?')}** · "
-                    f"appears at {meta.get('timestamp_str', '?')} · "
-                    f"on screen: {shown}"
+                    f"**Frame {meta.get('frame_number', '?')}** · "
+                    f"appears at {meta.get('timestamp_str', '?')}"
                 )
+                spans = meta.get("spans") or []
+                if not spans:
+                    st.caption("On screen: single frame (no span recorded)")
+                for si, (s, e) in enumerate(spans):
+                    label = _fmt_ts(s) if s == e else f"{_fmt_ts(s)} – {_fmt_ts(e)}"
+                    txt_col, btn_col = st.columns([3, 1])
+                    with txt_col:
+                        st.caption(f"On screen: {label}")
+                    if video_playable:
+                        with btn_col:
+                            if st.button(
+                                "▶ Play",
+                                key=f"srcplay_{st.session_state.session_query_count}_{pi}_{si}",
+                                width="stretch",
+                            ):
+                                _seek_player_to(s, _fmt_ts(s))
 
     # Retrieval details (collapsed)
     with st.expander("🔬 Retrieval details (advanced)"):
@@ -1093,6 +1191,7 @@ def _run_query(query: str):
                 rerank_client=rerank_client,
                 rerank_chat_model=rerank_chat_model,
                 rerank_vision_model=rerank_vision_model,
+                enable_abstention=st.session_state.get("enable_abstention", True),
             )
             status.write(f"🤖 Generating answer from {len(imgs)} frame(s)…")
             response = st.session_state.generator.generate(
@@ -1115,6 +1214,9 @@ def _run_query(query: str):
     st.session_state.last_response_time = elapsed
     st.session_state.last_frames = imgs
     st.session_state.last_matched_texts = txts
+    # A new answer means the previous "play this moment" seek is stale.
+    st.session_state.play_start_sec = None
+    st.session_state.play_label = ""
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1166,6 +1268,9 @@ def _load_demo_video(video_info: dict):
             st.session_state.last_response = None
             st.session_state.last_frames = []
             st.session_state.watch_query_input = ""
+            # Different video → any previous moment seek no longer applies.
+            st.session_state.play_start_sec = None
+            st.session_state.play_label = ""
         else:
             st.error("Failed to load index for this video.")
 
@@ -1497,6 +1602,19 @@ def _render_settings_tab():
             value=st.session_state.get("enable_vision_rerank", True),
             key="settings_visionrerank",
         )
+
+    st.session_state.enable_abstention = st.toggle(
+        "Hide frames for out-of-scope questions",
+        value=st.session_state.get("enable_abstention", True),
+        key="settings_abstention",
+        help=(
+            "Vector search always returns the nearest frames, even when the "
+            "video never covers the topic. With this on, frames are hidden "
+            "when EVERY rerank judge scores its best candidate 0-3 out of 10 "
+            "(\"a different subject\"). Requires at least one rerank toggle "
+            "above; the text answer is unaffected."
+        ),
+    )
 
     # Rerank model selection — only relevant when OpenAI is the provider.
     if st.session_state.llm_provider == "openai":
