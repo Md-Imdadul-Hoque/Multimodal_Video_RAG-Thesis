@@ -1,25 +1,13 @@
-# requirements.txt — JinaCLIP project, upgraded to Gemini Embedding 2
+# Multimodal RAG for Video Question Answering — dependencies
 #
-# Embeddings: Google gemini-embedding-2 (paid, multimodal, API-based)
-# Rerank + generation: OpenAI (paid)
-# No torch/transformers needed for embeddings anymore (Gemini is an API).
-# EasyOCR + Whisper are only needed to (re)process videos.
+# Embeddings:  Google gemini-embedding-2 (multimodal API) or local JinaCLIP-v2
+# Re-ranking:  OpenAI or GWDG SAIA
+# Generation:  OpenAI, Gemini or Mistral
+#
+# EasyOCR, Whisper, torch and OpenCV are required to (re)process videos.
+# Querying an already-indexed corpus needs only the API clients.
 
-
-
-# ── Embeddings (Google) ───────────────────────────────────
-google-genai          # NEW: the `from google import genai` SDK
-
-# ── Generation + reranking (OpenAI) ───────────────────────
-
-
-
-# Note: you can KEEP your existing torch/transformers/jina deps installed —
-# they're simply unused now. Nothing to uninstall.
-# ===== MULTIMODAL RAG VIDEO ANALYZER =====
-# Updated for GWDG SAIA support (free academic API!)
-
-# ===== CORE DEPENDENCIES =====
+# ── Application ───────────────────────────────────────────
 streamlit
 python-dotenv
 requests
@@ -27,57 +15,51 @@ pillow
 matplotlib
 numpy
 
-# ===== VIDEO PROCESSING =====
+# ── Video processing ──────────────────────────────────────
 opencv-python
 opencv-contrib-python
 moviepy==1.0.3
 ffmpeg-python
 
-# ===== AUDIO PROCESSING =====
+# ── Audio / speech-to-text ────────────────────────────────
 speechrecognition
 openai-whisper
 soundfile
 pydub
 
-# ===== OCR ENGINES =====
-# EasyOCR (RECOMMENDED - best accuracy, easy to install)
+# ── OCR ───────────────────────────────────────────────────
 easyocr
-# Tesseract (optional - requires system-level tesseract installation)
-# pytesseract
+# pytesseract        # optional; needs a system-level Tesseract install
 
-# ===== GWDG SAIA (RECOMMENDED - FREE ACADEMIC API!) =====
-# OpenAI-compatible client (works with GWDG SAIA endpoint)
-openai
-llama-index-embeddings-openai
-
-# ===== GOOGLE GEMINI (OPTIONAL FALLBACK) =====
-google-generativeai
-llama-index-multi-modal-llms-gemini
-llama-index-embeddings-gemini
-
-# ===== LLAMA INDEX (RAG Framework) =====
+# ── RAG framework ─────────────────────────────────────────
 llama-index
 llama-index-core
 
-# ===== MISTRAL (OPTIONAL FALLBACK) =====
-llama-index-multi-modal-llms-mistralai
+# ── Embeddings ────────────────────────────────────────────
+google-genai                       # gemini-embedding-2 (multimodal)
+llama-index-embeddings-openai
+llama-index-embeddings-gemini
 llama-index-embeddings-mistralai
 
-# ===== OPENAI (OPTIONAL - PAID) =====
+# ── LLM providers (answer generation + re-ranking) ────────
+openai                             # also used for GWDG SAIA (OpenAI-compatible)
+google-generativeai
 llama-index-multi-modal-llms-openai
+llama-index-multi-modal-llms-gemini
+llama-index-multi-modal-llms-mistralai
 
-# ===== VECTOR STORES =====
+# ── Vector stores ─────────────────────────────────────────
 chromadb
 llama-index-vector-stores-chroma
 faiss-cpu
 llama-index-vector-stores-faiss
 
-# ===== AI/ML DEPENDENCIES =====
+# ── ML runtime (local embeddings, image ops) ──────────────
 torch
 torchvision
 scikit-image
 
-# ===== UTILITY =====
+# ── Utilities ─────────────────────────────────────────────
 ftfy
 regex
 tqdm

@@ -138,6 +138,74 @@ STONE_900 = "#1C1917"
 
 # Per-category accent colours used for video card thumbnails when no
 # actual thumbnail is available, and for category badges.
+# Fallback prompts so every video offers a useful starting point, even when
+# no curated questions were authored for it. Keyed by category; each set is
+# written to exercise a different retrieval path (on-screen text, speech,
+# visual content, and temporal grounding).
+DEFAULT_QUESTIONS = {
+    "Lecture Slides": [
+        "What is the main topic of this lecture?",
+        "What key terms are defined on the slides?",
+        "Summarise the main points the lecturer explains.",
+        "Where does the lecturer introduce the core concept?",
+    ],
+    "Whiteboard": [
+        "What is being explained on the whiteboard?",
+        "What steps does the presenter write out?",
+        "Summarise the diagram drawn in this video.",
+        "What conclusion does the presenter reach?",
+    ],
+    "Coding Tutorial": [
+        "What is being built in this tutorial?",
+        "Which functions or commands are shown on screen?",
+        "What problem does the code solve?",
+        "Summarise the main steps demonstrated.",
+    ],
+    "Conference Talk": [
+        "What is the speaker's main argument?",
+        "What examples does the speaker give?",
+        "What text or title appears on the slides?",
+        "Where does the speaker state the key idea?",
+    ],
+    "Cooking": [
+        "What ingredients are used in this recipe?",
+        "What are the main cooking steps?",
+        "What dish is being prepared?",
+        "Where does the cook explain the technique?",
+    ],
+    "Documentary": [
+        "What is this documentary about?",
+        "What key facts or figures are mentioned?",
+        "What evidence is shown on screen?",
+        "Where is the main claim explained?",
+    ],
+    "News Report": [
+        "What is the main news story?",
+        "What headlines appear on screen?",
+        "What facts are reported?",
+        "Where is the key development explained?",
+    ],
+}
+
+# Used when the category has no entry (e.g. a freshly uploaded video).
+GENERIC_QUESTIONS = [
+    "What is this video about?",
+    "Summarise the main points.",
+    "What text appears on screen?",
+    "Where is the main topic introduced?",
+]
+
+
+def _suggested_questions(category: str, curated: list) -> list:
+    """Curated questions if the video has them, else category defaults."""
+    if curated:
+        return curated[:4]
+    for key, questions in DEFAULT_QUESTIONS.items():
+        if key.lower() in (category or "").lower():
+            return questions
+    return GENERIC_QUESTIONS
+
+
 CATEGORY_ACCENTS = {
     "Lecture Slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
     "Lecture_slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
@@ -235,17 +303,21 @@ section.main > div.block-container {{
 /* ─── Step labels ──────────────────────────────────────────── */
 .step-label {{
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     color: {STONE_900};
-    margin: 18px 0 10px 0;
+    margin: 22px 0 10px 0;
+    padding-bottom: 6px;
+    border-bottom: 0.5px solid {STONE_200};
     display: flex;
     align-items: baseline;
     justify-content: space-between;
+    letter-spacing: 0.01em;
 }}
 .step-label .step-meta {{
     font-size: 11px;
     color: {STONE_600};
     font-weight: 400;
+    letter-spacing: 0;
 }}
 
 /* ─── Native Streamlit tabs → segmented control look ────────── */
@@ -326,6 +398,10 @@ div[role="radiogroup"] label > div:first-child {{
     box-shadow: 0 0 0 2px {TEAL_200};
 }}
 
+.stButton > button[kind="secondary"]:active {{
+    transform: translateY(1px);
+}}
+
 /* Primary buttons (Get answer, Process, etc.) — solid teal CTA */
 .stButton > button[kind="primary"] {{
     background: {TEAL_700};
@@ -335,9 +411,42 @@ div[role="radiogroup"] label > div:first-child {{
     padding: 9px 16px;
     font-size: 12px;
     font-weight: 500;
+    transition: background 0.15s ease, box-shadow 0.15s ease;
 }}
 .stButton > button[kind="primary"]:hover {{
     background: #115E59;
+    box-shadow: 0 1px 3px rgba(15, 118, 110, 0.25);
+}}
+.stButton > button[kind="primary"]:active {{
+    transform: translateY(1px);
+}}
+.stButton > button[kind="primary"]:disabled {{
+    background: {STONE_200};
+    color: {STONE_600};
+    box-shadow: none;
+}}
+
+/* ─── Moment-playback buttons (evidence → video segment) ────── */
+/* Streamlit exposes each keyed widget as .st-key-<key>, so the
+   playback actions can be styled distinctly from generic buttons. */
+[class*="st-key-play_"] .stButton > button,
+[class*="st-key-srcplay_"] .stButton > button,
+div[class*="st-key-play_"] button,
+div[class*="st-key-srcplay_"] button {{
+    background: {TEAL_50} !important;
+    color: {TEAL_700} !important;
+    border: 0.5px solid {TEAL_200} !important;
+    font-weight: 500 !important;
+    text-align: center !important;
+    justify-content: center !important;
+}}
+[class*="st-key-play_"] .stButton > button:hover,
+[class*="st-key-srcplay_"] .stButton > button:hover,
+div[class*="st-key-play_"] button:hover,
+div[class*="st-key-srcplay_"] button:hover {{
+    background: {TEAL_700} !important;
+    color: #FFFFFF !important;
+    border-color: {TEAL_700} !important;
 }}
 
 /* ─── Containers (borders look softer) ─────────────────────── */
@@ -402,13 +511,32 @@ div[role="radiogroup"] label > div:first-child {{
 /* ─── Frame caption pill ───────────────────────────────────── */
 .frame-caption {{
     display: inline-block;
-    background: {STONE_100};
-    color: {STONE_700};
+    background: {TEAL_50};
+    color: {TEAL_700};
     padding: 2px 8px;
     border-radius: 5px;
     font-size: 11px;
     font-weight: 500;
-    margin-top: 4px;
+    margin-top: 6px;
+    margin-bottom: 4px;
+    letter-spacing: 0.01em;
+}}
+
+/* ─── Retrieved frames + video player surfaces ─────────────── */
+/* The evidence frames are the core output of the system, so they get
+   a defined surface rather than sitting bare on the page. */
+[data-testid="stImage"] img {{
+    border-radius: 8px;
+    border: 0.5px solid {STONE_200};
+    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}}
+[data-testid="stImage"] img:hover {{
+    border-color: {TEAL_200};
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+}}
+[data-testid="stVideo"] video {{
+    border-radius: 10px;
+    background: #000000;
 }}
 
 /* ─── Suggested question hint ──────────────────────────────── */
@@ -479,13 +607,17 @@ def _init_state():
     st.session_state.generator = ResponseGenerator(st.session_state.rate_limiter)
 
     provider, gwdg_client = setup_embedding_model()
+    # setup_embedding_model() reports which EMBEDDING backend was configured.
+    # Keep it under its own key: llm_provider is reassigned below to whichever
+    # backend generates answers, which is often a different provider.
+    st.session_state.embedding_provider = provider
     st.session_state.llm_provider = provider
     st.session_state.gwdg_client = gwdg_client
     st.session_state.generator.gwdg_client = gwdg_client
     st.session_state.generator.llm_provider = provider or "gwdg"
 
     # ── OpenAI direct (paid) — optional, for faster/reliable generation ──
-    # Only the answer-generation step uses this; embeddings stay on JinaCLIP.
+    # Only the answer-generation step uses this; embeddings are unaffected.
     openai_key = os.getenv("OPENAI_API_KEY")
     st.session_state.openai_available = bool(openai_key)
     if openai_key:
@@ -822,28 +954,27 @@ def _render_ask_column():
             <span class="suggest-hint-icon">💡</span>
             <span class="suggest-hint-label">Suggested questions</span>
         </div>
-        <p class="suggest-hint-desc">Click any question to fill the box below — then edit if you like.</p>
+        <p class="suggest-hint-desc">Click a question to start, or write your own below.</p>
         """,
         unsafe_allow_html=True,
     )
 
-    # Up to 4 suggestion buttons
-    suggestions = st.session_state.demo_sample_questions or []
-    suggestions = suggestions[:4]  # cap at 4 as agreed
-
-    if not suggestions:
-        st.caption("(No suggestions configured for this video.)")
-    else:
-        for i, sug in enumerate(suggestions):
-            if st.button(
-                sug,
-                key=f"sug_btn_{i}",
-                width="stretch",
-                # Default type="secondary" so it picks up the card style.
-            ):
-                st.session_state.watch_query_input = sug
-                # No explicit rerun — Streamlit reruns automatically after a button
-                # click; the textarea below picks up the new state via its key.
+    # Always offer four starting points — curated for this video when
+    # available, otherwise sensible defaults for its category.
+    suggestions = _suggested_questions(
+        st.session_state.get("demo_category", ""),
+        st.session_state.demo_sample_questions or [],
+    )
+    for i, sug in enumerate(suggestions):
+        if st.button(
+            sug,
+            key=f"sug_btn_{i}",
+            width="stretch",
+            # Default type="secondary" so it picks up the card style.
+        ):
+            st.session_state.watch_query_input = sug
+            # No explicit rerun — Streamlit reruns automatically after a button
+            # click; the textarea below picks up the new state via its key.
 
     # Spacer
     st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
@@ -1459,14 +1590,18 @@ def _render_settings_tab():
             options=providers,
             index=providers.index(st.session_state.llm_provider) if st.session_state.llm_provider in providers else 0,
             key="settings_provider",
-            help="Embeddings are controlled separately by USE_LOCAL_EMBEDDINGS "
-                 "in .env (currently JinaCLIP-v2). This selects which LLM writes "
-                 "the answer. Choose 'openai' for fast, reliable generation.",
+            help="This selects which LLM writes the answer. Embeddings are "
+                 "configured separately in .env (EMBEDDING_PROVIDER / "
+                 "USE_LOCAL_EMBEDDINGS) and are unaffected by this choice. "
+                 "Choose 'openai' for fast, reliable generation.",
         )
         st.session_state.llm_provider = selected
         st.session_state.generator.llm_provider = selected
         if selected == "openai":
-            st.success("⚡ Generation via OpenAI (paid). Embeddings still JinaCLIP-v2 (free, local).")
+            st.success(
+                "⚡ Generation and reranking via OpenAI (paid). "
+                "Embeddings are unchanged — see the System table below."
+            )
     elif st.session_state.get("openai_available"):
         # No free providers detected but OpenAI key present
         st.session_state.llm_provider = "openai"
@@ -1678,8 +1813,10 @@ def _render_settings_tab():
         st.rerun()
 
     # ── System info ────────────────────────────────────────
+    # Reports the configuration actually in use. Every row is derived from
+    # live state rather than hard-coded, so it stays correct when the
+    # embedding backend or rerank provider is switched.
     st.markdown("### System")
-    use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
     is_openai = st.session_state.get("llm_provider") == "openai"
     if is_openai:
         gen_vision = st.session_state.get("openai_vision_model", "gpt-5.4")
@@ -1689,15 +1826,63 @@ def _render_settings_tab():
         gen_vision = st.session_state.gwdg_vision_model
         gen_chat = st.session_state.gwdg_chat_model
         gen_label = "GWDG SAIA (free)"
+
+    # Embeddings — name the backend that setup_embedding_model() selected.
+    embed_provider = st.session_state.get("embedding_provider") or "unknown"
+    embed_labels = {
+        "gemini-embed-2": (
+            f"Gemini Embedding 2 "
+            f"({os.getenv('GEMINI_EMBED_DIM', '3072')}-dim, multimodal)"
+        ),
+        "jinaclip-v2-local": "JinaCLIP-v2 (local, 1024-dim, joint vision+text)",
+        "gwdg": "GWDG e5-mistral (cloud, text-only)",
+        "gemini": "Gemini text-embedding-004 (cloud, text-only)",
+        "mistral": "Mistral embed (cloud, text-only)",
+    }
+    embed_label = embed_labels.get(embed_provider, embed_provider)
+    embed_space = (
+        "text + images in one space"
+        if embed_provider in ("gemini-embed-2", "jinaclip-v2-local")
+        else "text-only; images fall back to CLIP"
+    )
+
+    # Reranking — mirrors the routing used in _run_query().
+    text_rr_on = st.session_state.get("enable_reranking", True)
+    vision_rr_on = st.session_state.get("enable_vision_rerank", True)
+    if not (text_rr_on or vision_rr_on):
+        rerank_label = "disabled"
+    else:
+        if is_openai:
+            rr_text = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+            rr_vision = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+            rr_backend = "OpenAI"
+        else:
+            rr_text = st.session_state.gwdg_chat_model
+            rr_vision = st.session_state.gwdg_vision_model
+            rr_backend = "GWDG"
+        stages = []
+        if text_rr_on:
+            stages.append(f"text `{rr_text}`")
+        if vision_rr_on:
+            stages.append(f"vision `{rr_vision}`")
+        rerank_label = f"{rr_backend} — " + " / ".join(stages)
+
+    abstain_label = (
+        "on (frames hidden when no moment is relevant)"
+        if st.session_state.get("enable_abstention", True) else "off"
+    )
+
     st.markdown(
         f"""
 | Component | Value |
 |---|---|
-| Embeddings | {"JinaCLIP-v2 (local, 1024-dim, joint vision+text)" if use_local else "GWDG e5-mistral (cloud, text-only)"} |
+| Embeddings | {embed_label} |
+| Embedding space | {embed_space} |
 | Generation provider | {gen_label} |
 | Vision model (answers) | `{gen_vision}` |
 | Chat model (text-only) | `{gen_chat}` |
-| Rerank (retrieval) | GWDG `{st.session_state.gwdg_chat_model}` / `{st.session_state.gwdg_vision_model}` |
+| Rerank (retrieval) | {rerank_label} |
+| Out-of-scope abstention | {abstain_label} |
 | OCR engine | `{OCR_ENGINE or "none"}` |
 | Vector store | `{st.session_state.vector_store_type}` |
 | Speech-to-text | OpenAI Whisper (local) |
