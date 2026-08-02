@@ -1,0 +1,16 @@
+# Normalise line endings so the repository is consistent across
+# Windows, macOS and Linux checkouts.
+* text=auto
+
+# Explicit text types
+*.py    text diff=python
+*.md    text
+*.txt   text
+*.toml  text
+*.json  text
+
+# Binary assets — never convert
+*.png   binary
+*.jpg   binary
+*.pdf   binary
+*.mp4   binary
