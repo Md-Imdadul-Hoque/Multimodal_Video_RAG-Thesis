@@ -18,11 +18,9 @@ demo_videos/
 *.avi
 *.mkv
 
-# ── Internal thesis / supervision documents (kept local only) ──
-THESIS_GUIDE.md
-THESIS_GUIDE.pdf
-SUPERVISOR_BRIEF_DEDUP.md
-SUPERVISOR_BRIEF_DEDUP.pdf
+# ── Internal working documents (kept local only) ─────────────
+THESIS_GUIDE.*
+SUPERVISOR_*
 GIT_SETUP_GUIDE.md
 QUICKSTART_FRESH.md
 Project Image/
