@@ -18,6 +18,9 @@ demo_videos/
 *.avi
 *.mkv
 
+# ── User study data (participant data, never commit) ─────────
+study_logs/
+
 # ── Internal working documents (kept local only) ─────────────
 THESIS_GUIDE.*
 SUPERVISOR_*

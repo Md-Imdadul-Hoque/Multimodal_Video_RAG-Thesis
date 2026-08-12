@@ -28,6 +28,7 @@ from config import (
     GWDG_AVAILABLE, GEMINI_AVAILABLE, MISTRAL_AVAILABLE, OCR_ENGINE, OpenAIClient,
 )
 from utils.rate_limiter import APIRateLimiter
+from utils import study_logger
 from processors.video_processor import VideoProcessor
 from rag.embeddings import setup_embedding_model
 from rag.indexer import (
@@ -91,18 +92,39 @@ def _fmt_ts(seconds: float) -> str:
 # where the moving segment carries the answer rather than the still frame.
 MOMENT_LEAD_IN_SEC = 1.5  # start slightly early so the sentence isn't cut
 
+# ── Per-answer rating widget ─────────────────────────────────────
+# "stars" gives a 1 to 5 scale in one click, which supports a mean rating
+# per video category in the study analysis. Switch to "thumbs" for a
+# binary measure; the log records scale_max either way, so analysis
+# adapts without changing the stored data.
+RATING_WIDGET = "stars"
+RATING_SCALE_MAX = 5
 
-def _seek_player_to(start_sec: float, label: str):
+
+def _seek_player_to(start_sec: float, label: str,
+                    frame_number=None, source: str = "frame_grid"):
     """Point the video player at a moment and rerun so it re-renders.
 
     play_nonce is bumped on every request and feeds the player container's
     key. Streamlit only re-seeks a <video> when start_time *changes*, so
     without a changing key, clicking the same moment twice (after scrubbing
     away) would do nothing. A new key remounts the player instead.
+
+    The click is also logged, which is how the study measures whether
+    participants actually use playback rather than only reporting that they
+    would.
     """
     st.session_state.play_start_sec = max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC)
     st.session_state.play_label = label
     st.session_state.play_nonce = st.session_state.get("play_nonce", 0) + 1
+    study_logger.log_play_moment(
+        session_id=st.session_state.study_session_id,
+        query_id=st.session_state.get("last_query_id", ""),
+        participant=st.session_state.get("study_participant", "").strip() or "anonymous",
+        frame_number=frame_number,
+        start_s=start_sec,
+        source=source,
+    )
     st.rerun()
 
 
@@ -673,6 +695,18 @@ def _init_state():
     st.session_state.play_label = ""
     st.session_state.play_nonce = 0
 
+    # ── User study logging ───────────────────────────────────────
+    # Every answer, rating and playback click is appended to
+    # study_logs/study_events.jsonl so the study needs no separate
+    # rating sheet. See utils/study_logger.py.
+    st.session_state.study_session_id = study_logger.new_session_id()
+    st.session_state.study_participant = ""
+    st.session_state.study_condition = "full"
+    st.session_state.last_query_id = ""
+    # query_ids whose rating is already stored, so a Streamlit rerun
+    # cannot write the same rating twice.
+    st.session_state.rated_query_ids = set()
+
     st.session_state.initialised = True
 
 
@@ -757,6 +791,37 @@ def _render_sidebar():
         st.caption(f"Queries asked: **{st.session_state.session_query_count}**")
         if st.session_state.last_response_time:
             st.caption(f"Last response: **{st.session_state.last_response_time:.1f}s**")
+
+        # ── User study ───────────────────────────────────────────
+        # Set the participant code before a session starts. Answers and
+        # ratings are logged either way, but without a code they cannot be
+        # attributed, so the field is shown prominently rather than hidden
+        # in Settings.
+        st.markdown("---")
+        st.markdown("### User study")
+        st.session_state.study_participant = st.text_input(
+            "Participant code",
+            value=st.session_state.get("study_participant", ""),
+            placeholder="P01",
+            key="sidebar_participant",
+            help="Set this before the session starts. It is written to every "
+                 "logged answer and rating.",
+        )
+        st.session_state.study_condition = st.selectbox(
+            "Condition",
+            options=["full", "no_dedup"],
+            index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
+            key="sidebar_condition",
+            help="Recorded with each answer so the two systems can be "
+                 "compared if a comparison condition is run.",
+        )
+        if st.session_state.study_participant.strip():
+            st.caption(
+                f"Logging as **{st.session_state.study_participant.strip()}** · "
+                f"{study_logger.event_count()} events stored"
+            )
+        else:
+            st.caption("⚠️ No participant code set. Events are logged as *anonymous*.")
 
         st.markdown("---")
         st.caption("Need to tune models or retrieval? Open the **Settings** tab.")
@@ -1116,7 +1181,11 @@ def _render_answer_section():
                                 width="stretch",
                                 help=f"Jump the player to {_fmt_ts(start)}",
                             ):
-                                _seek_player_to(start, _fmt_ts(start))
+                                _seek_player_to(
+                                    start, _fmt_ts(start),
+                                    frame_number=meta.get("frame_number"),
+                                    source="frame_grid",
+                                )
                     except Exception as e:
                         st.caption(f"Could not load image: {e}")
         else:
@@ -1130,18 +1199,37 @@ def _render_answer_section():
                 "and on-screen text only."
             )
 
-        # Feedback widget — uses native st.feedback (thumbs)
+        # Rating widget, which doubles as the study's per-answer instrument.
+        # A five point scale is used rather than thumbs because it costs the
+        # participant the same single click but supports a mean per category
+        # in the analysis. Ratings are appended to the study log, so the
+        # study needs no separate rating sheet.
         st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
-        fb_col, _ = st.columns([1, 3])
+        st.caption("How helpful was this answer?")
+        fb_col, _ = st.columns([1, 2])
         with fb_col:
             fb = st.feedback(
-                "thumbs",
+                RATING_WIDGET,
                 key=f"fb_{st.session_state.session_query_count}",
             )
-            if fb is not None:
+        if fb is not None:
+            query_id = st.session_state.get("last_query_id", "")
+            # Streamlit replays the widget value on every rerun, so the
+            # guard is what stops one click becoming many logged rows.
+            if query_id and query_id not in st.session_state.rated_query_ids:
+                ok = study_logger.log_rating(
+                    session_id=st.session_state.study_session_id,
+                    query_id=query_id,
+                    participant=(st.session_state.get("study_participant", "").strip()
+                                 or "anonymous"),
+                    rating=int(fb) + 1,          # widget is 0 based
+                    scale_max=RATING_SCALE_MAX,
+                )
+                st.session_state.rated_query_ids.add(query_id)
                 st.toast(
-                    "Thanks! 👍" if fb == 1 else "Got it — we'll improve.",
-                    icon="✅" if fb == 1 else "📝",
+                    "Thanks, rating saved." if ok
+                    else "Rating could not be saved to the log.",
+                    icon="✅" if ok else "⚠️",
                 )
 
     # Source of answer — the frame numbers / video positions backing the
@@ -1182,7 +1270,11 @@ def _render_answer_section():
                                 key=f"srcplay_{st.session_state.session_query_count}_{pi}_{si}",
                                 width="stretch",
                             ):
-                                _seek_player_to(s, _fmt_ts(s))
+                                _seek_player_to(
+                                    s, _fmt_ts(s),
+                                    frame_number=meta.get("frame_number"),
+                                    source="source_panel",
+                                )
 
     # Retrieval details (collapsed)
     with st.expander("🔬 Retrieval details (advanced)"):
@@ -1348,6 +1440,57 @@ def _run_query(query: str):
     # A new answer means the previous "play this moment" seek is stale.
     st.session_state.play_start_sec = None
     st.session_state.play_label = ""
+
+    # ── Log the answer for the user study ────────────────────────
+    # Written for every query, whether or not the participant rates it, so
+    # the log also captures answers people chose not to rate.
+    session_id = st.session_state.study_session_id
+    query_id = study_logger.make_query_id(
+        session_id, st.session_state.session_query_count,
+    )
+    st.session_state.last_query_id = query_id
+
+    shown = [p for p in imgs if p and os.path.exists(p)][
+        : st.session_state.max_display_frames
+    ]
+    frames_detail = []
+    for path in shown:
+        meta = next((m for m in frame_metadata if m.get("file_path") == path), None)
+        if meta is not None:
+            frames_detail.append({
+                "frame_number": meta.get("frame_number"),
+                "timestamp_sec": round(float(meta.get("timestamp_sec", 0.0)), 2),
+            })
+
+    is_openai = st.session_state.get("llm_provider") == "openai"
+    study_logger.log_answer(
+        session_id=session_id,
+        query_id=query_id,
+        participant=st.session_state.get("study_participant", "").strip() or "anonymous",
+        condition=st.session_state.get("study_condition", "full"),
+        question=query,
+        video_name=st.session_state.get("demo_video_name") or "",
+        category=st.session_state.get("demo_category") or "",
+        n_frames=len(shown),
+        # No frames plus abstention enabled means the system deliberately
+        # declined, which is different from finding nothing.
+        abstained=(len(shown) == 0
+                   and st.session_state.get("enable_abstention", True)),
+        latency_s=elapsed,
+        frames=frames_detail,
+        provider="openai" if is_openai else "gwdg",
+        model=(st.session_state.get("openai_vision_model", "gpt-5.4") if is_openai
+               else st.session_state.gwdg_vision_model),
+        settings={
+            "text_top_k": st.session_state.text_top_k,
+            "image_top_k": st.session_state.image_top_k,
+            "score_threshold": st.session_state.score_threshold,
+            "max_display_frames": st.session_state.max_display_frames,
+            "text_rerank": st.session_state.enable_reranking,
+            "vision_rerank": st.session_state.get("enable_vision_rerank", True),
+            "abstention": st.session_state.get("enable_abstention", True),
+        },
+    )
 
 
 # ═══════════════════════════════════════════════════════════════
