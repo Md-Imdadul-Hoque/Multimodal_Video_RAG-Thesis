@@ -218,10 +218,21 @@ GENERIC_QUESTIONS = [
 ]
 
 
+# How many suggestions to show. Each indexed video carries five in its
+# demo_metadata.json, four the video answers and one it does not, so that
+# the abstention behaviour can be reached in a single click.
+MAX_SUGGESTIONS = 5
+
+
 def _suggested_questions(category: str, curated: list) -> list:
-    """Curated questions if the video has them, else category defaults."""
+    """Curated questions if the video has them, else category defaults.
+
+    Curated sets are written per video by set_suggestions.py, drawn from the
+    evaluation question bank. The category defaults below are only reached by
+    a freshly uploaded video, which has no curated set yet.
+    """
     if curated:
-        return curated[:4]
+        return curated[:MAX_SUGGESTIONS]
     for key, questions in DEFAULT_QUESTIONS.items():
         if key.lower() in (category or "").lower():
             return questions

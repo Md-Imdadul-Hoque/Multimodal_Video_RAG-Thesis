@@ -154,8 +154,17 @@ def scan_demo_videos() -> dict:
                 has_index = os.path.exists(index_path) and len(os.listdir(index_path)) > 0
                 video_file = _find_video_file(video_path)
 
-                # Always use built-in questions (not from json)
-                questions = _get_questions_for_folder(cat_folder)
+                # Per-video questions from demo_metadata.json take precedence.
+                # They are written by set_suggestions.py from the evaluation
+                # question bank, so they name what the video actually contains,
+                # and the last one is deliberately outside its content so the
+                # abstention behaviour is reachable in one click. The built-in
+                # per-category set below is only a fallback for a video whose
+                # metadata has none.
+                questions = (
+                    meta.get("sample_questions")
+                    or _get_questions_for_folder(cat_folder)
+                )
 
                 catalog[display_name].append({
                     "name": meta.get("video_title", video_folder),
