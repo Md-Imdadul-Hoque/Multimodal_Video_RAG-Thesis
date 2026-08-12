@@ -101,6 +101,16 @@ def report(rows):
 
     rated = [r for r in rows if r["rating"] != ""]
 
+    anonymous = [r for r in rows if r["participant"] in ("", "anonymous")]
+    if anonymous:
+        print("!" * 62)
+        print(f"WARNING  {len(anonymous)} of {len(rows)} answers have no participant code")
+        print("         and are stored as 'anonymous'. They cannot be attributed")
+        print("         to a person. Set the code in the sidebar, or open the app")
+        print("         as ?pid=P01, before the next session.")
+        print("!" * 62)
+        print()
+
     print("=" * 62)
     print("OVERALL")
     print("=" * 62)

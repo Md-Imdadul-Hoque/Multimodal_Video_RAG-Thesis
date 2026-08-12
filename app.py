@@ -700,8 +700,15 @@ def _init_state():
     # study_logs/study_events.jsonl so the study needs no separate
     # rating sheet. See utils/study_logger.py.
     st.session_state.study_session_id = study_logger.new_session_id()
-    st.session_state.study_participant = ""
-    st.session_state.study_condition = "full"
+    # The participant code can be preset from the URL, for example
+    # http://localhost:8501/?pid=P07&cond=no_dedup
+    # This is the reliable way to run a session, because the facilitator can
+    # open a per-participant link and cannot forget to set the field. The
+    # sidebar input below still works and overrides it.
+    _params = st.query_params
+    st.session_state.study_participant = (_params.get("pid") or "").strip()
+    _cond = (_params.get("cond") or "full").strip()
+    st.session_state.study_condition = _cond if _cond in ("full", "no_dedup") else "full"
     st.session_state.last_query_id = ""
     # query_ids whose rating is already stored, so a Streamlit rerun
     # cannot write the same rating twice.
@@ -822,6 +829,7 @@ def _render_sidebar():
             )
         else:
             st.caption("⚠️ No participant code set. Events are logged as *anonymous*.")
+            st.caption("Tip: open the app as `?pid=P01` to set it from the URL.")
 
         st.markdown("---")
         st.caption("Need to tune models or retrieval? Open the **Settings** tab.")
