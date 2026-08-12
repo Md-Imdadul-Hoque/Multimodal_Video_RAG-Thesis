@@ -239,9 +239,14 @@ rag/
   retriever.py                 Search, fusion, re-ranking, abstention, diversity selection
   generator.py                 Answer generation across LLM providers
 
+utils/
+  study_logger.py              Append-only event log for the evaluation study
+  rate_limiter.py              Retry and pacing for API calls
+
 demo_manager.py                Pre-processed video catalogue
 prepare_demo.py                Batch indexing pipeline
 reindex.py                     Rebuild vectors after an embedding-model change
+analyze_study.py               Summarise the study log into tables and a spreadsheet
 test_dedup.py                  Deduplication demonstration on synthetic video
 ```
 
@@ -283,6 +288,33 @@ exists.
 Answer generation, re-ranking and embedding can each run on a different provider, which
 is what allows the embedding model to be swapped and evaluated independently of the
 generator.
+
+---
+
+## Evaluation instrumentation
+
+The interface records its own evaluation data, so a study session needs no separate
+rating sheet. Every answer, every rating given on the five-point scale beneath it, and
+every click that plays a retrieved moment is appended to `study_logs/study_events.jsonl`
+as one JSON object per line. Answers carry the question, the video and its category, the
+frames shown, whether retrieval abstained, the latency, and the retrieval settings in
+force, so a result stays interpretable after those settings change.
+
+Open the app with a participant code to attribute a session:
+
+```bash
+streamlit run app.py
+```
+
+Then visit `http://localhost:8501/?pid=P01`. Afterwards, summarise the log:
+
+```bash
+python analyze_study.py
+```
+
+This reports overall and per-category ratings, abstention behaviour, playback usage and
+a per-participant breakdown, and writes a CSV plus a spreadsheet. The log holds
+participant codes, so `study_logs/` is git-ignored.
 
 ---
 
