@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 
 from config import (
@@ -85,6 +86,86 @@ def _fmt_ts(seconds: float) -> str:
     return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
 
 
+# ── Automatic navigation between sections ────────────────────────
+# Every action should carry the user to the part of the page it affects,
+# instead of leaving them to scroll for the result. A request is recorded
+# during the run that triggers it and emitted once at the end of the page,
+# by which time the target section has actually been rendered.
+#
+# Sections are located by their visible text rather than by an element id,
+# because Streamlit strips id attributes from markdown. The step labels are
+# stable, so this is the reliable handle.
+SCROLL_TARGETS = {
+    "watch": "Watch & ask",
+    "answer": "Answer",
+}
+
+
+def _request_scroll(target: str):
+    """Ask for the page to scroll to a section once this run finishes."""
+    st.session_state.scroll_target = target
+    st.session_state.scroll_nonce = st.session_state.get("scroll_nonce", 0) + 1
+
+
+def _emit_scroll():
+    """Render the scroll script, if one was requested, then clear it.
+
+    The nonce is written into the markup so the component is treated as new
+    on every request. Without it Streamlit would reuse the previous iframe
+    and the script would not run a second time.
+    """
+    target = st.session_state.get("scroll_target")
+    if not target:
+        return
+    nonce = st.session_state.get("scroll_nonce", 0)
+    label = SCROLL_TARGETS.get(target, "")
+
+    if target == "player":
+        finder = 'doc.querySelector(\'[data-testid="stVideo"]\')'
+    else:
+        finder = (
+            "[...doc.querySelectorAll('.step-label')]"
+            f".find(el => el.textContent.includes({label!r}))"
+        )
+
+    # Two details, both found by testing rather than by reading docs.
+    #
+    # The script runs as soon as the component iframe loads, which can be
+    # before Streamlit has painted the section being scrolled to, so it
+    # retries until the target exists instead of firing once.
+    #
+    # scrollIntoView does nothing when called from inside the component
+    # iframe, even though DOM access to the parent works. The scroll offset
+    # of Streamlit's main container is therefore set directly, which is
+    # deterministic and needs no animation.
+    components.html(
+        f"""
+        <script>
+          (function () {{
+            // request {nonce}
+            const doc = window.parent.document;
+            let tries = 0;
+            function go() {{
+              tries += 1;
+              const main = doc.querySelector('[data-testid="stMain"]');
+              const target = {finder};
+              if (main && target) {{
+                const t = target.getBoundingClientRect().top;
+                const m = main.getBoundingClientRect().top;
+                main.scrollTop += (t - m) - 12;
+              }} else if (tries < 25) {{
+                setTimeout(go, 100);
+              }}
+            }}
+            setTimeout(go, 120);
+          }})();
+        </script>
+        """,
+        height=0,
+    )
+    st.session_state.scroll_target = None
+
+
 # ── "Play this moment" — temporal grounding of an answer ─────────
 # A retrieved frame is the visual index card of a video SEGMENT (its
 # on-screen span). Jumping the player there is what makes answers useful
@@ -117,6 +198,8 @@ def _seek_player_to(start_sec: float, label: str,
     st.session_state.play_start_sec = max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC)
     st.session_state.play_label = label
     st.session_state.play_nonce = st.session_state.get("play_nonce", 0) + 1
+    # The player is above the answer, so move the view there to watch it.
+    _request_scroll("player")
     study_logger.log_play_moment(
         session_id=st.session_state.study_session_id,
         query_id=st.session_state.get("last_query_id", ""),
@@ -710,6 +793,10 @@ def _init_state():
     # Every answer, rating and playback click is appended to
     # study_logs/study_events.jsonl so the study needs no separate
     # rating sheet. See utils/study_logger.py.
+    # Pending automatic scroll, consumed at the end of the page render.
+    st.session_state.scroll_target = None
+    st.session_state.scroll_nonce = 0
+
     st.session_state.study_session_id = study_logger.new_session_id()
     # The participant code can be preset from the URL, for example
     # http://localhost:8501/?pid=P07&cond=no_dedup
@@ -1023,13 +1110,30 @@ def _render_video_player_column():
     )
 
 
-def _render_ask_column():
-    """Right column (55%) — suggested questions + textarea + Get Answer.
+def _question_submitted():
+    """Fired when the question box is committed, which Enter does.
 
-    Suggested-question buttons set st.session_state.watch_query_input and
-    rerun. The textarea uses key='watch_query_input' so it picks up the
-    value on rerun. This is the canonical 'click suggestion → instant
-    autofill' Streamlit pattern."""
+    Streamlit runs widget callbacks before the script body, so this only
+    records that a question was entered. The body acts on it once the page
+    is being drawn.
+    """
+    if (st.session_state.get("watch_query_input") or "").strip():
+        st.session_state.question_entered = True
+
+
+def _render_ask_column():
+    """Right column (55%) — suggested questions, question box, Get Answer.
+
+    Two interaction rules, both from the supervisor review.
+
+    Clicking a suggestion answers it immediately rather than only filling
+    the box. The answer section is rendered after this column, so calling
+    the query here means the answer appears in the same run.
+
+    The question box is a form, so pressing Enter submits it exactly like
+    the button. A form is what gives Enter that behaviour in Streamlit, and
+    it also means the box and the button cannot disagree about the text.
+    """
 
     # Header for suggestion section
     st.markdown(
@@ -1049,6 +1153,8 @@ def _render_ask_column():
         st.session_state.get("demo_category", ""),
         st.session_state.demo_sample_questions or [],
     )
+    # A suggestion is answered on click. The box is filled too, so the
+    # participant can see what was asked and edit it for a follow-up.
     for i, sug in enumerate(suggestions):
         if st.button(
             sug,
@@ -1057,8 +1163,7 @@ def _render_ask_column():
             # Default type="secondary" so it picks up the card style.
         ):
             st.session_state.watch_query_input = sug
-            # No explicit rerun — Streamlit reruns automatically after a button
-            # click; the textarea below picks up the new state via its key.
+            _run_query(sug)
 
     # Spacer
     st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
@@ -1074,32 +1179,46 @@ def _render_ask_column():
         unsafe_allow_html=True,
     )
 
-    # Textarea — key matches the session-state name set by suggestion buttons
-    query = st.text_area(
+    # Form so that Enter submits. A single-line input is used rather than a
+    # text area because Enter inserts a newline in a text area, which is the
+    # behaviour the review asked to change.
+    # Enter submits through the on_change callback rather than through a
+    # form. A form looked like the natural choice, but its submit button
+    # did not fire on Enter in testing, whereas on_change does. The callback
+    # only raises a flag, because it runs before the rest of the script and
+    # so cannot draw the progress UI that answering needs.
+    query = st.text_input(
         "Your question",
         key="watch_query_input",
-        placeholder="e.g. What main argument did the speaker make?",
-        height=80,
+        placeholder="Type a question and press Enter",
         label_visibility="collapsed",
+        on_change=_question_submitted,
     )
 
-    # CTA row
+    # The button is never disabled. Streamlit only learns the typed text
+    # when the box commits, so a button disabled on the previous run's value
+    # can be greyed out at the exact moment the user wants to press it. The
+    # emptiness check happens when the click is handled instead.
     cta1, cta2 = st.columns([2, 1])
     with cta1:
         ask_clicked = st.button(
             "Get answer →",
             type="primary",
-            disabled=not (query and query.strip()),
             width="stretch",
             key="watch_ask_btn",
         )
     with cta2:
-        if st.button("Clear", width="stretch", key="watch_clear_btn"):
-            st.session_state.watch_query_input = ""
-            st.session_state.last_response = None
-            st.rerun()
+        cleared = st.button("Clear", width="stretch", key="watch_clear_btn")
 
-    if ask_clicked:
+    entered = st.session_state.pop("question_entered", False)
+
+    if cleared:
+        # The widget already exists this run, so its stored value cannot be
+        # assigned to. Removing the key lets it be recreated empty.
+        st.session_state.pop("watch_query_input", None)
+        st.session_state.last_response = None
+        st.rerun()
+    elif (ask_clicked or entered) and query and query.strip():
         _run_query(query)
 
 
@@ -1177,7 +1296,16 @@ def _render_answer_section():
                 st.session_state.get("demo_video_file")
                 and os.path.exists(st.session_state.get("demo_video_file", ""))
             )
-            cols = st.columns(len(valid_paths))
+            # A single frame in a full-width column dominates the page, so one
+            # and two results are laid out in the same grid the three-result
+            # case uses. Every answer then shows frames at a similar size.
+            n = len(valid_paths)
+            if n == 1:
+                cols = st.columns([1, 2, 1])[1:2]
+            elif n == 2:
+                cols = st.columns([2, 2, 1])[:2]
+            else:
+                cols = st.columns(n)
             for i, (col, path) in enumerate(zip(cols, valid_paths)):
                 with col:
                     try:
@@ -1384,6 +1512,10 @@ def _render_watch_and_ask():
     # ── ③  Answer ────────────────────────────────────────────
     _render_answer_section()
 
+    # Any scroll requested during this run is emitted last, once every
+    # section above exists in the page.
+    _emit_scroll()
+
 
 # ═══════════════════════════════════════════════════════════════
 # Core query execution
@@ -1459,6 +1591,9 @@ def _run_query(query: str):
     # A new answer means the previous "play this moment" seek is stale.
     st.session_state.play_start_sec = None
     st.session_state.play_label = ""
+
+    # Carry the user down to the answer rather than making them scroll.
+    _request_scroll("answer")
 
     # ── Log the answer for the user study ────────────────────────
     # Written for every query, whether or not the participant rates it, so
@@ -1564,6 +1699,8 @@ def _load_demo_video(video_info: dict):
             # Different video → any previous moment seek no longer applies.
             st.session_state.play_start_sec = None
             st.session_state.play_label = ""
+            # Take the user straight to the section they just enabled.
+            _request_scroll("watch")
         else:
             st.error("Failed to load index for this video.")
 
