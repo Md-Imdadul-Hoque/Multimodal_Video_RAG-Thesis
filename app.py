@@ -782,6 +782,8 @@ def _init_state():
     st.session_state.last_query = ""
     st.session_state.last_matched_texts = []
     st.session_state.selected_category = "All"
+    # "library" lists the videos, "session" holds the loaded one.
+    st.session_state.view = "library"
     st.session_state.watch_query_input = ""
 
     # "Play this moment" — when set, the player seeks here instead of 0.
@@ -1439,6 +1441,13 @@ def _render_answer_section():
 # Watch & Ask — full tab
 # ═══════════════════════════════════════════════════════════════
 def _render_watch_and_ask():
+    """Two views, one at a time.
+
+    The library lists videos to choose from. Loading one replaces it with a
+    session view holding only that video, so the page can never show a grid
+    of one category above a loaded video from another, which is what made
+    the previous single page confusing.
+    """
     catalog = scan_demo_videos()
     if not catalog:
         st.warning(
@@ -1447,21 +1456,31 @@ def _render_watch_and_ask():
         )
         return
 
-    # ── ①  Choose a video ────────────────────────────────────
     all_videos = []
     for cat, vids in catalog.items():
         for v in vids:
             v["category"] = cat
             all_videos.append(v)
 
-    total = len(all_videos)
     cat_options = ["All"] + list(catalog.keys())
     if st.session_state.selected_category not in cat_options:
         st.session_state.selected_category = "All"
 
+    in_session = (
+        st.session_state.get("view") == "session"
+        and st.session_state.demo_loaded
+    )
+    if in_session:
+        _render_session_view(catalog, cat_options)
+    else:
+        _render_library_view(catalog, all_videos, cat_options)
+
+
+def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
+    """Choose a video. Nothing else is on screen at this point."""
     st.markdown(
         f'<div class="step-label">①  Choose a video'
-        f'<span class="step-meta">{total} indexed</span></div>',
+        f'<span class="step-meta">{len(all_videos)} indexed</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -1475,29 +1494,50 @@ def _render_watch_and_ask():
     )
     st.session_state.selected_category = selected_cat
 
-    if selected_cat == "All":
-        videos_to_show = all_videos
-    else:
-        videos_to_show = catalog.get(selected_cat, [])
+    videos_to_show = (
+        all_videos if selected_cat == "All" else catalog.get(selected_cat, [])
+    )
 
     st.markdown('<div class="video-card-grid">', unsafe_allow_html=True)
     _render_video_grid(videos_to_show)
     st.markdown('</div>', unsafe_allow_html=True)
 
-    if not st.session_state.demo_loaded:
+    if st.session_state.demo_loaded:
+        # A video is still loaded from before, so offer the way back rather
+        # than making the user load it again.
+        if st.button("↩ Return to the loaded video", key="back_to_session"):
+            st.session_state.view = "session"
+            st.rerun()
+    else:
         st.info("👆 Load a video to start asking questions.")
-        return
 
-    # ── ②  Watch & ask ────────────────────────────────────────
-    title = st.session_state.demo_video_name
-    if title and len(title) > 60:
-        title = title[:57] + "…"
+
+def _render_session_view(catalog: dict, cat_options: list):
+    """One video, its questions, and its answers. No grid."""
+    title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
     cat_label = CATEGORY_ACCENTS.get(cat, {}).get("label", cat)
 
+    # Top bar. The category buttons return to the library already filtered,
+    # so a different kind of video is always one click away.
+    bar_cols = st.columns([2] + [1] * min(len(cat_options) - 1, 6))
+    with bar_cols[0]:
+        if st.button("← All videos", key="back_to_library", width="stretch"):
+            st.session_state.view = "library"
+            st.session_state.selected_category = "All"
+            st.rerun()
+    for col, option in zip(bar_cols[1:], cat_options[1:]):
+        with col:
+            label = CATEGORY_ACCENTS.get(option, {}).get("label", option)
+            if st.button(label, key=f"jump_cat_{option}", width="stretch"):
+                st.session_state.view = "library"
+                st.session_state.selected_category = option
+                st.rerun()
+
+    shown_title = title if len(title) <= 60 else title[:57] + "…"
     st.markdown(
         f'<div class="step-label">②  Watch & ask'
-        f'<span class="step-meta">{cat_label} · {title}</span></div>',
+        f'<span class="step-meta">{cat_label} · {shown_title}</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -1511,6 +1551,25 @@ def _render_watch_and_ask():
 
     # ── ③  Answer ────────────────────────────────────────────
     _render_answer_section()
+
+    # Other videos of the same kind, so a related one can be opened without
+    # going back to the library first.
+    siblings = [
+        v for v in catalog.get(cat, []) if v["name"] != title
+    ]
+    if siblings:
+        st.markdown(
+            f'<div class="step-label">More in {cat_label}</div>',
+            unsafe_allow_html=True,
+        )
+        cols = st.columns(min(len(siblings), 3))
+        for col, video in zip(cols, siblings[:3]):
+            with col:
+                name = video["name"]
+                short = name if len(name) <= 44 else name[:41] + "…"
+                if st.button(short, key=f"sib_{name}", width="stretch"):
+                    _load_demo_video(video)
+                    st.rerun()
 
     # Any scroll requested during this run is emitted last, once every
     # section above exists in the page.
@@ -1695,12 +1754,18 @@ def _load_demo_video(video_info: dict):
 
             st.session_state.last_response = None
             st.session_state.last_frames = []
-            st.session_state.watch_query_input = ""
+            # The question box may already exist this run, because a video
+            # can be switched from inside the session view where the box is
+            # rendered above the switcher. A widget's stored value cannot be
+            # assigned to once it exists, so the key is removed instead and
+            # the box comes back empty on the rerun that follows.
+            st.session_state.pop("watch_query_input", None)
             # Different video → any previous moment seek no longer applies.
             st.session_state.play_start_sec = None
             st.session_state.play_label = ""
-            # Take the user straight to the section they just enabled.
-            _request_scroll("watch")
+            # Loading a video opens its own view, which starts at the top,
+            # so no scrolling is needed on top of the switch.
+            st.session_state.view = "session"
         else:
             st.error("Failed to load index for this video.")
 
