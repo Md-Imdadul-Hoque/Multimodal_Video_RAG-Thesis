@@ -84,40 +84,134 @@ def _extract_keywords(text: str) -> list:
     ]
 
 
+# Fixed seed for every judging call. Sampling is what makes the same
+# question return different frames on two runs, which would mean two study
+# participants asking the same thing see different evidence. A seed is only
+# best effort on the provider's side, so it is the first of three defences:
+# this, the relative keep band in _keep_by_relative_score, and the
+# per-session cache in _rerank_cache_get.
+RERANK_SEED = 20261102
+
+# Parameter sets tried in order, most controlled first.
+#
+# GWDG and gpt-4o accept temperature and max_tokens. OpenAI GPT-5.x and the
+# o-series reject both and require max_completion_tokens, which is why the
+# earlier version's temperature=0.1 was being silently discarded on retry
+# and every judging call was running at the default temperature of 1.0, the
+# loosest setting available. Dropping one parameter at a time keeps whatever
+# control the provider does support instead of giving all of it up at once.
+_COMPLETION_ATTEMPTS = [
+    {"temperature": 0.0, "max_tokens": None, "seed": RERANK_SEED},
+    {"temperature": 0.0, "max_tokens": None},
+    {"max_completion_tokens": None, "seed": RERANK_SEED},
+    {"max_completion_tokens": None},
+]
+
+_PARAM_ERROR_HINTS = (
+    "max_tokens", "temperature", "max_completion_tokens", "seed",
+    "unsupported", "unrecognized", "not supported",
+)
+
+
 def _safe_chat_completion(client, model, messages, max_out: int = 512) -> str:
     """Call chat.completions across GWDG and OpenAI, adapting to param quirks.
-
-    GWDG (and gpt-4o) accept (temperature, max_tokens). OpenAI GPT-5.x /
-    o-series reject those and require max_completion_tokens with default
-    temperature. We try the GWDG-style call first (works for free tier and
-    legacy models) and fall back to the modern signature for GPT-5.x.
 
     Returns the response text (content, or reasoning_content if content is
     empty), or "" on failure.
     """
     if client is None:
         return ""
-    try:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=0.1,
-            max_tokens=max_out,
-        )
-    except Exception as e:
-        err = str(e).lower()
-        if ("max_tokens" in err or "temperature" in err
-                or "max_completion_tokens" in err or "unsupported" in err):
+
+    resp = None
+    last_error = None
+    for attempt in _COMPLETION_ATTEMPTS:
+        kwargs = {k: (max_out if v is None else v) for k, v in attempt.items()}
+        try:
             resp = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                max_completion_tokens=max_out,
+                model=model, messages=messages, **kwargs,
             )
-        else:
-            raise
+            break
+        except Exception as e:
+            last_error = e
+            if not any(hint in str(e).lower() for hint in _PARAM_ERROR_HINTS):
+                raise
+    if resp is None:
+        raise last_error
+
     msg = resp.choices[0].message
     return (getattr(msg, "content", None)
             or getattr(msg, "reasoning_content", "") or "").strip()
+
+
+# ── Per-session memo for judging results ─────────────────────────
+
+def _rerank_cache() -> dict:
+    """Memo shared by both judges for the length of one session.
+
+    Keyed on the judge, the model, the question and the exact candidate
+    list, so any change to retrieval settings produces different candidates,
+    a different key, and no chance of serving a stale result while tuning.
+
+    Its purpose is not speed, although it does remove a call that measured
+    19 to 32 seconds. It is the only one of the three defences that actually
+    guarantees the property the study needs: a seed is best effort on the
+    provider's side and a relative band only narrows the window in which a
+    wobble matters, whereas a memo means asking the same question twice in
+    one session cannot produce different evidence.
+
+    Returns a throwaway dict outside Streamlit, so importing this module in
+    a test or a script never touches session state.
+    """
+    try:
+        return st.session_state.setdefault("_rerank_cache", {})
+    except Exception:
+        return {}
+
+
+def _cache_key(judge: str, model: str, query: str, candidates: list) -> tuple:
+    """Identity of one judging call.
+
+    The candidate frame numbers go in, in order, because two questions that
+    happen to retrieve the same frames still deserve their own judgement,
+    and the same question over a re-tuned candidate list is a different call
+    rather than a cache hit.
+    """
+    numbers = tuple(
+        c[0] if isinstance(c, (tuple, list)) else c for c in candidates
+    )
+    return (judge, model or "", (query or "").strip().lower(), numbers)
+
+
+# ── How many frames a judge's scores should keep ─────────────────
+RERANK_KEEP_FLOOR = 5   # below this a frame is not evidence at all
+RERANK_KEEP_GAP = 2     # keep everything within this of the best score
+
+
+def _keep_by_relative_score(ranked: list, score_of) -> list:
+    """Keep frames scoring close to the best, not those above a fixed bar.
+
+    The rule this replaces was two absolute tiers: keep everything scoring 7
+    or more, and if nothing did, fall back to everything scoring 5 or more.
+    That puts a cliff exactly where judges are least consistent. One frame
+    drifting from 7 to 6 between two runs of the same question empties the
+    strict tier and hands over to the fallback, which can widen a single
+    frame into three. That is the mechanism behind the same question
+    returning two frames once and three the next time.
+
+    Judging relevance is comparative, so the rule is comparative too. The
+    band moves with the scores instead of sitting at a fixed point they
+    drift across, and a wobble now has to change the GAP between two frames
+    to change the outcome, rather than merely nudging one score across a
+    line. Returns an empty list when nothing clears the floor, which leaves
+    the caller free to fall back and the abstention gate free to fire.
+    """
+    if not ranked:
+        return []
+    best = max(score_of(item) for item in ranked)
+    if best < RERANK_KEEP_FLOOR:
+        return []
+    cutoff = max(RERANK_KEEP_FLOOR, best - RERANK_KEEP_GAP)
+    return [item for item in ranked if score_of(item) >= cutoff]
 
 
 def retrieve_context(
@@ -326,6 +420,28 @@ DISPLAY_DEDUP_HAMMING = 10
 DISPLAY_GRAY_HAMMING = 28
 DISPLAY_GRAY_HIST_CORREL = 0.98
 
+# Minimum gap between the moments of two frames shown together.
+#
+# The visual test above cannot catch every kind of redundancy. Measured on
+# the Artemis re-entry sequence, three frames returned for one question sat
+# at 361.4 s, 362.0 s and 362.3 s and were genuinely different pictures:
+# colour histogram correlations of 0.04 and 0.09, where a true near
+# duplicate measures around 0.90. The screen goes capsule, plasma flash,
+# capsule inside one second, so no duplicate threshold can merge them
+# without also merging real scene changes.
+#
+# They are still wrong to show together. A viewer reading three frames
+# stamped 0:06:01 and 0:06:02 learns nothing from the second and third, and
+# it was the complaint raised in review: two frames at 30 s and 32 s make no
+# sense as separate evidence.
+#
+# So redundancy has two independent causes and needs two independent fixes.
+# Visual redundancy belongs to extraction. Temporal redundancy belongs here,
+# at display, and is simply a minimum separation. There is deliberately no
+# fallback that relaxes the rule when it leaves only one frame: one distinct
+# moment is a better answer than three views of the same second.
+MIN_DISPLAY_SEPARATION_SEC = 10.0
+
 
 def _word_overlap(text_a: str, text_b: str) -> float:
     """Jaccard word overlap between two OCR strings (0.0 - 1.0)."""
@@ -415,21 +531,39 @@ def _is_visual_duplicate(cand, selected_visuals) -> bool:
     return False
 
 
+def _moment_start(meta: dict) -> float:
+    """First on-screen second of a frame's content (spans, else timestamp).
+
+    Matches what the interface displays under a frame, so the separation
+    rule below is measured on the same number the viewer reads.
+    """
+    spans = meta.get("spans") or []
+    if spans:
+        return float(spans[0][0])
+    return float(meta.get("timestamp_sec", 0.0))
+
+
 def _select_diverse_frames(
     sorted_frames: list,
     frame_metadata: list,
     max_display_frames: int,
+    min_separation_sec: float = MIN_DISPLAY_SEPARATION_SEC,
 ) -> list:
-    """Greedy top-N pick that skips visually near-identical candidates.
+    """Greedy top-N pick, skipping candidates that add nothing new.
 
-    Walks the ranked list and keeps a frame only if it is NOT a visual
-    duplicate of an already-selected one. Fewer, genuinely different
-    frames beat the same frame shown 3-4 times.
+    A candidate is dropped when it either LOOKS like an already-selected
+    frame or SITS TOO CLOSE IN TIME to one. Fewer, genuinely different
+    moments beat the same moment shown three times, and the two tests catch
+    different faults: the visual test catches a static slide sampled twice,
+    the temporal test catches a fast-cut sequence where every frame really
+    is different but they all describe the same instant.
     """
+    by_number = {m.get("frame_number"): m for m in frame_metadata}
     visuals = _FrameVisuals(frame_metadata)
     selected: list = []
     selected_visuals: list = []
     selected_paths: set = set()
+    selected_starts: list = []
 
     for fn, info in sorted_frames:
         if len(selected) >= max_display_frames:
@@ -438,12 +572,21 @@ def _select_diverse_frames(
         if path and path in selected_paths:
             continue  # exact same file already picked
 
+        meta = by_number.get(fn)
+        start = _moment_start(meta) if meta else None
+        if start is not None and any(
+            abs(start - s) < min_separation_sec for s in selected_starts
+        ):
+            continue
+
         cand = visuals.get(fn, info)
         if _is_visual_duplicate(cand, selected_visuals):
             continue
 
         selected.append((fn, info))
         selected_visuals.append(cand)
+        if start is not None:
+            selected_starts.append(start)
         if path:
             selected_paths.add(path)
 
@@ -539,6 +682,16 @@ def _rerank_frames_with_llm(
     if gwdg_client is None:
         return candidate_frames
 
+    cache = _rerank_cache()
+    key = _cache_key("text", gwdg_chat_model, query, candidate_frames)
+    if key in cache:
+        kept, best = cache[key]
+        # The report is replayed too, otherwise a cached call would leave
+        # the abstention gate with no score and it would never fire.
+        if relevance_report is not None and best is not None:
+            relevance_report["text"] = best
+        return kept
+
     try:
         summaries = []
         for fn, info in candidate_frames:
@@ -595,16 +748,20 @@ def _rerank_frames_with_llm(
                 candidate_frames, key=lambda x: rel_map.get(x[0], 0), reverse=True,
             )
 
-            # Strict threshold: prefer >= 7
-            strict = [f for f in reranked if rel_map.get(f[0], 0) >= 7]
-            if strict:
-                return strict
+            kept = _keep_by_relative_score(
+                reranked, lambda f: rel_map.get(f[0], 0),
+            )
+            # An empty band is a real judgement, not a failure: nothing
+            # cleared the floor, so the candidates pass through unfiltered
+            # and the abstention gate decides. It is cached like any other
+            # judgement, otherwise a question the video cannot answer would
+            # be the one case that stayed slow and unrepeatable.
+            result = kept or candidate_frames
+            cache[key] = (result, (relevance_report or {}).get("text"))
+            return result
 
-            # Fallback: >= 5
-            moderate = [f for f in reranked if rel_map.get(f[0], 0) >= 5]
-            if moderate:
-                return moderate
-
+        # Reached only when the judge returned nothing parseable, which is
+        # transient, so it is deliberately not cached.
         return candidate_frames
 
     except Exception as e:
@@ -645,6 +802,14 @@ def _rerank_frames_with_vision(
     """
     if gwdg_client is None or not gwdg_vision_model:
         return candidate_frames
+
+    cache = _rerank_cache()
+    key = _cache_key("vision", gwdg_vision_model, query, candidate_frames)
+    if key in cache:
+        kept, best = cache[key]
+        if relevance_report is not None and best is not None:
+            relevance_report["vision"] = best
+        return kept
 
     try:
         # Limit how many images we send (cost / latency control)
@@ -729,14 +894,16 @@ def _rerank_frames_with_vision(
             rel = idx_to_rel.get(i, 4)  # neutral default
             scored.append((rel, frame))
 
-        # Sort by vision relevance (high first), keep only those scoring >= 5
+        # Sort by vision relevance (high first), then keep the band close to
+        # the best score rather than everything above a fixed bar.
         scored.sort(key=lambda x: x[0], reverse=True)
-        kept = [frame for rel, frame in scored if rel >= 5]
-        if kept:
-            return kept
-
-        # Fallback: return original list if vision said everything is irrelevant
-        return candidate_frames
+        # An empty band means vision judged everything irrelevant, which is
+        # a judgement worth caching: the candidates pass through and the
+        # abstention gate decides what to do with them.
+        kept = _keep_by_relative_score(scored, lambda pair: pair[0])
+        frames = [frame for _, frame in kept] if kept else candidate_frames
+        cache[key] = (frames, (relevance_report or {}).get("vision"))
+        return frames
 
     except Exception as e:
         st.warning(f"Vision re-ranking skipped: {e}")
