@@ -23,13 +23,34 @@ class OCRProcessor:
         self.reader = None
         self._initialize_engine()
 
+    @staticmethod
+    def _gpu_available() -> bool:
+        """Whether a CUDA device is actually usable right now.
+
+        OCR was pinned to the CPU, which is safe but costly: it is the step
+        that dominates corpus preparation, measured at roughly 85 minutes
+        for one ten minute video. Asking torch instead means the machine
+        that has a GPU uses it and the machine that does not is unaffected,
+        with no setting to remember either way.
+
+        A CPU-only build of torch answers False here, so installing the
+        CUDA build is the only thing needed to switch this on.
+        """
+        try:
+            import torch
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
+
     def _initialize_engine(self):
+        use_gpu = self._gpu_available()
         if self.engine == "easyocr":
             import easyocr
-            self.reader = easyocr.Reader(["en"], gpu=False)
+            self.reader = easyocr.Reader(["en"], gpu=use_gpu)
         elif self.engine == "paddleocr":
             from paddleocr import PaddleOCR
-            self.reader = PaddleOCR(use_angle_cls=True, lang="en", use_gpu=False)
+            self.reader = PaddleOCR(use_angle_cls=True, lang="en",
+                                    use_gpu=use_gpu)
 
     def extract_text(self, image_path: str) -> Dict:
         """Return dict with keys: text, confidence, word_count, has_text."""
