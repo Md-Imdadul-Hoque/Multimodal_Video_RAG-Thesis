@@ -35,7 +35,7 @@ from rag.embeddings import setup_embedding_model
 from rag.indexer import (
     create_multimodal_index, detect_available_vector_stores, load_persisted_index,
 )
-from rag.retriever import retrieve_context
+from rag.retriever import retrieve_context, MIN_DISPLAY_SEPARATION_SEC
 from rag.generator import ResponseGenerator
 from demo_manager import scan_demo_videos, load_demo_data
 
@@ -818,6 +818,7 @@ def _init_state():
     st.session_state.image_top_k = 3
     st.session_state.score_threshold = 0.25
     st.session_state.max_display_frames = 3
+    st.session_state.min_frame_separation_sec = MIN_DISPLAY_SEPARATION_SEC
     st.session_state.enable_reranking = True
     st.session_state.enable_abstention = True
     st.session_state.vector_store_type = "chroma"
@@ -1895,6 +1896,8 @@ def _run_query(query: str):
                 retriever, query, frame_metadata,
                 score_threshold=st.session_state.score_threshold,
                 max_display_frames=st.session_state.max_display_frames,
+                min_separation_sec=st.session_state.get(
+                    "min_frame_separation_sec", MIN_DISPLAY_SEPARATION_SEC),
                 enable_reranking=st.session_state.enable_reranking,
                 gwdg_client=st.session_state.gwdg_client,
                 gwdg_chat_model=st.session_state.gwdg_chat_model,
@@ -1988,6 +1991,8 @@ def _run_query(query: str):
             "image_top_k": st.session_state.image_top_k,
             "score_threshold": st.session_state.score_threshold,
             "max_display_frames": st.session_state.max_display_frames,
+            "min_frame_separation_sec": st.session_state.get(
+                "min_frame_separation_sec", MIN_DISPLAY_SEPARATION_SEC),
             "text_rerank": st.session_state.enable_reranking,
             "vision_rerank": st.session_state.get("enable_vision_rerank", True),
             "abstention": st.session_state.get("enable_abstention", True),
@@ -2372,6 +2377,19 @@ def _render_settings_tab():
     st.session_state.score_threshold = st.slider(
         "Minimum score", 0.0, 0.8, st.session_state.score_threshold, 0.05, key="settings_score",
         help="Frames below this similarity score are discarded before reranking.",
+    )
+
+    # Exposed rather than fixed in code because it is the ablation knob for
+    # temporal redundancy. Setting it to 0 restores the old behaviour, which
+    # is how the before and after for the evaluation chapter is produced.
+    st.session_state.min_frame_separation_sec = st.slider(
+        "Minimum gap between shown frames (seconds)",
+        0.0, 60.0, st.session_state.get("min_frame_separation_sec",
+                                        MIN_DISPLAY_SEPARATION_SEC), 1.0,
+        key="settings_separation",
+        help="Two frames closer together than this are not shown side by "
+             "side, even when they look different. Set to 0 to disable, "
+             "which reproduces the behaviour before this rule existed.",
     )
 
     # ── Reranking toggles ───────────────────────────────────

@@ -150,17 +150,63 @@ on controlled scenes:
 | Genuinely different scene | ~34 | ≈ 0.0 | — |
 
 Motion and a slide change flip a *similar* number of hash bits, so no single hash
-threshold separates them, and colour cannot either. The on-screen text is the
-discriminator. Frames are therefore merged only when **structure, colour and text all
-agree** — and the text check is skipped when OCR is unavailable, degrading safely to
-hash-only behaviour.
+threshold separates them — and note that colour cannot separate them either, since both
+sit near 0.998. **The on-screen text is the only discriminator**, so the rule says so
+explicitly rather than weighting the three signals equally:
+
+- **Text present and agreeing** → merge, with colour required only *not to contradict*
+  it. An earlier version demanded a 0.98 colour correlation here and rejected a merge at
+  0.9042 that the text had already confirmed — a hand and a slab of raw beef entering the
+  shot moved the colour distribution far more than a threshold calibrated on synthetic
+  slides allowed for.
+- **No text on either frame** → colour is the only evidence and must clear the strict bar
+  alone.
+- **Anything else** → keep both frames.
+
+Text comparison matches tokens by **character similarity**, not equality, because OCR is
+not stable across consecutive frames: the same watermark read as `preppy kitche` and then
+`preppy kitcher` scores 0.33 under set-based word overlap — low enough to look like a
+genuine content change, which was both creating duplicate candidates and blocking their
+merge. It scores 1.00 under character matching, while `step one` vs `step two` correctly
+stays at 0.33.
+
+The text check is skipped when OCR is unavailable, degrading safely to hash-only
+behaviour.
+
+Measured across the corpus: the OCR-change trigger fires **2584 → 2172** times (16% fewer
+candidates), and replaying the merge decision over all 4,163 stored frames keeps
+**3,446 → 3,187** (a further 7.5% merged away).
 
 ### Redundancy-aware retrieval
 
 Relevance re-rankers score frames independently, so several near-identical frames all
-score well and fill the result slots. A greedy selection pass applies the same
-perceptual duplicate test at display time, so the frames shown are *diverse* as well as
-relevant — the user sees different moments instead of the same moment repeated.
+score well and fill the result slots. A greedy selection pass applies two tests at display
+time, because **redundancy has two independent causes**:
+
+- **Visual redundancy** — the same perceptual duplicate test used during extraction, for a
+  static slide sampled twice.
+- **Temporal redundancy** — a minimum time separation between the moments shown. Three
+  frames returned for one question sat at 361.4 s, 362.0 s and 362.3 s and were *genuinely
+  different pictures* (colour correlations of 0.04 and 0.09, where a true near-duplicate
+  measures ~0.90) — a re-entry sequence going capsule, plasma flash, capsule inside one
+  second. No duplicate threshold can merge those without also merging real scene changes,
+  yet showing all three teaches the viewer nothing. That question now returns one frame.
+
+The distinction matters for evaluation: visual redundancy is an extraction fault and is
+fixed at extraction, temporal redundancy is a presentation fault and is fixed at display.
+Reporting them as one number would hide both.
+
+### Reproducible judgements
+
+Relevance judging is sampled, so the same question could return two frames on one run and
+three on the next — which would mean two study participants asking the same thing saw
+different evidence. Three defences, in increasing order of strength:
+
+| | |
+|---|---|
+| Fixed seed | Best-effort on the provider's side |
+| Relative keep band | Frames within 2 points of the **best** score are kept, replacing two absolute tiers (≥7, else ≥5). That older rule put a cliff exactly where judges are least consistent: one frame drifting 7 → 6 emptied the strict tier and handed over to the fallback, turning one frame into three |
+| Per-session memo | Keyed on judge, model, question and the exact candidate list, so retuning retrieval changes the key and cannot serve a stale result. The only mechanism that *guarantees* stability — and it cuts a repeat question from 17.8 s to 3.1 s |
 
 ### Retrieval abstention
 

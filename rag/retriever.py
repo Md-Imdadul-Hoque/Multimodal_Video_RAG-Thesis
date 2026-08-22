@@ -229,6 +229,7 @@ def retrieve_context(
     rerank_chat_model: str = None,
     rerank_vision_model: str = None,
     enable_abstention: bool = True,
+    min_separation_sec: float = None,
 ) -> Tuple[List[str], List[str]]:
     """Moment-based retrieval (Phase 2).
 
@@ -390,8 +391,13 @@ def retrieve_context(
         # extractor can leave near-identical frames in the store, so the
         # final pick greedily skips candidates that LOOK like an already
         # selected frame (pHash Hamming distance <= DISPLAY_DEDUP_HAMMING).
+        # Resolved here rather than in the signature: the constant is
+        # defined further down, with the selection logic it belongs to.
         top = _select_diverse_frames(
             sorted_frames, frame_metadata, max_display_frames,
+            min_separation_sec=(MIN_DISPLAY_SEPARATION_SEC
+                                if min_separation_sec is None
+                                else min_separation_sec),
         )
         images = [f[1]["path"] for f in top if f[1]["path"] and os.path.exists(f[1]["path"])]
 
