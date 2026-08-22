@@ -247,7 +247,8 @@ utils/
 demo_manager.py                Pre-processed video catalogue
 prepare_demo.py                Batch indexing pipeline
 reindex.py                     Rebuild vectors after an embedding-model change
-analyze_study.py               Summarise the study log into tables and a spreadsheet
+analyze_study.py               Summarise the study into tables and a spreadsheet
+study_data.py                  Inspect the study data, and clear test runs out of it
 test_dedup.py                  Deduplication demonstration on synthetic video
 ```
 
@@ -333,6 +334,18 @@ This reports the three ratings overall and per category, the correctness-minus-t
 abstention behaviour, playback usage, response times and the background questionnaire, and
 writes a CSV plus a spreadsheet. If the database is missing it rebuilds it from the mirror
 first. Both files hold participant codes, so `study_logs/` is git-ignored.
+
+To see what is stored, or to clear practice runs before the real study begins:
+
+```bash
+python study_data.py              # what is stored right now
+python study_data.py --show       # every answer, with its ratings
+python study_data.py --delete P01 # remove one participant
+python study_data.py --reset --yes
+```
+
+Deleting touches the database **and** the mirror, since the analysis rebuilds one from the
+other, and writes a timestamped backup into `study_logs/backups/` first.
 
 ---
 

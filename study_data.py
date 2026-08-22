@@ -1,0 +1,301 @@
+"""study_data.py - Look at the study data, and clear test runs out of it.
+
+Everything a session records lives in two files under ``study_logs/``:
+
+    study.db             SQLite. Four tables, and what the analysis reads.
+    study_events.jsonl   The same events as plain text, one per line.
+
+Both matter when deleting. Removing rows from the database alone is not
+enough, because ``analyze_study.py`` rebuilds the database from the mirror
+whenever the database is missing, which would quietly bring deleted test
+runs back. Every delete here touches both files.
+
+Usage:
+
+    python study_data.py                    what is stored right now
+    python study_data.py --show             every answer, with its ratings
+    python study_data.py --show P01         just that participant
+    python study_data.py --delete P01       remove one participant
+    python study_data.py --delete dev       remove development sessions
+    python study_data.py --reset            remove everything
+    python study_data.py --backup           timestamped copy, no changes
+
+Deleting always writes a backup into ``study_logs/backups/`` first, so a
+mistake costs a minute rather than a participant. ``--reset`` additionally
+requires ``--yes``, because it is the one action that cannot be narrowed
+down after the fact.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from datetime import datetime
+
+LOG_DIR = "study_logs"
+DB_PATH = os.path.join(LOG_DIR, "study.db")
+JSONL_PATH = os.path.join(LOG_DIR, "study_events.jsonl")
+BACKUP_DIR = os.path.join(LOG_DIR, "backups")
+
+TABLES = ["participants", "background_answers", "interactions", "playbacks"]
+
+
+def setup_console():
+    """Windows consoles default to cp1252 and cannot print the rule lines."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
+
+def rule(title):
+    print(f"\n{title}")
+    print("─" * max(46, len(title)))
+
+
+def connect():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def have_data():
+    return os.path.exists(DB_PATH) or os.path.exists(JSONL_PATH)
+
+
+# ── Backup ───────────────────────────────────────────────────────
+
+def backup(label="backup"):
+    """Copy both files into study_logs/backups/ under a timestamp."""
+    if not have_data():
+        return None
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    made = []
+    for path, suffix in ((DB_PATH, "db"), (JSONL_PATH, "jsonl")):
+        if os.path.exists(path):
+            dest = os.path.join(BACKUP_DIR, f"{stamp}-{label}.{suffix}")
+            shutil.copy2(path, dest)
+            made.append(dest)
+    return made
+
+
+# ── Showing ──────────────────────────────────────────────────────
+
+def summary():
+    rule("What is stored")
+    if not os.path.exists(DB_PATH):
+        print(f"No database at {DB_PATH}.")
+        if os.path.exists(JSONL_PATH):
+            n = sum(1 for line in open(JSONL_PATH, encoding="utf-8")
+                    if line.strip())
+            print(f"The mirror has {n} event(s). Run analyze_study.py to "
+                  f"rebuild the database from it.")
+        else:
+            print("Nothing recorded yet.")
+        return
+
+    conn = connect()
+    try:
+        for table in TABLES:
+            n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            print(f"  {table:<20}{n:>5} rows")
+
+        people = conn.execute(
+            "SELECT p.participant_id, p.age, p.condition, p.started_at,"
+            "       COUNT(i.query_id) AS asked,"
+            "       SUM(CASE WHEN i.rating_helpfulness IS NOT NULL"
+            "                THEN 1 ELSE 0 END) AS rated "
+            "  FROM participants p "
+            "  LEFT JOIN interactions i"
+            "         ON i.participant_id = p.participant_id "
+            " GROUP BY p.participant_id ORDER BY p.started_at").fetchall()
+    finally:
+        conn.close()
+
+    if not people:
+        return
+    rule("Participants")
+    print(f"{'Code':<12}{'Asked':>6}{'Rated':>7}  {'Condition':<11}Started")
+    for p in people:
+        print(f"{p['participant_id']:<12}{p['asked'] or 0:>6}"
+              f"{p['rated'] or 0:>7}  {(p['condition'] or ''):<11}"
+              f"{(p['started_at'] or '')[:16]}")
+    print(f"\nFiles:\n  {DB_PATH}\n  {JSONL_PATH}")
+
+
+def show(participant=None):
+    if not os.path.exists(DB_PATH):
+        print(f"No database at {DB_PATH}.")
+        return
+    conn = connect()
+    try:
+        sql = ("SELECT participant_id, question, video, category, n_frames,"
+               "       abstained, latency_s, rating_correctness, rating_trust,"
+               "       rating_helpfulness, play_count, asked_at"
+               "  FROM interactions")
+        params = ()
+        if participant:
+            sql += " WHERE participant_id = ?"
+            params = (participant,)
+        rows = conn.execute(sql + " ORDER BY asked_at", params).fetchall()
+
+        bg_sql = "SELECT participant_id, question_text, answer FROM background_answers"
+        bg = conn.execute(
+            bg_sql + (" WHERE participant_id = ?" if participant else ""),
+            params).fetchall()
+    finally:
+        conn.close()
+
+    if bg:
+        rule("Background answers")
+        for b in bg:
+            print(f"  [{b['participant_id']}] {b['question_text']}")
+            print(f"      → {b['answer']}")
+
+    rule(f"Answers{f' by {participant}' if participant else ''}")
+    if not rows:
+        print("None recorded.")
+        return
+    for r in rows:
+        print(f"\n  [{r['participant_id']}] {(r['asked_at'] or '')[:16]}  "
+              f"{r['video'][:44]}  ({r['category']})")
+        print(f"  Q: {r['question']}")
+        verdict = ("abstained, no frames shown" if r["abstained"]
+                   else f"{r['n_frames']} frame(s) shown")
+        print(f"     {verdict}, {r['latency_s']}s, "
+              f"{r['play_count']} moment(s) played")
+        if r["rating_helpfulness"] is None:
+            print("     not rated")
+        else:
+            print(f"     correctness {r['rating_correctness']}  "
+                  f"trust {r['rating_trust']}  "
+                  f"helpfulness {r['rating_helpfulness']}")
+
+
+# ── Deleting ─────────────────────────────────────────────────────
+
+def filter_mirror(keep):
+    """Rewrite the JSONL mirror, keeping only lines ``keep(event)`` accepts."""
+    if not os.path.exists(JSONL_PATH):
+        return 0
+    kept, dropped = [], 0
+    with open(JSONL_PATH, encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                kept.append(line)      # unreadable, but do not silently lose it
+                continue
+            if keep(event):
+                kept.append(line)
+            else:
+                dropped += 1
+    with open(JSONL_PATH, "w", encoding="utf-8") as fh:
+        fh.writelines(kept)
+    return dropped
+
+
+def delete_participant(participant):
+    if not have_data():
+        print("Nothing recorded yet.")
+        return
+    made = backup(f"before-delete-{participant}")
+
+    removed = {}
+    if os.path.exists(DB_PATH):
+        conn = connect()
+        try:
+            for table in TABLES:
+                column = ("participant_id" if table != "participants"
+                          else "participant_id")
+                cur = conn.execute(
+                    f"DELETE FROM {table} WHERE {column} = ?", (participant,))
+                removed[table] = cur.rowcount
+            conn.commit()
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+
+    dropped = filter_mirror(lambda e: e.get("participant") != participant)
+
+    print(f"Removed participant {participant}.")
+    for table, n in removed.items():
+        print(f"  {table:<20}{n:>5} rows")
+    print(f"  mirror{'':<14}{dropped:>5} events")
+    if made:
+        print("\nBacked up first to:")
+        for path in made:
+            print(f"  {path}")
+
+
+def reset(confirmed):
+    if not have_data():
+        print("Nothing recorded yet.")
+        return
+    if not confirmed:
+        print("This removes every participant, answer, rating and playback.")
+        print("A backup is written first, but re-run with --yes to confirm:")
+        print("\n    python study_data.py --reset --yes\n")
+        return
+    made = backup("before-reset")
+    for path in (DB_PATH, JSONL_PATH,
+                 DB_PATH + "-wal", DB_PATH + "-shm",
+                 os.path.join(LOG_DIR, "study_data.csv"),
+                 os.path.join(LOG_DIR, "study_data.xlsx")):
+        if os.path.exists(path):
+            os.remove(path)
+    print("Study data cleared. The next session starts from empty.")
+    if made:
+        print("\nBacked up first to:")
+        for path in made:
+            print(f"  {path}")
+
+
+# ── Entry point ──────────────────────────────────────────────────
+
+def main():
+    setup_console()
+    ap = argparse.ArgumentParser(
+        description="Inspect and clear the user study data.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__)
+    ap.add_argument("--show", nargs="?", const="__all__", metavar="CODE",
+                    help="print every answer, or just one participant's")
+    ap.add_argument("--delete", metavar="CODE",
+                    help="remove one participant from both files")
+    ap.add_argument("--reset", action="store_true",
+                    help="remove every participant from both files")
+    ap.add_argument("--backup", action="store_true",
+                    help="write a timestamped copy and change nothing")
+    ap.add_argument("--yes", action="store_true",
+                    help="confirm --reset")
+    args = ap.parse_args()
+
+    if args.backup:
+        made = backup("manual")
+        if made:
+            print("Backed up to:")
+            for path in made:
+                print(f"  {path}")
+        else:
+            print("Nothing recorded yet.")
+        return
+    if args.delete:
+        delete_participant(args.delete)
+        return
+    if args.reset:
+        reset(args.yes)
+        return
+    if args.show:
+        show(None if args.show == "__all__" else args.show)
+        return
+    summary()
+
+
+if __name__ == "__main__":
+    main()
