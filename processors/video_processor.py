@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections import Counter
 from datetime import timedelta
 from typing import List, Tuple
 
@@ -36,15 +37,42 @@ from processors.frame_extractor import ImprovedFrameExtractor
 #   different slide         20-32      ~0.998       different
 #   different scene         ~34        ~0.0            -
 #
-# So a gray-zone candidate is merged only when BOTH position-invariant
-# signals agree it is the same content: colour distribution correlation
-# >= GRAY_ZONE_HIST_CORREL AND the on-screen text matches (both empty,
-# or word overlap >= ocr_text_change_threshold). Because OCR is the only
-# signal separating "same slide + presenter motion" from "next slide,
-# same palette", the gray zone is DISABLED when OCR is off — tier 1
-# alone then behaves exactly like the original Phase 3.
+# Note what that table does and does not show. Colour separates a new
+# scene from everything else, but it does NOT separate motion from a slide
+# change, since both sit around 0.998. The on-screen text is the only
+# signal that does, which is why the gray zone is DISABLED when OCR is off
+# and tier 1 alone then behaves exactly like the original Phase 3.
 GRAY_ZONE_BITS = 24
 GRAY_ZONE_HIST_CORREL = 0.98
+
+# The colour gate above was calibrated on synthetic slide-like scenes,
+# where the moving object was small and dark. It does not survive contact
+# with real footage. Measured on cooking video, two frames 0.67 s apart
+# showing the same worktop, with identical on-screen text, correlated at
+# 0.9042 because a hand and a slab of raw pink beef entered the frame. The
+# 0.98 gate rejected a merge the text had already confirmed.
+#
+# Raising the threshold everywhere is not the answer either, because the
+# same measurement shows colour cannot discriminate at all on slides: a
+# different slide with the same palette also correlates around 0.998. So
+# colour is a weak signal and text is the strong one, and the gate is
+# restructured to say so.
+#
+#   both frames carry content text and it agrees  ->  merge, provided
+#       colour does not actively contradict it (>= GRAY_ZONE_HIST_FLOOR)
+#   neither frame carries content text            ->  colour is all there
+#       is, so demand the strict correlation (>= GRAY_ZONE_HIST_CORREL)
+#   anything else                                 ->  keep both frames
+GRAY_ZONE_HIST_FLOOR = 0.80
+
+# Text that appears on almost every frame of a video is branding, not
+# content. A channel watermark drove both faults found in the cooking
+# video: its OCR noise created duplicate candidates through the ocr_change
+# trigger, and then blocked those same candidates from being merged. It is
+# tracked as it goes rather than in a second pass, because extraction is a
+# single streaming walk over the video.
+PERSISTENT_TOKEN_RATIO = 0.6   # seen on this share of frames -> branding
+PERSISTENT_MIN_FRAMES = 8      # too few frames to judge before this
 
 
 class VideoProcessor:
@@ -57,6 +85,14 @@ class VideoProcessor:
         self.frame_metadata: list = []
         self.video_metadata: dict = {}
         self.use_ocr = True
+
+        # Running counts of which OCR tokens keep reappearing, used to tell
+        # branding apart from content. Reset per video in extract_frames.
+        self._token_frames = Counter()
+        self._canonical = {}
+        self._text_frames_seen = 0
+        self._persistent_cache = set()
+        self._persistent_at = -1
 
         # OCR processor
         self.ocr_processor = OCRProcessor() if OCR_ENGINE else None
@@ -152,30 +188,109 @@ class VideoProcessor:
             st.error(traceback.format_exc())
             return False
 
-    # ── Frame extraction ─────────────────────────────────────
-    @staticmethod
-    def _ocr_text_word_overlap(text_a: str, text_b: str) -> float:
-        """Return Jaccard-style word-overlap ratio between two OCR strings.
+    # ── On-screen text, and what counts as content ───────────
+    def _reset_text_tracking(self):
+        """Start counting persistent text again for a new video."""
+        self._token_frames = Counter()   # canonical token -> frames seen on
+        self._canonical = {}             # raw token -> canonical token
+        self._text_frames_seen = 0
+        self._persistent_cache = set()
+        self._persistent_at = -1
 
-        1.0 = identical wordsets, 0.0 = no shared words. Used to decide if
-        a frame's on-screen text has meaningfully changed since the last
-        saved frame, which is the core of the OCR-aware save trigger.
+    def _canonical_token(self, token: str) -> str:
+        """Fold a token onto the first similar one already counted.
+
+        Without this the counts are meaningless for exactly the text this
+        is meant to catch. Measured on the cooking video, one watermark was
+        read as "kitchen" 35 times, "kitcher" 24 times and "kitchcn" 6
+        times, so counting them separately hides a word that is really on
+        65 frames behind three that each look occasional.
         """
-        if not text_a or not text_b:
-            return 0.0
-        # Normalise: lowercase, strip punctuation, drop very short tokens
-        def _tokens(s: str) -> set:
-            return {
-                w.strip(".,!?:;\"'()[]{}").lower()
-                for w in s.split()
-                if len(w.strip(".,!?:;\"'()[]{}")) > 2
-            }
-        a, b = _tokens(text_a), _tokens(text_b)
-        if not a or not b:
-            return 0.0
-        intersection = len(a & b)
-        union = len(a | b)
-        return intersection / union if union else 0.0
+        existing = self._canonical.get(token)
+        if existing is not None:
+            return existing
+        for known in self._token_frames:
+            if (ImprovedFrameExtractor.token_similarity(token, known)
+                    >= ImprovedFrameExtractor.TOKEN_MATCH_RATIO):
+                self._canonical[token] = known
+                return known
+        self._canonical[token] = token
+        return token
+
+    def _note_text(self, text: str):
+        """Record one frame's OCR towards the persistent-text counts.
+
+        Counted once per frame rather than once per occurrence, so a word
+        repeated across a slide does not look like branding.
+        """
+        self._text_frames_seen += 1
+        seen = {
+            self._canonical_token(t)
+            for t in set(ImprovedFrameExtractor.ocr_tokens(text))
+        }
+        for token in seen:
+            self._token_frames[token] += 1
+
+    def _persistent_tokens(self) -> set:
+        """Tokens seen often enough to be branding rather than content.
+
+        Recomputed only when another frame's text has been counted, since
+        this is consulted several times per frame during extraction and
+        scanning the whole vocabulary each time is wasted work on a run
+        that already takes hours.
+        """
+        if self._text_frames_seen < PERSISTENT_MIN_FRAMES:
+            return set()
+        if self._persistent_at == self._text_frames_seen:
+            return self._persistent_cache
+        floor = PERSISTENT_TOKEN_RATIO * self._text_frames_seen
+        self._persistent_cache = {
+            t for t, n in self._token_frames.items() if n >= floor
+        }
+        self._persistent_at = self._text_frames_seen
+        return self._persistent_cache
+
+    def _content_text(self, text: str) -> str:
+        """The part of an OCR string that is not persistent branding.
+
+        A watermark is on every frame, so it says nothing about whether
+        two frames differ. Removing it before any comparison stops it from
+        both creating duplicate candidates and vetoing their merge, which
+        is what it was measured doing on the cooking video.
+        """
+        if not text:
+            return ""
+        persistent = self._persistent_tokens()
+        if not persistent:
+            return text
+        kept = [
+            token for token in ImprovedFrameExtractor.ocr_tokens(text)
+            if self._canonical.get(token, token) not in persistent
+        ]
+        return " ".join(kept)
+
+    def _ocr_text_word_overlap(self, text_a: str, text_b: str) -> float:
+        """Similarity of the CONTENT text on two frames, 0.0 to 1.0.
+
+        Branding is stripped from both sides first, then what remains is
+        compared with a character level token match so that OCR reading the
+        same word two ways does not register as a change.
+
+        Two frames whose text was ENTIRELY branding score 1.0, not 0.0.
+        They carry the same content, which is none, so nothing about the
+        text distinguishes them. Reporting 0.0 there says the opposite and
+        made the save trigger fire more often after branding removal than
+        before it, which is how this was found: three videos got worse
+        rather than better on the first measurement.
+
+        One side having content and the other not is a real difference and
+        still scores 0.0.
+        """
+        content_a = self._content_text(text_a)
+        content_b = self._content_text(text_b)
+        if not content_a and not content_b:
+            return 1.0
+        return ImprovedFrameExtractor.text_similarity(content_a, content_b)
 
     def extract_frames_with_ocr(
         self,
@@ -264,6 +379,8 @@ class VideoProcessor:
             progress_bar = st.progress(0)
             status_text = st.empty()
             extractor = ImprovedFrameExtractor()
+            # Branding is per video, so the counts start empty each time.
+            self._reset_text_tracking()
 
             while True:
                 ret, frame = cap.read()
@@ -320,7 +437,11 @@ class VideoProcessor:
                     ):
                         last_ocr_check_frame = frame_count
                         spec = self.ocr_processor.extract_text_from_array(frame)
-                        if spec.get("has_text"):
+                        # Every OCR read feeds the branding counts, whether
+                        # or not it ends up triggering a save, so the
+                        # watermark is recognised as early as possible.
+                        self._note_text(spec.get("text", ""))
+                        if spec.get("has_text") and self._content_text(spec["text"]):
                             overlap = self._ocr_text_word_overlap(
                                 spec["text"], last_saved_ocr_text,
                             )
@@ -349,31 +470,41 @@ class VideoProcessor:
                             near_dist <= dedup_hash_threshold + GRAY_ZONE_BITS
                             and self.use_ocr and self.ocr_processor is not None
                         ):
-                            # Gray zone: structure moved (e.g. a hand). Merge
-                            # only if colour distribution AND on-screen text
-                            # both say "same content" (see GRAY_ZONE_BITS).
+                            # Gray zone: structure moved (e.g. a hand). Text
+                            # decides when there is text, colour decides when
+                            # there is not. See GRAY_ZONE_HIST_FLOOR for why
+                            # the two signals are no longer weighted equally.
                             hist_sim = extractor.histogram_difference(
                                 saved_hists[near_idx], candidate_hist,
                             )
-                            if hist_sim >= GRAY_ZONE_HIST_CORREL:
+                            if hist_sim >= GRAY_ZONE_HIST_FLOOR:
                                 spec = getattr(self, "_cached_speculative_ocr", None)
                                 if spec is None:
                                     spec = self.ocr_processor.extract_text_from_array(frame)
                                     # Keep for reuse if we end up saving anyway.
                                     self._cached_speculative_ocr = spec
                                 matched_meta = self.frame_metadata[near_idx]
-                                matched_text = (
+                                matched_text = self._content_text(
                                     matched_meta.get("ocr_text", "")
                                     if matched_meta.get("has_text") else ""
                                 )
-                                cand_text = spec["text"] if spec.get("has_text") else ""
+                                cand_text = self._content_text(
+                                    spec["text"] if spec.get("has_text") else ""
+                                )
                                 if not matched_text and not cand_text:
-                                    dup_idx = near_idx  # no text anywhere
+                                    # Nothing written on either frame, so
+                                    # colour is the only evidence and has to
+                                    # clear the strict bar on its own.
+                                    if hist_sim >= GRAY_ZONE_HIST_CORREL:
+                                        dup_idx = near_idx
                                 elif matched_text and cand_text and (
                                     self._ocr_text_word_overlap(cand_text, matched_text)
                                     >= ocr_text_change_threshold
                                 ):
-                                    dup_idx = near_idx  # same on-screen text
+                                    # The same words are on screen. Trust
+                                    # that over a colour shift caused by
+                                    # something moving through the shot.
+                                    dup_idx = near_idx
 
                     # OCR-aware exception: a banner/headline change flips
                     # only a few hash bits, so the hash may say "duplicate"
@@ -424,6 +555,7 @@ class VideoProcessor:
                             self._cached_speculative_ocr = None
                         elif self.use_ocr and self.ocr_processor:
                             ocr_result = self.ocr_processor.extract_text(filepath)
+                            self._note_text(ocr_result.get("text", ""))
 
                         self.frame_metadata.append({
                             "frame_number": saved_count,

@@ -120,3 +120,71 @@ class ImprovedFrameExtractor:
             [(value >> (n_bits - 1 - i)) & 1 for i in range(n_bits)],
             dtype=bool,
         )
+
+    # ── On-screen text comparison ─────────────────────────────
+    # OCR on consecutive frames of the same scene is not stable. Measured
+    # on real cooking footage, the same channel watermark was read as
+    # "preppy kitche" on one frame and "preppy kitcher" on the next. A set
+    # based word overlap counts those as two different words and reports
+    # 0.33, which is low enough to look like a genuine content change. That
+    # single character of noise was both creating duplicate candidates and
+    # then blocking them from being merged.
+    #
+    # Comparing tokens with a character level ratio absorbs that noise,
+    # while still separating genuinely different text: "preppy kitche"
+    # against "preppy kitcher" scores 1.00, and "step one" against
+    # "step two" scores 0.33, which is what we want in each case.
+
+    TOKEN_MATCH_RATIO = 0.82   # two tokens are "the same word" above this
+
+    @staticmethod
+    def ocr_tokens(text: str) -> list:
+        """Normalised word tokens from an OCR string.
+
+        Lowercased, stripped of punctuation, and with tokens of two
+        characters or fewer dropped, since those are mostly OCR artefacts
+        and carry little discriminating power.
+        """
+        out = []
+        for word in (text or "").split():
+            token = word.strip(".,!?:;\"'()[]{}|/\-_").lower()
+            if len(token) > 2:
+                out.append(token)
+        return out
+
+    @staticmethod
+    def token_similarity(token_a: str, token_b: str) -> float:
+        """Character level similarity of two words, 0.0 to 1.0."""
+        from difflib import SequenceMatcher
+        if token_a == token_b:
+            return 1.0
+        return SequenceMatcher(None, token_a, token_b).ratio()
+
+    @classmethod
+    def text_similarity(cls, text_a: str, text_b: str) -> float:
+        """Fuzzy word overlap between two OCR strings, 0.0 to 1.0.
+
+        A Jaccard ratio in which two tokens count as the same word when
+        they are character similar rather than byte identical. Each token
+        may be matched at most once, so repeated words cannot inflate the
+        score.
+        """
+        tokens_a = cls.ocr_tokens(text_a)
+        tokens_b = cls.ocr_tokens(text_b)
+        if not tokens_a or not tokens_b:
+            return 0.0
+
+        unmatched = list(tokens_b)
+        matched = 0
+        for token in tokens_a:
+            best, best_ratio = None, 0.0
+            for candidate in unmatched:
+                ratio = cls.token_similarity(token, candidate)
+                if ratio > best_ratio:
+                    best, best_ratio = candidate, ratio
+            if best is not None and best_ratio >= cls.TOKEN_MATCH_RATIO:
+                unmatched.remove(best)
+                matched += 1
+
+        union = len(tokens_a) + len(tokens_b) - matched
+        return matched / union if union else 0.0
