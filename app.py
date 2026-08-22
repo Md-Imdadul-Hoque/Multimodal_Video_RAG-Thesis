@@ -107,15 +107,30 @@ def _request_scroll(target: str):
     st.session_state.scroll_nonce = st.session_state.get("scroll_nonce", 0) + 1
 
 
-def _emit_scroll():
-    """Render the scroll script, if one was requested, then clear it.
+def _request_play(seconds: float):
+    """Ask the player to jump to a second and start playing."""
+    st.session_state.play_seek_sec = max(0.0, float(seconds))
+    st.session_state.scroll_nonce = st.session_state.get("scroll_nonce", 0) + 1
 
-    The nonce is written into the markup so the component is treated as new
-    on every request. Without it Streamlit would reuse the previous iframe
-    and the script would not run a second time.
+
+def _emit_page_actions():
+    """Emit the scroll and playback script, if either was requested.
+
+    Both are done by driving the page that already exists rather than by
+    rebuilding parts of it. In particular the video element is never
+    replaced. Rebuilding it was the original approach and it stopped working
+    as soon as the viewer paused, because a browser will not let a freshly
+    created video element start itself. Seeking and playing the element the
+    viewer has already used is allowed, so playback stays reliable however
+    many moments are opened in a row.
+
+    The nonce is written into the markup so the component counts as new on
+    every request. Without it Streamlit would reuse the previous iframe and
+    the script would not run again.
     """
     target = st.session_state.get("scroll_target")
-    if not target:
+    seek = st.session_state.get("play_seek_sec")
+    if not target and seek is None:
         return
     nonce = st.session_state.get("scroll_nonce", 0)
     label = SCROLL_TARGETS.get(target, "")
@@ -131,31 +146,52 @@ def _emit_scroll():
     # Two details, both found by testing rather than by reading docs.
     #
     # The script runs as soon as the component iframe loads, which can be
-    # before Streamlit has painted the section being scrolled to, so it
-    # retries until the target exists instead of firing once.
+    # before Streamlit has painted the parts it works on, so it retries until
+    # they exist instead of firing once.
     #
     # scrollIntoView does nothing when called from inside the component
     # iframe, even though DOM access to the parent works. The scroll offset
     # of Streamlit's main container is therefore set directly, which is
     # deterministic and needs no animation.
+    want_scroll = "true" if target else "false"
+    seek_js = "null" if seek is None else f"{float(seek):.2f}"
     components.html(
         f"""
         <script>
           (function () {{
             // request {nonce}
             const doc = window.parent.document;
+            const wantScroll = {want_scroll};
+            const seekTo = {seek_js};
             let tries = 0;
             function go() {{
               tries += 1;
-              const main = doc.querySelector('[data-testid="stMain"]');
-              const target = {finder};
-              if (main && target) {{
-                const t = target.getBoundingClientRect().top;
-                const m = main.getBoundingClientRect().top;
-                main.scrollTop += (t - m) - 12;
-              }} else if (tries < 25) {{
-                setTimeout(go, 100);
+              let pending = false;
+
+              if (wantScroll) {{
+                const main = doc.querySelector('[data-testid="stMain"]');
+                const target = {finder};
+                if (main && target) {{
+                  const t = target.getBoundingClientRect().top;
+                  const m = main.getBoundingClientRect().top;
+                  main.scrollTop += (t - m) - 12;
+                }} else {{
+                  pending = true;
+                }}
               }}
+
+              if (seekTo !== null) {{
+                const video = doc.querySelector('video');
+                if (video) {{
+                  video.currentTime = seekTo;
+                  const started = video.play();
+                  if (started) {{ started.catch(function () {{}}); }}
+                }} else {{
+                  pending = true;
+                }}
+              }}
+
+              if (pending && tries < 25) {{ setTimeout(go, 100); }}
             }}
             setTimeout(go, 120);
           }})();
@@ -164,6 +200,7 @@ def _emit_scroll():
         height=0,
     )
     st.session_state.scroll_target = None
+    st.session_state.play_seek_sec = None
 
 
 # ── "Play this moment" — temporal grounding of an answer ─────────
@@ -184,20 +221,19 @@ RATING_SCALE_MAX = 5
 
 def _seek_player_to(start_sec: float, label: str,
                     frame_number=None, source: str = "frame_grid"):
-    """Point the video player at a moment and rerun so it re-renders.
+    """Jump the player to a moment, scroll to it, and record the click.
 
-    play_nonce is bumped on every request and feeds the player container's
-    key. Streamlit only re-seeks a <video> when start_time *changes*, so
-    without a changing key, clicking the same moment twice (after scrubbing
-    away) would do nothing. A new key remounts the player instead.
+    The existing video element is seeked and told to play. It is deliberately
+    not rebuilt, because a rebuilt element cannot start itself once the
+    viewer has paused, which made every jump after the first one silent.
 
     The click is also logged, which is how the study measures whether
     participants actually use playback rather than only reporting that they
     would.
     """
-    st.session_state.play_start_sec = max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC)
     st.session_state.play_label = label
-    st.session_state.play_nonce = st.session_state.get("play_nonce", 0) + 1
+    # A moment starts slightly early so the sentence is not cut in half.
+    _request_play(max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC))
     # The player is above the answer, so move the view there to watch it.
     _request_scroll("player")
     study_logger.log_play_moment(
@@ -786,10 +822,10 @@ def _init_state():
     st.session_state.view = "library"
     st.session_state.watch_query_input = ""
 
-    # "Play this moment" — when set, the player seeks here instead of 0.
-    st.session_state.play_start_sec = None
+    # "Play this moment" — the second the player is asked to jump to,
+    # consumed once by the emitted script, plus the caption it shows.
+    st.session_state.play_seek_sec = None
     st.session_state.play_label = ""
-    st.session_state.play_nonce = 0
 
     # ── User study logging ───────────────────────────────────────
     # Every answer, rating and playback click is appended to
@@ -1056,12 +1092,12 @@ def _render_video_player_column():
     only has to press play.
     """
     video_file = st.session_state.get("demo_video_file", "")
-    seek_to = st.session_state.get("play_start_sec")
     if video_file and os.path.exists(video_file):
-        if seek_to is not None:
-            # Keyed container → new identity per seek → guaranteed remount.
-            with st.container(key=f"player_seek_{st.session_state.get('play_nonce', 0)}"):
-                st.video(video_file, start_time=int(seek_to), autoplay=True)
+        # Rendered plainly and never rebuilt. Jumping to a moment seeks this
+        # element instead of replacing it, which is what keeps playback
+        # working after the viewer has paused.
+        st.video(video_file)
+        if st.session_state.get("play_label"):
             jump_col, reset_col = st.columns([3, 1])
             with jump_col:
                 st.markdown(
@@ -1072,11 +1108,9 @@ def _render_video_player_column():
             with reset_col:
                 if st.button("↺ Start", key="player_reset_seek",
                              help="Play from the beginning again"):
-                    st.session_state.play_start_sec = None
                     st.session_state.play_label = ""
+                    _request_play(0.0)
                     st.rerun()
-        else:
-            st.video(video_file)
     else:
         # Fallback when no .mp4 is present (e.g. just-uploaded videos)
         st.markdown(
@@ -1571,9 +1605,9 @@ def _render_session_view(catalog: dict, cat_options: list):
                     _load_demo_video(video)
                     st.rerun()
 
-    # Any scroll requested during this run is emitted last, once every
-    # section above exists in the page.
-    _emit_scroll()
+    # Scroll and playback requested during this run are emitted last,
+    # once every section above exists in the page.
+    _emit_page_actions()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1647,8 +1681,7 @@ def _run_query(query: str):
     st.session_state.last_response_time = elapsed
     st.session_state.last_frames = imgs
     st.session_state.last_matched_texts = txts
-    # A new answer means the previous "play this moment" seek is stale.
-    st.session_state.play_start_sec = None
+    # A new answer means the previous "play this moment" caption is stale.
     st.session_state.play_label = ""
 
     # Carry the user down to the answer rather than making them scroll.
@@ -1760,8 +1793,7 @@ def _load_demo_video(video_info: dict):
             # assigned to once it exists, so the key is removed instead and
             # the box comes back empty on the rerun that follows.
             st.session_state.pop("watch_query_input", None)
-            # Different video → any previous moment seek no longer applies.
-            st.session_state.play_start_sec = None
+            # Different video → any previous moment caption no longer applies.
             st.session_state.play_label = ""
             # Loading a video opens its own view, which starts at the top,
             # so no scrolling is needed on top of the switch.
