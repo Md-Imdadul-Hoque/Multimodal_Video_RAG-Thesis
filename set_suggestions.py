@@ -122,33 +122,46 @@ SUGGESTIONS = {
     ],
 }
 
-metas = sorted(glob.glob("demo_data/**/demo_metadata.json", recursive=True))
-if not metas:
-    print("No demo_metadata.json found. Run this from the project root.")
-    raise SystemExit(1)
+def main() -> bool:
+    """Write the curated questions into every demo_metadata.json.
 
-used, updated, skipped = set(), 0, []
+    Returns False when there is nothing to write to. Exposed as a function
+    so prepare_demo.py can call it directly after re-processing, because
+    re-processing rewrites demo_metadata.json and would otherwise drop
+    these back to the generic per-category defaults.
+    """
+    metas = sorted(glob.glob("demo_data/**/demo_metadata.json", recursive=True))
+    if not metas:
+        print("No demo_metadata.json found. Run this from the project root.")
+        return False
 
-for path in metas:
-    folder = os.path.basename(os.path.dirname(path))
-    match = next((k for k in SUGGESTIONS if k in folder.lower()), None)
-    if match is None:
-        skipped.append(folder)
-        continue
+    used, updated, skipped = set(), 0, []
 
-    with open(path, encoding="utf-8") as fh:
-        meta = json.load(fh)
-    meta["sample_questions"] = SUGGESTIONS[match]
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, indent=2, ensure_ascii=False)
+    for path in metas:
+        folder = os.path.basename(os.path.dirname(path))
+        match = next((k for k in SUGGESTIONS if k in folder.lower()), None)
+        if match is None:
+            skipped.append(folder)
+            continue
 
-    used.add(match)
-    updated += 1
-    print(f"set 5 questions  {folder[:58]}")
+        with open(path, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        meta["sample_questions"] = SUGGESTIONS[match]
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2, ensure_ascii=False)
 
-print(f"\nupdated {updated} of {len(metas)} videos")
-if skipped:
-    print("no mapping for:", skipped)
-unused = set(SUGGESTIONS) - used
-if unused:
-    print("mapping keys that matched nothing:", sorted(unused))
+        used.add(match)
+        updated += 1
+        print(f"set 5 questions  {folder[:58]}")
+
+    print(f"\nupdated {updated} of {len(metas)} videos")
+    if skipped:
+        print("no mapping for:", skipped)
+    unused = set(SUGGESTIONS) - used
+    if unused:
+        print("mapping keys that matched nothing:", sorted(unused))
+    return True
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if main() else 1)

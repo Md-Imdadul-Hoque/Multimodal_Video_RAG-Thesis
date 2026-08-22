@@ -389,6 +389,20 @@ def main():
         print(f"\n[{i+1}/{len(to_do)}]")
         results.append({"fn": v["filename"], "ok": process_video(v)})
 
+    # Re-processing a video rewrites its demo_metadata.json, which is where
+    # the curated per-video questions live. Without this they are silently
+    # replaced by the generic per-category defaults, and the loss only shows
+    # up later as the wrong questions appearing in the interface. Restoring
+    # them here costs nothing and cannot be forgotten.
+    if any(r["ok"] for r in results):
+        try:
+            import set_suggestions
+            print("\n📝 Restoring curated per-video questions...")
+            set_suggestions.main()
+        except Exception as e:
+            print(f"   ⚠️ Could not restore questions: {e}")
+            print("   Run 'python set_suggestions.py' by hand before the study.")
+
     print(f"\n{'='*60}")
     print("📊 SUMMARY")
     print(f"{'='*60}")
