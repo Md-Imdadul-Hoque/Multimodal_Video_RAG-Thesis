@@ -67,10 +67,22 @@ def trigger_counts(frames):
     return counts
 
 
-def crowded_pairs(frames, gap=CROWDED_SEC):
-    """Consecutive frames closer together in time than ``gap``."""
+def sampling_density(frames):
+    """Frames kept per minute of video, and the median gap between them.
+
+    Counting consecutive pairs closer than some threshold looks like the
+    obvious redundancy measure and is in fact degenerate: the extractor
+    forces a save every max_interval seconds, so essentially every
+    consecutive pair is close by construction and the count is just the
+    number of frames again. Density says the same thing honestly.
+    """
     times = sorted(float(m.get("timestamp_sec", 0.0)) for m in frames)
-    return sum(1 for a, b in zip(times, times[1:]) if b - a < gap)
+    if len(times) < 2:
+        return 0.0, 0.0
+    span_min = (times[-1] - times[0]) / 60.0
+    gaps = sorted(b - a for a, b in zip(times, times[1:]))
+    median_gap = gaps[len(gaps) // 2]
+    return (len(times) / span_min if span_min else 0.0), median_gap
 
 
 def near_duplicate_pairs(frames, bits=NEAR_DUP_BITS):
@@ -101,8 +113,12 @@ def delta(before, after, lower_is_better=True):
     change = after - before
     pct = 100 * change / before if before else 0
     arrow = "↓" if change < 0 else "↑"
+    size = abs(change)
+    # Floats reach here from the density figures, where full precision is
+    # binary noise rather than information.
+    shown = f"{size:.1f}" if isinstance(size, float) else f"{size}"
     good = (change < 0) == lower_is_better
-    return f"{arrow} {abs(change)} ({abs(pct):.0f}%){'' if good else '  ← worse'}"
+    return f"{arrow} {shown} ({abs(pct):.0f}%){'' if good else '  ← worse'}"
 
 
 def compare(before_dir, after_dir):
@@ -117,14 +133,8 @@ def compare(before_dir, after_dir):
 
     rule(os.path.basename(after_dir.rstrip("/\\")))
 
-    rows = [
-        ("Frames kept", len(before), len(after), True),
-        ("Frames with on-screen text",
-         sum(1 for m in before if m.get("has_text")),
-         sum(1 for m in after if m.get("has_text")), False),
-        (f"Pairs closer than {CROWDED_SEC:.0f}s",
-         crowded_pairs(before), crowded_pairs(after), True),
-    ]
+    rows = [("Frames kept", len(before), len(after), True)]
+
     nd_before, nd_after = near_duplicate_pairs(before), near_duplicate_pairs(after)
     if nd_before is not None:
         rows.append((f"Adjacent pairs within {NEAR_DUP_BITS} hash bits",
@@ -134,11 +144,29 @@ def compare(before_dir, after_dir):
     for label, b, a, lower_better in rows:
         print(f"{label:<38}{b:>8}{a:>8}   {delta(b, a, lower_better)}")
 
+    # Reported as a share, not a count. Keeping fewer frames necessarily
+    # keeps fewer frames carrying text, so the raw count always falls and
+    # reads as a loss when it is nothing of the kind. The share says
+    # whether the frames that survived are still the informative ones.
+    def text_share(frames):
+        return 100 * sum(1 for m in frames if m.get("has_text")) / len(frames)
+    tsb, tsa = text_share(before), text_share(after)
+    print(f"{'Share of frames carrying text':<38}{tsb:>7.0f}%{tsa:>7.0f}%"
+          f"   {tsa - tsb:+.0f} points")
+
+    db, gb = sampling_density(before)
+    da, ga = sampling_density(after)
+    print(f"{'Frames kept per minute of video':<38}{db:>8.1f}{da:>8.1f}"
+          f"   {delta(round(db, 1), round(da, 1))}")
+    print(f"{'Median gap between frames (s)':<38}{gb:>8.2f}{ga:>8.2f}")
+
+    # No verdict on the trigger mix. A shift from one trigger to another is
+    # a change in which signal did the work, not a win or a loss, and
+    # labelling it either way would be editorialising over the data.
     tb, ta = trigger_counts(before), trigger_counts(after)
-    print(f"\n{'What triggered the save':<38}{'before':>8}{'after':>8}   change")
-    for reason in sorted(set(tb) | set(ta), key=lambda r: -(tb[r] + ta[r]))[:8]:
-        print(f"  {reason:<36}{tb[reason]:>8}{ta[reason]:>8}"
-              f"   {delta(tb[reason], ta[reason])}")
+    print(f"\n{'What triggered the save':<38}{'before':>8}{'after':>8}")
+    for reason in sorted(set(tb) | set(ta), key=lambda r: -(tb[r] + ta[r]))[:6]:
+        print(f"  {reason:<36}{tb[reason]:>8}{ta[reason]:>8}")
 
 
 def auto_pairs():
