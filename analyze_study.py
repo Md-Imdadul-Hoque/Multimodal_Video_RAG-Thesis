@@ -1,250 +1,350 @@
-"""analyze_study.py - Turn the user study event log into tables.
+"""analyze_study.py - Turn the user study database into tables.
 
-Reads study_logs/study_events.jsonl, joins ratings and playback clicks onto
-their answers by query_id, and prints the summaries the evaluation chapter
-needs. Also writes study_logs/study_data.csv, one row per answer, which
-opens directly in Excel or SPSS.
+Reads study_logs/study.db and prints the summaries the evaluation chapter
+needs: the three per-answer ratings overall and per category, abstention
+behaviour, playback usage, a per-participant breakdown, and the background
+questionnaire. Also writes study_logs/study_data.csv, one row per answer,
+which opens directly in Excel, R or SPSS.
 
 Run:  python analyze_study.py
-      python analyze_study.py --log some/other/log.jsonl
+      python analyze_study.py --db some/other/study.db
+
+If the database is missing but the JSON Lines mirror is not, the mirror is
+replayed into a fresh database first, so a machine that only has the log
+file still produces the same tables.
 
 No third-party dependency is required. pandas is used only if present, to
-add a spreadsheet export with several sheets.
+add a spreadsheet export with one sheet per table.
 """
 
 import argparse
 import csv
 import json
 import os
+import sqlite3
 import statistics
+import sys
 from collections import defaultdict
 
+DEFAULT_DB = os.path.join("study_logs", "study.db")
 DEFAULT_LOG = os.path.join("study_logs", "study_events.jsonl")
 
-
-def load_events(path):
-    """Read the log, skipping any line that is not valid JSON."""
-    events, broken = [], 0
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                events.append(json.loads(line))
-            except json.JSONDecodeError:
-                broken += 1
-    if broken:
-        print(f"note: skipped {broken} unreadable line(s)\n")
-    return events
+RATING_COLUMNS = [
+    ("rating_correctness", "Correctness"),
+    ("rating_trust", "Trust"),
+    ("rating_helpfulness", "Helpfulness"),
+]
 
 
-def build_rows(events):
-    """One row per answer, with its rating and playback count attached."""
-    answers, ratings, plays = {}, {}, defaultdict(int)
+# ── Loading ──────────────────────────────────────────────────────
 
-    for ev in events:
-        kind = ev.get("event")
-        qid = ev.get("query_id")
-        if not qid:
-            continue
-        if kind == "answer":
-            answers[qid] = ev
-        elif kind == "rating":
-            ratings[qid] = ev          # a later rating supersedes an earlier one
-        elif kind == "play_moment":
-            plays[qid] += 1
-
-    rows = []
-    for qid, a in answers.items():
-        r = ratings.get(qid)
-        rows.append({
-            "query_id": qid,
-            "participant": a.get("participant", ""),
-            "condition": a.get("condition", ""),
-            "category": a.get("category", ""),
-            "video": a.get("video", ""),
-            "question": a.get("question", ""),
-            "n_frames": a.get("n_frames", 0),
-            "abstained": a.get("abstained", False),
-            "latency_s": a.get("latency_s", 0.0),
-            "rating": r.get("rating") if r else "",
-            "scale_max": r.get("scale_max") if r else "",
-            "play_clicks": plays.get(qid, 0),
-            "ts": a.get("ts", ""),
-        })
-    rows.sort(key=lambda x: (x["participant"], x["ts"]))
-    return rows
+def ensure_db(db_path):
+    """Return a usable database path, rebuilding from the mirror if needed."""
+    if os.path.exists(db_path):
+        return db_path
+    if os.path.exists(DEFAULT_LOG):
+        print(f"No database at {db_path}. Replaying {DEFAULT_LOG} into it.\n")
+        from utils import study_logger
+        stats = study_logger.migrate_jsonl(DEFAULT_LOG)
+        print("  " + ", ".join(f"{k} {v}" for k, v in stats.items()) + "\n")
+        return db_path if os.path.exists(db_path) else None
+    return None
 
 
-def _mean(values):
-    return round(statistics.mean(values), 2) if values else None
+def load(db_path):
+    """Read every table into plain dicts."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM interactions ORDER BY asked_at")]
+        people = [dict(r) for r in conn.execute(
+            "SELECT * FROM participants ORDER BY started_at")]
+        background = [dict(r) for r in conn.execute(
+            "SELECT * FROM background_answers")]
+        plays = [dict(r) for r in conn.execute("SELECT * FROM playbacks")]
+    finally:
+        conn.close()
+    return rows, people, background, plays
 
 
-def _describe(values):
-    """Mean, median and range, or None when there is nothing to describe."""
-    if not values:
-        return None
-    return {
-        "n": len(values),
-        "mean": round(statistics.mean(values), 2),
-        "median": round(statistics.median(values), 2),
-        "min": min(values),
-        "max": max(values),
-    }
+# ── Small helpers ────────────────────────────────────────────────
+
+def mean(values):
+    values = [v for v in values if v is not None]
+    return statistics.mean(values) if values else None
 
 
-def report(rows):
-    if not rows:
-        print("No answers logged yet.")
+def fmt(value, nd=2):
+    return "—" if value is None else f"{value:.{nd}f}"
+
+
+def setup_console():
+    """Print reliably on a Windows console.
+
+    Windows defaults stdout to cp1252, which cannot encode the rule lines
+    or the em dashes used in these tables, and the script dies on its first
+    heading. Reconfiguring to UTF-8 with a replacement fallback means the
+    tables print everywhere instead.
+    """
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
+
+def rule(title):
+    print(f"\n{title}")
+    print("─" * max(48, len(title)))
+
+
+# ── Reports ──────────────────────────────────────────────────────
+
+def report_participants(people, rows):
+    rule("Participants")
+    if not people:
+        print("None recorded.")
         return
-
-    rated = [r for r in rows if r["rating"] != ""]
-
-    anonymous = [r for r in rows if r["participant"] in ("", "anonymous")]
-    if anonymous:
-        print("!" * 62)
-        print(f"WARNING  {len(anonymous)} of {len(rows)} answers have no participant code")
-        print("         and are stored as 'anonymous'. They cannot be attributed")
-        print("         to a person. Set the code in the sidebar, or open the app")
-        print("         as ?pid=P01, before the next session.")
-        print("!" * 62)
-        print()
-
-    print("=" * 62)
-    print("OVERALL")
-    print("=" * 62)
-    print(f"  answers logged      {len(rows)}")
-    print(f"  answers rated       {len(rated)}  "
-          f"({100 * len(rated) / len(rows):.0f}% of answers)")
-    print(f"  participants        {len({r['participant'] for r in rows})}")
-    stats = _describe([r["rating"] for r in rated])
-    if stats:
-        print(f"  rating              mean {stats['mean']}, median "
-              f"{stats['median']}, range {stats['min']} to {stats['max']}")
-    lat = _describe([r["latency_s"] for r in rows])
-    if lat:
-        print(f"  response time       mean {lat['mean']}s, median "
-              f"{lat['median']}s, max {lat['max']}s")
-
-    # ── Per category, which is what links the study to RQ1 ──
-    print()
-    print("=" * 62)
-    print("BY VIDEO CATEGORY")
-    print("=" * 62)
-    print(f"  {'category':26} {'answers':>7} {'rated':>6} {'mean':>6} "
-          f"{'frames':>7} {'plays':>6}")
-    by_cat = defaultdict(list)
+    asked = defaultdict(int)
     for r in rows:
-        by_cat[r["category"] or "(none)"].append(r)
-    for cat in sorted(by_cat):
-        rs = by_cat[cat]
-        cat_rated = [x["rating"] for x in rs if x["rating"] != ""]
-        print(f"  {cat[:26]:26} {len(rs):>7} {len(cat_rated):>6} "
-              f"{str(_mean(cat_rated) or '-'):>6} "
-              f"{_mean([x['n_frames'] for x in rs]):>7} "
-              f"{sum(x['play_clicks'] for x in rs):>6}")
+        asked[r["participant_id"]] += 1
 
-    # ── Abstention, the behaviour with the least evidence so far ──
-    print()
-    print("=" * 62)
-    print("ABSTENTION")
-    print("=" * 62)
-    declined = [r for r in rows if r["abstained"]]
-    answered = [r for r in rows if not r["abstained"]]
-    print(f"  declined to show frames   {len(declined)} of {len(rows)}")
-    d_rated = [r["rating"] for r in declined if r["rating"] != ""]
-    a_rated = [r["rating"] for r in answered if r["rating"] != ""]
-    print(f"  mean rating when declined {_mean(d_rated) or '-'}  (n={len(d_rated)})")
-    print(f"  mean rating otherwise     {_mean(a_rated) or '-'}  (n={len(a_rated)})")
-    print("  Compare these two with a Wilcoxon signed rank test only if the")
-    print("  same participants appear in both groups. Otherwise report")
-    print("  descriptively, since the sample is small.")
+    print(f"{'Code':<10}{'Age':>4}  {'Condition':<10}{'Asked':>6}"
+          f"  {'Field':<22}{'Finished':<10}")
+    for p in people:
+        print(f"{p['participant_id']:<10}"
+              f"{p['age'] if p['age'] is not None else '—':>4}  "
+              f"{(p['condition'] or ''):<10}"
+              f"{asked.get(p['participant_id'], 0):>6}  "
+              f"{(p['field'] or '')[:20]:<22}"
+              f"{'yes' if p['finished_at'] else 'no':<10}")
 
-    # ── Playback, evidence for the temporal grounding claim ──
-    print()
-    print("=" * 62)
-    print("MOMENT PLAYBACK")
-    print("=" * 62)
-    used = [r for r in rows if r["play_clicks"] > 0]
-    print(f"  answers where playback was used  {len(used)} of {len(rows)} "
-          f"({100 * len(used) / len(rows):.0f}%)")
-    print(f"  total playback clicks            {sum(r['play_clicks'] for r in rows)}")
+    ages = [p["age"] for p in people if p["age"] is not None]
+    if ages:
+        print(f"\nAge: mean {fmt(mean(ages), 1)}, "
+              f"range {min(ages)} to {max(ages)}")
 
-    # ── Per participant, for the SUS table ──
+    dev = [p["participant_id"] for p in people if p["participant_id"] == "dev"]
+    if dev:
+        print("\n⚠  A `dev` participant is present. Those are development "
+              "sessions.\n   Exclude them before reporting anything.")
+
+
+def report_background(background):
+    rule("Background questionnaire")
+    if not background:
+        print("None recorded.")
+        return
+    by_question = defaultdict(lambda: defaultdict(int))
+    text = {}
+    for b in background:
+        by_question[b["question_key"]][b["answer"]] += 1
+        text[b["question_key"]] = b["question_text"]
+    for key, counts in by_question.items():
+        print(f"\n{text.get(key, key)}")
+        total = sum(counts.values())
+        for answer, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+            share = 100 * n / total if total else 0
+            print(f"   {answer:<42}{n:>3}  ({share:.0f}%)")
+
+
+def report_ratings(rows):
+    rule("Ratings overall")
+    rated = [r for r in rows if r["rating_helpfulness"] is not None]
+    print(f"{len(rows)} answers, {len(rated)} rated "
+          f"({100 * len(rated) / len(rows):.0f}%)" if rows else "No answers.")
+    if not rated:
+        return
     print()
-    print("=" * 62)
-    print("BY PARTICIPANT")
-    print("=" * 62)
-    print(f"  {'participant':14} {'answers':>7} {'rated':>6} {'mean':>6} {'plays':>6}")
-    by_p = defaultdict(list)
+    for col, label in RATING_COLUMNS:
+        values = [r[col] for r in rated if r[col] is not None]
+        if not values:
+            continue
+        sd = statistics.stdev(values) if len(values) > 1 else 0.0
+        print(f"  {label:<14}mean {fmt(mean(values))}  "
+              f"sd {fmt(sd)}  median {fmt(statistics.median(values), 1)}  "
+              f"n {len(values)}")
+
+    # Correctness and trust are the pair worth watching. A large gap means
+    # participants believe the answer and still do not trust the system,
+    # which is a finding about the evidence display rather than the answer.
+    c = mean([r["rating_correctness"] for r in rated])
+    t = mean([r["rating_trust"] for r in rated])
+    if c is not None and t is not None:
+        print(f"\n  Correctness minus trust: {fmt(c - t)}")
+
+
+def report_by_category(rows):
+    rule("Ratings by video category")
+    groups = defaultdict(list)
     for r in rows:
-        by_p[r["participant"]].append(r)
-    for p in sorted(by_p):
-        rs = by_p[p]
-        p_rated = [x["rating"] for x in rs if x["rating"] != ""]
-        print(f"  {p[:14]:14} {len(rs):>7} {len(p_rated):>6} "
-              f"{str(_mean(p_rated) or '-'):>6} "
-              f"{sum(x['play_clicks'] for x in rs):>6}")
+        groups[r["category"] or "unknown"].append(r)
+    if not groups:
+        print("No answers.")
+        return
+    print(f"{'Category':<22}{'n':>4}{'Corr':>7}{'Trust':>7}{'Help':>7}"
+          f"{'Abst':>7}{'Play':>7}")
+    for cat in sorted(groups):
+        g = groups[cat]
+        abst = 100 * sum(1 for r in g if r["abstained"]) / len(g)
+        play = 100 * sum(1 for r in g if (r["play_count"] or 0) > 0) / len(g)
+        print(f"{cat[:21]:<22}{len(g):>4}"
+              f"{fmt(mean([r['rating_correctness'] for r in g])):>7}"
+              f"{fmt(mean([r['rating_trust'] for r in g])):>7}"
+              f"{fmt(mean([r['rating_helpfulness'] for r in g])):>7}"
+              f"{abst:>6.0f}%{play:>6.0f}%")
+
+
+def report_abstention(rows):
+    rule("Abstention")
+    if not rows:
+        print("No answers.")
+        return
+    abst = [r for r in rows if r["abstained"]]
+    shown = [r for r in rows if not r["abstained"]]
+    print(f"Withheld frames on {len(abst)} of {len(rows)} answers "
+          f"({100 * len(abst) / len(rows):.0f}%)")
+    if abst and shown:
+        print(f"  mean helpfulness when abstaining : "
+              f"{fmt(mean([r['rating_helpfulness'] for r in abst]))}")
+        print(f"  mean helpfulness when showing    : "
+              f"{fmt(mean([r['rating_helpfulness'] for r in shown]))}")
+        print("\n  A question the video cannot answer should still score "
+              "well here.\n  A low score means the refusal was worded badly, "
+              "or was wrong.")
+    if shown:
+        counts = defaultdict(int)
+        for r in shown:
+            counts[r["n_frames"]] += 1
+        spread = ", ".join(f"{n} frame{'s' if n != 1 else ''}: {c}"
+                           for n, c in sorted(counts.items()))
+        print(f"\n  Frames shown when not abstaining: {spread}")
+
+
+def report_playback(rows, plays):
+    rule("Playback")
+    if not rows:
+        print("No answers.")
+        return
+    used = sum(1 for r in rows if (r["play_count"] or 0) > 0)
+    print(f"Played a moment on {used} of {len(rows)} answers "
+          f"({100 * used / len(rows):.0f}%), {len(plays)} clicks in total")
+    if plays:
+        by_source = defaultdict(int)
+        for p in plays:
+            by_source[p["source"] or "unknown"] += 1
+        for source, n in sorted(by_source.items(), key=lambda kv: -kv[1]):
+            print(f"   {source:<20}{n:>4}")
+
+
+def report_latency(rows):
+    rule("Response time")
+    values = [r["latency_s"] for r in rows if r["latency_s"] is not None]
+    if not values:
+        print("Not recorded.")
+        return
+    values.sort()
+    p95 = values[max(0, int(0.95 * len(values)) - 1)]
+    print(f"mean {fmt(mean(values), 1)}s  median "
+          f"{fmt(statistics.median(values), 1)}s  "
+          f"95th percentile {fmt(p95, 1)}s  slowest {fmt(values[-1], 1)}s")
+
+
+# ── Export ───────────────────────────────────────────────────────
+
+CSV_COLUMNS = [
+    "query_id", "participant_id", "condition", "video", "category",
+    "question", "n_frames", "abstained", "latency_s",
+    "rating_correctness", "rating_trust", "rating_helpfulness",
+    "play_count", "provider", "model", "asked_at",
+]
 
 
 def write_csv(rows, path):
-    if not rows:
-        return
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8-sig", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS,
+                                extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
-    print(f"\nwrote {path}  ({len(rows)} rows)")
+    return path
 
 
-def write_excel(rows, path):
-    """Optional spreadsheet with a per-category sheet. Needs pandas."""
+def write_spreadsheet(rows, people, background, path):
+    """One sheet per table, if pandas and an Excel writer are installed."""
     try:
         import pandas as pd
     except ImportError:
-        return
-    df = pd.DataFrame(rows)
-    numeric = pd.to_numeric(df["rating"], errors="coerce")
-    df["rating_num"] = numeric
+        return None
     try:
         with pd.ExcelWriter(path) as writer:
-            df.to_excel(writer, sheet_name="answers", index=False)
-            df.groupby("category").agg(
-                answers=("query_id", "count"),
-                mean_rating=("rating_num", "mean"),
-                mean_frames=("n_frames", "mean"),
-                play_clicks=("play_clicks", "sum"),
-            ).to_excel(writer, sheet_name="by_category")
-            df.groupby("participant").agg(
-                answers=("query_id", "count"),
-                mean_rating=("rating_num", "mean"),
-                play_clicks=("play_clicks", "sum"),
-            ).to_excel(writer, sheet_name="by_participant")
-        print(f"wrote {path}")
-    except Exception as exc:
-        print(f"note: spreadsheet export skipped ({exc})")
+            pd.DataFrame(rows)[CSV_COLUMNS].to_excel(
+                writer, sheet_name="answers", index=False)
+            if people:
+                pd.DataFrame(people).to_excel(
+                    writer, sheet_name="participants", index=False)
+            if background:
+                # Wide format, one row per participant, is what a statistics
+                # package expects for questionnaire items.
+                pd.DataFrame(background).pivot(
+                    index="participant_id", columns="question_key",
+                    values="answer").reset_index().to_excel(
+                    writer, sheet_name="background", index=False)
+        return path
+    except Exception:
+        return None
 
+
+# ── Entry point ──────────────────────────────────────────────────
 
 def main():
-    ap = argparse.ArgumentParser(description="Summarise the user study log.")
-    ap.add_argument("--log", default=DEFAULT_LOG, help="path to the .jsonl log")
+    setup_console()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--db", default=DEFAULT_DB,
+                    help="path to the study database")
+    ap.add_argument("--exclude-dev", action="store_true",
+                    help="drop the `dev` participant before reporting")
     args = ap.parse_args()
 
-    if not os.path.exists(args.log):
-        print(f"No log found at {args.log}.")
-        print("Run a few queries in the app first; the log is created on the "
-              "first answer.")
-        return 1
+    db_path = ensure_db(args.db)
+    if not db_path:
+        print(f"No study data found. Expected {args.db} or {DEFAULT_LOG}.")
+        print("Run a session first, then this script.")
+        return
 
-    events = load_events(args.log)
-    rows = build_rows(events)
-    report(rows)
-    write_csv(rows, os.path.join("study_logs", "study_data.csv"))
-    write_excel(rows, os.path.join("study_logs", "study_data.xlsx"))
-    return 0
+    rows, people, background, plays = load(db_path)
+    if args.exclude_dev:
+        rows = [r for r in rows if r["participant_id"] != "dev"]
+        people = [p for p in people if p["participant_id"] != "dev"]
+        background = [b for b in background if b["participant_id"] != "dev"]
+        plays = [p for p in plays if p["participant_id"] != "dev"]
+
+    if not rows:
+        print(f"{db_path} holds no answers yet.")
+        return
+
+    print(f"Study data from {db_path}")
+    print(f"{len(people)} participant(s), {len(rows)} answer(s), "
+          f"{len(plays)} playback click(s)")
+
+    report_participants(people, rows)
+    report_background(background)
+    report_ratings(rows)
+    report_by_category(rows)
+    report_abstention(rows)
+    report_playback(rows, plays)
+    report_latency(rows)
+
+    out_dir = os.path.dirname(db_path) or "."
+    csv_path = write_csv(rows, os.path.join(out_dir, "study_data.csv"))
+    rule("Files written")
+    print(f"  {csv_path}")
+    xlsx = write_spreadsheet(rows, people, background,
+                             os.path.join(out_dir, "study_data.xlsx"))
+    if xlsx:
+        print(f"  {xlsx}")
+    else:
+        print("  (install pandas and openpyxl for the spreadsheet export)")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

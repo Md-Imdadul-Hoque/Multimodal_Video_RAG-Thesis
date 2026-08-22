@@ -240,7 +240,8 @@ rag/
   generator.py                 Answer generation across LLM providers
 
 utils/
-  study_logger.py              Append-only event log for the evaluation study
+  study_db.py                  SQLite store for the study (participants, ratings, playbacks)
+  study_logger.py              Writes each event to the database and a JSONL mirror
   rate_limiter.py              Retry and pacing for API calls
 
 demo_manager.py                Pre-processed video catalogue
@@ -294,27 +295,44 @@ generator.
 ## Evaluation instrumentation
 
 The interface records its own evaluation data, so a study session needs no separate
-rating sheet. Every answer, every rating given on the five-point scale beneath it, and
-every click that plays a retrieved moment is appended to `study_logs/study_events.jsonl`
-as one JSON object per line. Answers carry the question, the video and its category, the
-frames shown, whether retrieval abstained, the latency, and the retrieval settings in
-force, so a result stays interpretable after those settings change.
+rating sheet. A session runs **login → background questionnaire → the system**, and
+cannot reach the system without passing through the first two.
 
-Open the app with a participant code to attribute a session:
+Each answer is rated on **three** five-point scales rather than one, because an answer
+can be correct and still unhelpful, and a participant can find an answer helpful while
+not trusting it:
+
+| Scale | Asked as |
+|---|---|
+| Correctness | How correct is this answer, as far as you can tell? |
+| Trust | How much do you trust this answer? |
+| Helpfulness | How helpful is it for what you asked? |
+
+Everything lands in **SQLite** at `study_logs/study.db`, in four tables — `participants`,
+`background_answers`, `interactions` (one row per answer, with its three ratings) and
+`playbacks` (one row per *Play this moment* click). Answers carry the question, the video
+and its category, the frames shown, whether retrieval abstained, the latency, and the
+retrieval settings in force, so a result stays interpretable after those settings change.
+
+Every event is also appended to `study_logs/study_events.jsonl`. The mirror is deliberate:
+a database can be corrupted by a bad shutdown or made unreadable by a mid-study schema
+change, whereas an append-only log can be replayed into a fresh database afterwards.
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
-Then visit `http://localhost:8501/?pid=P01`. Afterwards, summarise the log:
+Open `http://localhost:8501/?pid=P01` to pre-fill the participant code on the login page.
+Afterwards, summarise the study:
 
 ```bash
-python analyze_study.py
+python analyze_study.py --exclude-dev
 ```
 
-This reports overall and per-category ratings, abstention behaviour, playback usage and
-a per-participant breakdown, and writes a CSV plus a spreadsheet. The log holds
-participant codes, so `study_logs/` is git-ignored.
+This reports the three ratings overall and per category, the correctness-minus-trust gap,
+abstention behaviour, playback usage, response times and the background questionnaire, and
+writes a CSV plus a spreadsheet. If the database is missing it rebuilds it from the mirror
+first. Both files hold participant codes, so `study_logs/` is git-ignored.
 
 ---
 

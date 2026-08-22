@@ -215,8 +215,29 @@ MOMENT_LEAD_IN_SEC = 1.5  # start slightly early so the sentence isn't cut
 # per video category in the study analysis. Switch to "thumbs" for a
 # binary measure; the log records scale_max either way, so analysis
 # adapts without changing the stored data.
-RATING_WIDGET = "stars"
 RATING_SCALE_MAX = 5
+
+# Three constructs, not one overall score. An answer can be correct and
+# still unhelpful, and a participant can find an answer helpful while not
+# trusting it. A single star collapses exactly the distinction the study is
+# asking about, so each is asked separately on the same five point scale.
+#
+# Correctness is asked as "as far as you can tell" on purpose. Participants
+# are not experts on every video, and what is being measured is perceived
+# correctness, which is the thing that governs whether they would act on the
+# answer. Ground truth correctness is measured separately against the
+# question bank, not by asking the participant.
+RATING_ITEMS = [
+    ("correctness",
+     "How correct is this answer, as far as you can tell?",
+     "1 = not at all correct, 5 = completely correct"),
+    ("trust",
+     "How much do you trust this answer?",
+     "1 = not at all, 5 = completely"),
+    ("helpfulness",
+     "How helpful is it for what you asked?",
+     "1 = not helpful, 5 = very helpful"),
+]
 
 
 def _seek_player_to(start_sec: float, label: str,
@@ -850,7 +871,209 @@ def _init_state():
     # cannot write the same rating twice.
     st.session_state.rated_query_ids = set()
 
+    # The session runs login → background → the system. A participant code
+    # in the URL prefills the login field but does not skip it, because the
+    # consent checkbox has to be ticked by the participant themselves.
+    st.session_state.study_stage = "login"
+
     st.session_state.initialised = True
+
+
+# ═══════════════════════════════════════════════════════════════
+# Study intake — login, then a short background questionnaire
+# ═══════════════════════════════════════════════════════════════
+# A session runs login → background → the system, and cannot start without
+# passing through the first two. Attribution used to depend on the
+# facilitator remembering to type a code into the sidebar, which is exactly
+# the kind of step that gets skipped once and quietly costs a participant.
+#
+# Five background items, and no more. Anything longer competes for attention
+# with the task itself, and every extra item is one the analysis then has to
+# justify. These five each earn their place:
+#
+#   video_freq, find_habit   place the participant in the population the
+#                            system is for, and record what they do today,
+#                            which is the baseline the closing interview
+#                            asks them to compare against
+#   ai_freq, ai_trust        give the per-answer trust ratings a baseline.
+#                            A mean trust of 3.5 means nothing on its own;
+#                            against a general AI trust of 2 it means a lot
+#   english                  the corpus is English, so comfort with spoken
+#                            English is a confound worth being able to check
+
+BACKGROUND_QUESTIONS = [
+    ("video_freq",
+     "How often do you watch educational or instructional videos?",
+     ["Almost every day", "A few times a week", "A few times a month",
+      "Rarely", "Never"]),
+    ("find_habit",
+     "When you need one specific detail from a long video, what do you "
+     "usually do first?",
+     ["Drag along the timeline to look for it",
+      "Use chapters or a transcript",
+      "Search for the answer somewhere else",
+      "Watch the video again from the start",
+      "Give up on finding it"]),
+    ("ai_freq",
+     "How often do you use an AI assistant such as ChatGPT or Gemini?",
+     ["Almost every day", "A few times a week", "A few times a month",
+      "Rarely", "Never"]),
+    ("ai_trust",
+     "In general, how much do you trust answers written by an AI assistant?",
+     ["1 — not at all", "2", "3 — neither", "4", "5 — completely"]),
+    ("english",
+     "How comfortable are you following spoken English in a video?",
+     ["1 — not comfortable", "2", "3 — moderately", "4", "5 — completely"]),
+]
+
+GENDER_OPTIONS = ["Woman", "Man", "Non-binary", "Prefer to self-describe",
+                  "Prefer not to say"]
+EDUCATION_OPTIONS = ["Secondary school", "Bachelor's degree",
+                     "Master's degree", "Doctorate", "Other",
+                     "Prefer not to say"]
+
+
+def _study_intake_header(step: str, caption: str):
+    st.markdown(
+        f"""
+        <div style="max-width:680px;margin:2rem auto 1.25rem auto;">
+          <div style="font-size:0.8rem;letter-spacing:.08em;text-transform:uppercase;
+                      color:#0f766e;font-weight:700;">{step}</div>
+          <h1 style="margin:.3rem 0 .5rem 0;font-size:1.6rem;">
+            What's in That Frame</h1>
+          <p style="color:#57534e;margin:0;">{caption}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_login_page():
+    """Collect who is doing this session, before anything else happens."""
+    _study_intake_header(
+        "Step 1 of 2",
+        "Thank you for taking part. These details let your answers be "
+        "grouped for the analysis. They are stored under a participant "
+        "code, never under your name.",
+    )
+
+    _, mid, _ = st.columns([1, 3, 1])
+    with mid:
+        with st.form("study_login", clear_on_submit=False):
+            code = st.text_input(
+                "Participant code",
+                value=st.session_state.get("study_participant", ""),
+                placeholder="P01",
+                help="Given to you by the facilitator.",
+            )
+            c1, c2 = st.columns(2)
+            with c1:
+                age = st.number_input("Age", min_value=16, max_value=99,
+                                      value=None, step=1, placeholder="e.g. 27")
+            with c2:
+                gender = st.selectbox("Gender", GENDER_OPTIONS,
+                                      index=None, placeholder="Select")
+            c3, c4 = st.columns(2)
+            with c3:
+                education = st.selectbox("Highest completed education",
+                                         EDUCATION_OPTIONS,
+                                         index=None, placeholder="Select")
+            with c4:
+                field = st.text_input("Field of study or work",
+                                      placeholder="e.g. Biology, Nursing")
+
+            st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
+            consent = st.checkbox(
+                "I agree that my questions, ratings and clicks in this "
+                "session may be recorded and used, without my name, in this "
+                "Master's thesis."
+            )
+            submitted = st.form_submit_button("Continue", type="primary",
+                                              use_container_width=True)
+
+        if submitted:
+            # Only the code and consent are required. Demographics are
+            # optional on purpose, because a participant who would rather
+            # not state an age should not be blocked from taking part.
+            if not code.strip():
+                st.error("Please enter the participant code you were given.")
+            elif not consent:
+                st.error("The session cannot start without your agreement.")
+            else:
+                st.session_state.study_participant = code.strip()
+                ok = study_logger.log_participant(
+                    session_id=st.session_state.study_session_id,
+                    participant=code.strip(),
+                    condition=st.session_state.get("study_condition", "full"),
+                    age=int(age) if age else None,
+                    gender=gender or "",
+                    education=education or "",
+                    field=field.strip(),
+                    consent=True,
+                )
+                if not ok:
+                    st.warning("Your details could not be fully saved. "
+                               "Tell the facilitator before continuing.")
+                st.session_state.study_stage = "background"
+                st.rerun()
+
+        with st.expander("Facilitator"):
+            st.caption(
+                "Set the condition before the participant starts. Skipping "
+                "the intake is for development only, and logs the session "
+                "under the code `dev` so it can be excluded from analysis."
+            )
+            st.session_state.study_condition = st.selectbox(
+                "Condition",
+                options=["full", "no_dedup"],
+                index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
+                key="login_condition",
+            )
+            if st.button("Skip intake (development)", use_container_width=True):
+                st.session_state.study_participant = "dev"
+                st.session_state.study_stage = "app"
+                st.rerun()
+
+
+def _render_background_page():
+    """Five short questions, then straight into the system."""
+    _study_intake_header(
+        "Step 2 of 2",
+        "Five quick questions about your habits. There are no right "
+        "answers, and the system you are about to use is what is being "
+        "tested, not you.",
+    )
+
+    _, mid, _ = st.columns([1, 3, 1])
+    with mid:
+        with st.form("study_background", clear_on_submit=False):
+            picked = {}
+            for key, question, options in BACKGROUND_QUESTIONS:
+                picked[key] = st.radio(
+                    question, options, index=None, key=f"bg_{key}",
+                )
+                st.markdown('<div style="height:2px;"></div>',
+                            unsafe_allow_html=True)
+            submitted = st.form_submit_button("Start", type="primary",
+                                              use_container_width=True)
+
+        if submitted:
+            missing = [q for k, q, _ in BACKGROUND_QUESTIONS if not picked[k]]
+            if missing:
+                st.error(f"Please answer all five questions. "
+                         f"{len(missing)} still open.")
+            else:
+                ok = study_logger.log_background(
+                    session_id=st.session_state.study_session_id,
+                    participant=st.session_state.study_participant,
+                    answers=[(k, q, picked[k])
+                             for k, q, _ in BACKGROUND_QUESTIONS],
+                )
+                if not ok:
+                    st.warning("Your answers could not be fully saved. "
+                               "Tell the facilitator before continuing.")
+                st.session_state.study_stage = "app"
+                st.rerun()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -942,30 +1165,30 @@ def _render_sidebar():
         # in Settings.
         st.markdown("---")
         st.markdown("### User study")
-        st.session_state.study_participant = st.text_input(
-            "Participant code",
-            value=st.session_state.get("study_participant", ""),
-            placeholder="P01",
-            key="sidebar_participant",
-            help="Set this before the session starts. It is written to every "
-                 "logged answer and rating.",
-        )
-        st.session_state.study_condition = st.selectbox(
-            "Condition",
-            options=["full", "no_dedup"],
-            index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
-            key="sidebar_condition",
-            help="Recorded with each answer so the two systems can be "
-                 "compared if a comparison condition is run.",
-        )
-        if st.session_state.study_participant.strip():
-            st.caption(
-                f"Logging as **{st.session_state.study_participant.strip()}** · "
-                f"{study_logger.event_count()} events stored"
-            )
+        # The participant and the condition are fixed at login, so they are
+        # shown here rather than edited. An editable field mid-session is a
+        # way to split one person's data across two codes by accident.
+        who = st.session_state.get("study_participant", "").strip() or "anonymous"
+        counts = study_logger.db_counts()
+        if who == "dev":
+            st.caption("🛠 Development session, logged as `dev`. "
+                       "Exclude this code from the analysis.")
         else:
-            st.caption("⚠️ No participant code set. Events are logged as *anonymous*.")
-            st.caption("Tip: open the app as `?pid=P01` to set it from the URL.")
+            st.caption(f"Participant **{who}** · condition "
+                       f"**{st.session_state.get('study_condition', 'full')}**")
+        st.caption(
+            f"{counts['interactions']} answers · {counts['rated']} rated · "
+            f"{counts['playbacks']} moments played"
+        )
+
+        if st.button("End session", width="stretch",
+                     help="Marks this session as finished in the database. "
+                          "The participant can stop here."):
+            study_logger.log_session_end(
+                session_id=st.session_state.study_session_id,
+                participant=who,
+            )
+            st.success("Session closed. Thank you.")
 
         st.markdown("---")
         st.caption("Need to tune models or retrieval? Open the **Settings** tab.")
@@ -1382,38 +1605,60 @@ def _render_answer_section():
                 "and on-screen text only."
             )
 
-        # Rating widget, which doubles as the study's per-answer instrument.
-        # A five point scale is used rather than thumbs because it costs the
-        # participant the same single click but supports a mean per category
-        # in the analysis. Ratings are appended to the study log, so the
-        # study needs no separate rating sheet.
+        # Per-answer rating, the study's main quantitative instrument.
+        # Ratings go straight into the database, so the study needs no
+        # separate rating sheet.
+        #
+        # A form rather than three loose widgets, so the three ratings are
+        # written in one go. Without it a participant who rates correctness
+        # and then moves on leaves a half-filled row that the analysis has
+        # to decide what to do with.
         st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
-        st.caption("How helpful was this answer?")
-        fb_col, _ = st.columns([1, 2])
-        with fb_col:
-            fb = st.feedback(
-                RATING_WIDGET,
-                key=f"fb_{st.session_state.session_query_count}",
-            )
-        if fb is not None:
-            query_id = st.session_state.get("last_query_id", "")
-            # Streamlit replays the widget value on every rerun, so the
-            # guard is what stops one click becoming many logged rows.
-            if query_id and query_id not in st.session_state.rated_query_ids:
-                ok = study_logger.log_rating(
-                    session_id=st.session_state.study_session_id,
-                    query_id=query_id,
-                    participant=(st.session_state.get("study_participant", "").strip()
-                                 or "anonymous"),
-                    rating=int(fb) + 1,          # widget is 0 based
-                    scale_max=RATING_SCALE_MAX,
-                )
-                st.session_state.rated_query_ids.add(query_id)
-                st.toast(
-                    "Thanks, rating saved." if ok
-                    else "Rating could not be saved to the log.",
-                    icon="✅" if ok else "⚠️",
-                )
+        query_id = st.session_state.get("last_query_id", "")
+
+        if query_id and query_id in st.session_state.rated_query_ids:
+            st.success("Ratings saved. Ask your next question when ready.")
+        else:
+            st.caption("Before your next question, please rate this answer.")
+            with st.form(f"rate_{st.session_state.session_query_count}"):
+                given = {}
+                for key, question, anchors in RATING_ITEMS:
+                    given[key] = st.radio(
+                        question,
+                        options=list(range(1, RATING_SCALE_MAX + 1)),
+                        index=None,
+                        horizontal=True,
+                        help=anchors,
+                        key=f"rate_{key}_{st.session_state.session_query_count}",
+                    )
+                    st.caption(anchors)
+                saved = st.form_submit_button("Save ratings", type="primary")
+
+            if saved:
+                missing = [k for k, _, _ in RATING_ITEMS if given[k] is None]
+                if missing:
+                    st.error("Please answer all three before saving.")
+                elif not query_id:
+                    st.error("This answer has no id, so the ratings cannot "
+                             "be attached. Tell the facilitator.")
+                else:
+                    ok = study_logger.log_ratings(
+                        session_id=st.session_state.study_session_id,
+                        query_id=query_id,
+                        participant=(st.session_state.get("study_participant", "").strip()
+                                     or "anonymous"),
+                        correctness=given["correctness"],
+                        trust=given["trust"],
+                        helpfulness=given["helpfulness"],
+                        scale_max=RATING_SCALE_MAX,
+                    )
+                    st.session_state.rated_query_ids.add(query_id)
+                    st.toast(
+                        "Thanks, ratings saved." if ok
+                        else "Ratings could not be saved. Tell the facilitator.",
+                        icon="✅" if ok else "⚠️",
+                    )
+                    st.rerun()
 
     # Source of answer — the frame numbers / video positions backing the
     # answer live here instead of cluttering the answer prose.
@@ -2292,12 +2537,23 @@ def _render_settings_tab():
 def main():
     _init_state()
     st.markdown(_build_css(), unsafe_allow_html=True)
-    _render_header()
 
     if st.session_state.llm_provider is None:
         st.error("Set GWDG_API_KEY, GOOGLE_API_KEY, or MISTRAL_API_KEY in your .env file.")
         st.stop()
 
+    # Intake gate. Neither page shows the app header, the sidebar or the
+    # tabs, so a participant cannot reach the system before consenting, and
+    # the first screen they see is one question at a time rather than a
+    # status bar and a wall of settings.
+    if st.session_state.study_stage == "login":
+        _render_login_page()
+        return
+    if st.session_state.study_stage == "background":
+        _render_background_page()
+        return
+
+    _render_header()
     _render_sidebar()
 
     watch_tab, upload_tab, settings_tab = st.tabs([
