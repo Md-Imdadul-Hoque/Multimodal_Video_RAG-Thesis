@@ -2,7 +2,8 @@
 
 Everything a session records lives in two files under ``study_logs/``:
 
-    study.db             SQLite. Four tables, and what the analysis reads.
+    study.db             SQLite. Five tables plus v_ views, and what the
+                         analysis reads.
     study_events.jsonl   The same events as plain text, one per line.
 
 Both matter when deleting. Removing rows from the database alone is not
@@ -39,7 +40,8 @@ DB_PATH = os.path.join(LOG_DIR, "study.db")
 JSONL_PATH = os.path.join(LOG_DIR, "study_events.jsonl")
 BACKUP_DIR = os.path.join(LOG_DIR, "backups")
 
-TABLES = ["participants", "background_answers", "interactions", "playbacks"]
+TABLES = ["participants", "background_answers", "interactions",
+          "retrieved_frames", "playbacks"]
 
 
 def setup_console():
@@ -132,9 +134,9 @@ def show(participant=None):
         return
     conn = connect()
     try:
-        sql = ("SELECT participant_id, question, video, category, n_frames,"
-               "       abstained, latency_s, rating_correctness, rating_trust,"
-               "       rating_helpfulness, play_count, asked_at"
+        sql = ("SELECT participant_id, question, answer, video, category,"
+               "       n_frames, abstained, latency_s, rating_correctness,"
+               "       rating_trust, rating_helpfulness, play_count, asked_at"
                "  FROM interactions")
         params = ()
         if participant:
@@ -163,6 +165,15 @@ def show(participant=None):
         print(f"\n  [{r['participant_id']}] {(r['asked_at'] or '')[:16]}  "
               f"{r['video'][:44]}  ({r['category']})")
         print(f"  Q: {r['question']}")
+        answer = (r["answer"] or "").strip()
+        if answer:
+            # Wrapped and trimmed, because a full answer is several
+            # paragraphs and this is a listing, not a transcript. Open
+            # v_answers in a database browser to read one in full.
+            flat = " ".join(answer.split())
+            print(f"  A: {flat[:220]}{'…' if len(flat) > 220 else ''}")
+        else:
+            print("  A: (not stored, answer predates the schema change)")
         verdict = ("abstained, no frames shown" if r["abstained"]
                    else f"{r['n_frames']} frame(s) shown")
         print(f"     {verdict}, {r['latency_s']}s, "
@@ -210,11 +221,20 @@ def delete_participant(participant):
     if os.path.exists(DB_PATH):
         conn = connect()
         try:
+            # retrieved_frames has no participant column of its own, so it
+            # is cleared through the answers it belongs to, before those
+            # answers disappear.
+            cur = conn.execute(
+                "DELETE FROM retrieved_frames WHERE query_id IN "
+                "(SELECT query_id FROM interactions WHERE participant_id = ?)",
+                (participant,))
+            removed["retrieved_frames"] = cur.rowcount
             for table in TABLES:
-                column = ("participant_id" if table != "participants"
-                          else "participant_id")
+                if table == "retrieved_frames":
+                    continue
                 cur = conn.execute(
-                    f"DELETE FROM {table} WHERE {column} = ?", (participant,))
+                    f"DELETE FROM {table} WHERE participant_id = ?",
+                    (participant,))
                 removed[table] = cur.rowcount
             conn.commit()
             conn.execute("VACUUM")

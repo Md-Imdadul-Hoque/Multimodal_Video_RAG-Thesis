@@ -132,6 +132,7 @@ def log_answer(
     participant: str,
     condition: str,
     question: str,
+    answer: str,
     video_name: str,
     category: str,
     n_frames: int,
@@ -144,6 +145,10 @@ def log_answer(
 ) -> bool:
     """Record a generated answer.
 
+    The answer text is stored alongside the question. Without it the ratings
+    cannot be interpreted later, and nothing in the thesis can quote what
+    the system actually said.
+
     ``abstained`` is True when retrieval withheld every frame, which is the
     correct behaviour for a question the video does not cover. It is stored
     explicitly rather than inferred from ``n_frames == 0`` so that the
@@ -155,6 +160,7 @@ def log_answer(
         participant_id=participant,
         condition=condition,
         question=question,
+        answer=answer,
         video=video_name,
         category=category,
         n_frames=n_frames,
@@ -172,6 +178,7 @@ def log_answer(
         "participant": participant,
         "condition": condition,
         "question": question,
+        "answer": answer,
         "video": video_name,
         "category": category,
         "n_frames": n_frames,
@@ -346,7 +353,8 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
             if study_db.record_answer(
                 query_id=e.get("query_id", ""), session_id=sess,
                 participant_id=who, condition=e.get("condition", "full"),
-                question=e.get("question", ""), video=e.get("video", ""),
+                question=e.get("question", ""),
+                answer=e.get("answer", ""), video=e.get("video", ""),
                 category=e.get("category", ""), n_frames=e.get("n_frames", 0),
                 abstained=e.get("abstained", False),
                 latency_s=e.get("latency_s", 0.0), frames=e.get("frames", []),

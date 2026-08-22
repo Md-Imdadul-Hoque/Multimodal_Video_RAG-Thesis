@@ -2,26 +2,33 @@
 
 The study needs to survive a laptop closing mid-session, be readable without
 the app running, and stay queryable after the schema grows. SQLite gives all
-three: one file, no server, ships with Python, opens in any spreadsheet tool
-and reads straight into pandas.
+three: one file, no server, ships with Python, opens in DB Browser for
+SQLite or any spreadsheet tool, and reads straight into pandas.
 
-Schema. Four tables, normalised on the grain of the thing being recorded.
+Tables, normalised on the grain of the thing being recorded:
 
     participants        one row per person, written at login
     background_answers  one row per background question answered
-    interactions        one row per answer the system produced, and the
-                        three ratings the participant gave it
+    interactions        one row per answer the system produced, the answer
+                        text itself, and the three ratings given to it
+    retrieved_frames    one row per frame shown in support of an answer
     playbacks           one row per click on "Play this moment"
 
-Nina asked for the first three. ``playbacks`` is the fourth because a
-participant may play zero, one or several moments for a single answer, so
-those clicks cannot live inside an ``interactions`` row without either
-aggregating them away or duplicating the answer. ``interactions`` keeps a
-``play_count`` for convenience, and ``playbacks`` keeps the detail.
+Nina asked for the first three. ``playbacks`` exists because a participant
+may play zero, one or several moments for a single answer, which cannot fit
+in an ``interactions`` row without either aggregating the clicks away or
+duplicating the answer. ``retrieved_frames`` exists for the same reason on
+the retrieval side, and because the frames shown are the evidence the whole
+thesis is about, so they deserve rows that can be counted, joined and
+filtered rather than a JSON blob nobody can query.
 
-Ratings live as columns on ``interactions`` rather than as their own table.
-Every answer gets exactly the same three ratings, so a separate table would
-add a join without adding any flexibility.
+Ratings stay as columns on ``interactions``. Every answer gets exactly the
+same three, so a separate table would add a join without adding flexibility.
+
+Views. Everything prefixed ``v_`` is a read-only, human-readable join meant
+to be opened directly in a database browser or pulled into pandas with one
+line. They are dropped and recreated on every connection, so improving one
+takes effect immediately without a migration.
 
 Writing never raises. A failed write must not interrupt a session in front
 of a participant, so every function returns True or False and the caller
@@ -40,6 +47,10 @@ from typing import Optional
 
 DB_DIR = "study_logs"
 DB_FILE = "study.db"
+
+# Bumped whenever the table shapes change. ``_migrate`` brings an older file
+# up to this without losing what is already in it.
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -72,12 +83,12 @@ CREATE TABLE IF NOT EXISTS interactions (
     participant_id     TEXT,
     condition          TEXT,
     question           TEXT,
+    answer             TEXT,
     video              TEXT,
     category           TEXT,
     n_frames           INTEGER,
     abstained          INTEGER,
     latency_s          REAL,
-    frames_json        TEXT,
     provider           TEXT,
     model              TEXT,
     settings_json      TEXT,
@@ -88,6 +99,19 @@ CREATE TABLE IF NOT EXISTS interactions (
     rated_at           TEXT,
     play_count         INTEGER NOT NULL DEFAULT 0,
     asked_at           TEXT
+);
+
+CREATE TABLE IF NOT EXISTS retrieved_frames (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    query_id      TEXT NOT NULL,
+    rank          INTEGER,
+    frame_number  INTEGER,
+    timestamp_sec REAL,
+    span_start    REAL,
+    span_end      REAL,
+    ocr_text      TEXT,
+    played        INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (query_id, frame_number)
 );
 
 CREATE TABLE IF NOT EXISTS playbacks (
@@ -103,8 +127,100 @@ CREATE TABLE IF NOT EXISTS playbacks (
 
 CREATE INDEX IF NOT EXISTS idx_interactions_participant
     ON interactions (participant_id);
+CREATE INDEX IF NOT EXISTS idx_frames_query
+    ON retrieved_frames (query_id);
 CREATE INDEX IF NOT EXISTS idx_playbacks_query
     ON playbacks (query_id);
+"""
+
+# Read-only conveniences. Column names stay snake_case rather than prose, so
+# the same view is pleasant to read in a browser and still easy to write SQL
+# against without quoting every identifier.
+VIEWS = """
+DROP VIEW IF EXISTS v_answers;
+CREATE VIEW v_answers AS
+SELECT
+    i.asked_at              AS asked_at,
+    i.participant_id        AS participant,
+    i.condition             AS condition,
+    i.category              AS category,
+    i.video                 AS video,
+    i.question              AS question,
+    i.answer                AS answer,
+    CASE i.abstained WHEN 1 THEN 'yes' ELSE 'no' END AS abstained,
+    i.n_frames              AS frames_shown,
+    i.play_count            AS moments_played,
+    i.rating_correctness    AS correctness,
+    i.rating_trust          AS trust,
+    i.rating_helpfulness    AS helpfulness,
+    ROUND(i.latency_s, 1)   AS seconds,
+    i.model                 AS model,
+    i.query_id              AS query_id
+FROM interactions i;
+
+DROP VIEW IF EXISTS v_frames;
+CREATE VIEW v_frames AS
+SELECT
+    i.participant_id        AS participant,
+    i.category              AS category,
+    i.video                 AS video,
+    i.question              AS question,
+    f.rank                  AS rank,
+    f.frame_number          AS frame_number,
+    ROUND(f.timestamp_sec, 2) AS at_second,
+    CASE f.played WHEN 1 THEN 'yes' ELSE 'no' END AS played,
+    f.ocr_text              AS on_screen_text,
+    f.query_id              AS query_id
+FROM retrieved_frames f
+JOIN interactions i ON i.query_id = f.query_id;
+
+DROP VIEW IF EXISTS v_participants;
+CREATE VIEW v_participants AS
+SELECT
+    p.participant_id                     AS participant,
+    p.condition                          AS condition,
+    p.age                                AS age,
+    p.gender                             AS gender,
+    p.education                          AS education,
+    p.field                              AS field,
+    COUNT(i.query_id)                    AS questions_asked,
+    SUM(CASE WHEN i.rating_helpfulness IS NOT NULL THEN 1 ELSE 0 END)
+                                         AS answers_rated,
+    ROUND(AVG(i.rating_correctness), 2)  AS mean_correctness,
+    ROUND(AVG(i.rating_trust), 2)        AS mean_trust,
+    ROUND(AVG(i.rating_helpfulness), 2)  AS mean_helpfulness,
+    SUM(i.play_count)                    AS moments_played,
+    p.started_at                         AS started_at,
+    CASE WHEN p.finished_at IS NULL THEN 'no' ELSE 'yes' END AS finished
+FROM participants p
+LEFT JOIN interactions i ON i.participant_id = p.participant_id
+GROUP BY p.participant_id;
+
+DROP VIEW IF EXISTS v_background;
+CREATE VIEW v_background AS
+SELECT
+    participant_id AS participant,
+    MAX(CASE WHEN question_key = 'video_freq' THEN answer END) AS video_freq,
+    MAX(CASE WHEN question_key = 'find_habit' THEN answer END) AS find_habit,
+    MAX(CASE WHEN question_key = 'ai_freq'    THEN answer END) AS ai_freq,
+    MAX(CASE WHEN question_key = 'ai_trust'   THEN answer END) AS ai_trust,
+    MAX(CASE WHEN question_key = 'english'    THEN answer END) AS english
+FROM background_answers
+GROUP BY participant_id;
+
+DROP VIEW IF EXISTS v_by_category;
+CREATE VIEW v_by_category AS
+SELECT
+    category                              AS category,
+    COUNT(*)                              AS answers,
+    ROUND(AVG(rating_correctness), 2)     AS mean_correctness,
+    ROUND(AVG(rating_trust), 2)           AS mean_trust,
+    ROUND(AVG(rating_helpfulness), 2)     AS mean_helpfulness,
+    ROUND(100.0 * SUM(abstained) / COUNT(*), 0)  AS abstained_pct,
+    ROUND(AVG(n_frames), 2)               AS mean_frames_shown,
+    ROUND(AVG(latency_s), 1)              AS mean_seconds
+FROM interactions
+GROUP BY category;
 """
 
 
@@ -120,23 +236,70 @@ def _now() -> str:
 _schema_ready = False
 
 
-def connect() -> sqlite3.Connection:
-    """Open the database, creating it and its schema on first use.
+def _columns(conn, table) -> set:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
-    WAL journalling is enabled so a reader (the analysis script, a
-    spreadsheet) cannot block the app mid-session, and so an interrupted
-    write rolls back cleanly rather than truncating the file.
+
+def _migrate(conn):
+    """Bring a database written by an older version up to date.
+
+    Version 1 stored the frames as a JSON blob on the answer row and did not
+    keep the answer text at all. Version 2 adds the answer and expands the
+    blob into ``retrieved_frames``, so a study that already collected data
+    keeps it and gains rows for the frames rather than starting over.
+    """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= SCHEMA_VERSION:
+        return
+
+    existing = _columns(conn, "interactions")
+    if existing and "answer" not in existing:
+        conn.execute("ALTER TABLE interactions ADD COLUMN answer TEXT")
+
+    if existing and "frames_json" in existing:
+        rows = conn.execute(
+            "SELECT query_id, frames_json FROM interactions "
+            "WHERE frames_json IS NOT NULL AND frames_json != ''").fetchall()
+        for query_id, blob in rows:
+            try:
+                frames = json.loads(blob)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            for rank, frame in enumerate(frames or [], start=1):
+                if not isinstance(frame, dict):
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO retrieved_frames "
+                    "(query_id, rank, frame_number, timestamp_sec) "
+                    "VALUES (?, ?, ?, ?)",
+                    (query_id, rank, frame.get("frame_number"),
+                     frame.get("timestamp_sec")),
+                )
+        conn.execute("ALTER TABLE interactions DROP COLUMN frames_json")
+
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def connect() -> sqlite3.Connection:
+    """Open the database, creating or upgrading its schema on first use.
+
+    WAL journalling is enabled so a reader (the analysis script, a database
+    browser) cannot block the app mid-session, and so an interrupted write
+    rolls back cleanly rather than truncating the file.
 
     The caller owns the connection and must close it. Inside this module use
     ``_session()``, which closes for you.
     """
     global _schema_ready
-    first = not os.path.exists(db_path())
     conn = sqlite3.connect(db_path(), timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
-    if first or not _schema_ready:
+    conn.execute("PRAGMA foreign_keys=ON")
+    if not _schema_ready:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+        conn.executescript(VIEWS)
+        conn.commit()
         _schema_ready = True
     return conn
 
@@ -245,6 +408,7 @@ def record_answer(
     participant_id: str,
     condition: str,
     question: str,
+    answer: str,
     video: str,
     category: str,
     n_frames: int,
@@ -255,7 +419,12 @@ def record_answer(
     model: str,
     settings: dict,
 ) -> bool:
-    """Record one generated answer, before any rating exists.
+    """Record one generated answer and the frames shown with it.
+
+    The answer text is stored, not only the question. Without it the ratings
+    cannot be interpreted later, a disagreement between two participants
+    cannot be examined, and nothing in the thesis can quote what the system
+    actually said.
 
     ``abstained`` is stored explicitly rather than inferred from
     ``n_frames == 0`` so the analysis can tell a deliberate refusal apart
@@ -264,37 +433,61 @@ def record_answer(
     The upsert names the answer columns explicitly instead of using
     INSERT OR REPLACE. Replacing a row rewrites every column, so a second
     write for the same query_id would blank the ratings and the play count
-    already collected against it. Naming the columns leaves participant
-    data untouched no matter how often this is called.
+    already collected against it.
     """
-    return _run(
-        """
-        INSERT INTO interactions
-            (query_id, session_id, participant_id, condition, question,
-             video, category, n_frames, abstained, latency_s, frames_json,
-             provider, model, settings_json, asked_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(query_id) DO UPDATE SET
-            session_id     = excluded.session_id,
-            participant_id = excluded.participant_id,
-            condition      = excluded.condition,
-            question       = excluded.question,
-            video          = excluded.video,
-            category       = excluded.category,
-            n_frames       = excluded.n_frames,
-            abstained      = excluded.abstained,
-            latency_s      = excluded.latency_s,
-            frames_json    = excluded.frames_json,
-            provider       = excluded.provider,
-            model          = excluded.model,
-            settings_json  = excluded.settings_json,
-            asked_at       = excluded.asked_at
-        """,
-        (query_id, session_id, participant_id, condition, question,
-         video, category, int(n_frames), int(bool(abstained)),
-         round(float(latency_s), 2), json.dumps(frames, ensure_ascii=False),
-         provider, model, json.dumps(settings, ensure_ascii=False), _now()),
-    )
+    try:
+        with _session() as conn:
+            conn.execute(
+                """
+                INSERT INTO interactions
+                    (query_id, session_id, participant_id, condition,
+                     question, answer, video, category, n_frames, abstained,
+                     latency_s, provider, model, settings_json, asked_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(query_id) DO UPDATE SET
+                    session_id     = excluded.session_id,
+                    participant_id = excluded.participant_id,
+                    condition      = excluded.condition,
+                    question       = excluded.question,
+                    answer         = excluded.answer,
+                    video          = excluded.video,
+                    category       = excluded.category,
+                    n_frames       = excluded.n_frames,
+                    abstained      = excluded.abstained,
+                    latency_s      = excluded.latency_s,
+                    provider       = excluded.provider,
+                    model          = excluded.model,
+                    settings_json  = excluded.settings_json,
+                    asked_at       = excluded.asked_at
+                """,
+                (query_id, session_id, participant_id, condition,
+                 question, answer, video, category, int(n_frames),
+                 int(bool(abstained)), round(float(latency_s), 2),
+                 provider, model, json.dumps(settings, ensure_ascii=False),
+                 _now()),
+            )
+            for rank, frame in enumerate(frames or [], start=1):
+                conn.execute(
+                    """
+                    INSERT INTO retrieved_frames
+                        (query_id, rank, frame_number, timestamp_sec,
+                         span_start, span_end, ocr_text)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(query_id, frame_number) DO UPDATE SET
+                        rank          = excluded.rank,
+                        timestamp_sec = excluded.timestamp_sec,
+                        span_start    = excluded.span_start,
+                        span_end      = excluded.span_end,
+                        ocr_text      = excluded.ocr_text
+                    """,
+                    (query_id, frame.get("rank", rank),
+                     frame.get("frame_number"), frame.get("timestamp_sec"),
+                     frame.get("span_start"), frame.get("span_end"),
+                     frame.get("ocr_text")),
+                )
+        return True
+    except sqlite3.Error:
+        return False
 
 
 def record_ratings(
@@ -336,7 +529,9 @@ def record_playback(
     """Record a click that played the video from a retrieved moment.
 
     ``source`` distinguishes the button under a frame from the one inside
-    the "Source of answer" panel, so the two can be compared.
+    the "Source of answer" panel, so the two can be compared. The matching
+    retrieved frame is flagged as played, which is what makes "were the
+    frames we showed the ones people actually opened" answerable.
     """
     try:
         with _session() as conn:
@@ -355,6 +550,12 @@ def record_playback(
                 "WHERE query_id = ?",
                 (query_id,),
             )
+            if frame_number is not None:
+                conn.execute(
+                    "UPDATE retrieved_frames SET played = 1 "
+                    "WHERE query_id = ? AND frame_number = ?",
+                    (query_id, frame_number),
+                )
         return True
     except sqlite3.Error:
         return False
@@ -372,7 +573,8 @@ def mark_finished(participant_id: str) -> bool:
 
 def counts() -> dict:
     """Row counts per table, for the sidebar status line."""
-    out = {"participants": 0, "interactions": 0, "rated": 0, "playbacks": 0}
+    out = {"participants": 0, "interactions": 0, "rated": 0,
+           "frames": 0, "playbacks": 0}
     try:
         with _session() as conn:
             out["participants"] = conn.execute(
@@ -382,6 +584,8 @@ def counts() -> dict:
             out["rated"] = conn.execute(
                 "SELECT COUNT(*) FROM interactions "
                 "WHERE rating_helpfulness IS NOT NULL").fetchone()[0]
+            out["frames"] = conn.execute(
+                "SELECT COUNT(*) FROM retrieved_frames").fetchone()[0]
             out["playbacks"] = conn.execute(
                 "SELECT COUNT(*) FROM playbacks").fetchone()[0]
     except sqlite3.Error:

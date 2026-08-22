@@ -1944,14 +1944,24 @@ def _run_query(query: str):
     shown = [p for p in imgs if p and os.path.exists(p)][
         : st.session_state.max_display_frames
     ]
+    # One entry per frame actually shown, in the order shown. The on-screen
+    # span and the OCR text travel with it, because the evidence a frame
+    # carried is the thing the thesis argues about, and it cannot be
+    # reconstructed later if the index is rebuilt.
     frames_detail = []
-    for path in shown:
+    for rank, path in enumerate(shown, start=1):
         meta = next((m for m in frame_metadata if m.get("file_path") == path), None)
-        if meta is not None:
-            frames_detail.append({
-                "frame_number": meta.get("frame_number"),
-                "timestamp_sec": round(float(meta.get("timestamp_sec", 0.0)), 2),
-            })
+        if meta is None:
+            continue
+        spans = meta.get("spans") or []
+        frames_detail.append({
+            "rank": rank,
+            "frame_number": meta.get("frame_number"),
+            "timestamp_sec": round(float(meta.get("timestamp_sec", 0.0)), 2),
+            "span_start": round(float(spans[0][0]), 2) if spans else None,
+            "span_end": round(float(spans[-1][1]), 2) if spans else None,
+            "ocr_text": (meta.get("ocr_text") or "").strip()[:500] or None,
+        })
 
     is_openai = st.session_state.get("llm_provider") == "openai"
     study_logger.log_answer(
@@ -1960,6 +1970,7 @@ def _run_query(query: str):
         participant=st.session_state.get("study_participant", "").strip() or "anonymous",
         condition=st.session_state.get("study_condition", "full"),
         question=query,
+        answer=response or "",
         video_name=st.session_state.get("demo_video_name") or "",
         category=st.session_state.get("demo_category") or "",
         n_frames=len(shown),

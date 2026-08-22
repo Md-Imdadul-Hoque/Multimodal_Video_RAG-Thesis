@@ -309,11 +309,27 @@ not trusting it:
 | Trust | How much do you trust this answer? |
 | Helpfulness | How helpful is it for what you asked? |
 
-Everything lands in **SQLite** at `study_logs/study.db`, in four tables — `participants`,
-`background_answers`, `interactions` (one row per answer, with its three ratings) and
-`playbacks` (one row per *Play this moment* click). Answers carry the question, the video
-and its category, the frames shown, whether retrieval abstained, the latency, and the
-retrieval settings in force, so a result stays interpretable after those settings change.
+Everything lands in **SQLite** at `study_logs/study.db`:
+
+| Table | One row per |
+|---|---|
+| `participants` | person, written at login |
+| `background_answers` | background question answered |
+| `interactions` | answer produced — **question, answer text**, video, category, abstention, latency, settings, and the three ratings |
+| `retrieved_frames` | frame shown as evidence — rank, timestamp, on-screen span, its OCR text, whether it was played |
+| `playbacks` | *Play this moment* click |
+
+Both the question **and the generated answer** are stored. Without the answer text the
+ratings cannot be interpreted afterwards, and nothing in the write-up can quote what the
+system actually said. The frames shown are rows rather than a JSON blob, because the
+evidence a frame carried is what the thesis argues about, so it needs to be countable,
+joinable and filterable.
+
+Five `v_` **views** ship with the database — `v_answers`, `v_frames`, `v_participants`,
+`v_background` (one row per participant, wide) and `v_by_category`. They are pre-joined
+and human-readable, so opening the file in [DB Browser for SQLite](https://sqlitebrowser.org/)
+gives usable tables immediately with no SQL. They are recreated on every connection, and
+the schema self-migrates, so an older database gains the new columns without losing data.
 
 Every event is also appended to `study_logs/study_events.jsonl`. The mirror is deliberate:
 a database can be corrupted by a bad shutdown or made unreadable by a mid-study schema

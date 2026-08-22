@@ -63,9 +63,11 @@ def load(db_path):
         background = [dict(r) for r in conn.execute(
             "SELECT * FROM background_answers")]
         plays = [dict(r) for r in conn.execute("SELECT * FROM playbacks")]
+        frames = [dict(r) for r in conn.execute(
+            "SELECT * FROM v_frames")]
     finally:
         conn.close()
-    return rows, people, background, plays
+    return rows, people, background, plays, frames
 
 
 # ── Small helpers ────────────────────────────────────────────────
@@ -254,7 +256,7 @@ def report_latency(rows):
 
 CSV_COLUMNS = [
     "query_id", "participant_id", "condition", "video", "category",
-    "question", "n_frames", "abstained", "latency_s",
+    "question", "answer", "n_frames", "abstained", "latency_s",
     "rating_correctness", "rating_trust", "rating_helpfulness",
     "play_count", "provider", "model", "asked_at",
 ]
@@ -269,7 +271,7 @@ def write_csv(rows, path):
     return path
 
 
-def write_spreadsheet(rows, people, background, path):
+def write_spreadsheet(rows, people, background, frames, path):
     """One sheet per table, if pandas and an Excel writer are installed."""
     try:
         import pandas as pd
@@ -289,6 +291,9 @@ def write_spreadsheet(rows, people, background, path):
                     index="participant_id", columns="question_key",
                     values="answer").reset_index().to_excel(
                     writer, sheet_name="background", index=False)
+            if frames:
+                pd.DataFrame(frames).to_excel(
+                    writer, sheet_name="frames_shown", index=False)
         return path
     except Exception:
         return None
@@ -311,12 +316,13 @@ def main():
         print("Run a session first, then this script.")
         return
 
-    rows, people, background, plays = load(db_path)
+    rows, people, background, plays, frames = load(db_path)
     if args.exclude_dev:
         rows = [r for r in rows if r["participant_id"] != "dev"]
         people = [p for p in people if p["participant_id"] != "dev"]
         background = [b for b in background if b["participant_id"] != "dev"]
         plays = [p for p in plays if p["participant_id"] != "dev"]
+        frames = [f for f in frames if f["participant"] != "dev"]
 
     if not rows:
         print(f"{db_path} holds no answers yet.")
@@ -338,7 +344,7 @@ def main():
     csv_path = write_csv(rows, os.path.join(out_dir, "study_data.csv"))
     rule("Files written")
     print(f"  {csv_path}")
-    xlsx = write_spreadsheet(rows, people, background,
+    xlsx = write_spreadsheet(rows, people, background, frames,
                              os.path.join(out_dir, "study_data.xlsx"))
     if xlsx:
         print(f"  {xlsx}")
