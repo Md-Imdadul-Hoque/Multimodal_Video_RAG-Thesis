@@ -226,6 +226,34 @@ degrades safely when re-ranking is disabled.
 - Python 3.10+
 - An API key for the configured provider (see *Configuration*)
 - FFmpeg on `PATH` (for audio extraction)
+- Optional but strongly recommended for indexing: an NVIDIA GPU (see below)
+
+### GPU acceleration
+
+Indexing is dominated by OCR, and OCR on a CPU is slow — measured at roughly
+**85 minutes for one ten-minute video**, which puts the full 15-video corpus near a day
+of machine time. Every heavy stage (EasyOCR, Whisper, the local JinaCLIP-v2 embedder)
+runs on a GPU when one is visible to PyTorch, and falls back to the CPU silently when it
+is not.
+
+*Silent* is the trap: the run still finishes, just many times slower, with nothing saying
+why. Check which device each stage picked:
+
+```bash
+python check_gpu.py --benchmark
+```
+
+If it reports a CPU-only build of torch, replace it with the CUDA build **matching your
+installed version**, so nothing changes but the compute backend:
+
+```bash
+pip install --upgrade "torch==2.12.0+cu126" "torchvision==0.27.0+cu126" --index-url https://download.pytorch.org/whl/cu126
+```
+
+Pick the `cuXXX` channel your driver supports (`nvidia-smi` reports the driver version);
+CUDA 12.6 covers Turing and newer. Answer generation, re-ranking and the Gemini embedding
+backend all run on remote APIs and are unaffected either way — the GPU only changes how
+fast videos are *indexed*.
 
 ### Install
 
@@ -295,6 +323,8 @@ prepare_demo.py                Batch indexing pipeline
 reindex.py                     Rebuild vectors after an embedding-model change
 analyze_study.py               Summarise the study into tables and a spreadsheet
 study_data.py                  Inspect the study data, and clear test runs out of it
+compare_extraction.py          Put two extraction runs side by side (before/after)
+check_gpu.py                   Report which device each pipeline stage will use
 test_dedup.py                  Deduplication demonstration on synthetic video
 ```
 

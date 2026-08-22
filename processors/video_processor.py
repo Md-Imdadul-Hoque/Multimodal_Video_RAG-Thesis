@@ -625,8 +625,21 @@ class VideoProcessor:
             # Try Whisper first (WITH timestamps)
             try:
                 import whisper
-                model = whisper.load_model("base")
-                result = model.transcribe(audio_path)
+                # Whisper picks CUDA on its own when torch can see a device,
+                # but it does so silently. Naming the device out loud is the
+                # difference between knowing the GPU is being used and
+                # assuming it, which matters when the same run takes 85
+                # minutes on a CPU and a few on a GPU.
+                device = "cpu"
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        device = "cuda"
+                except Exception:
+                    pass
+                st.info(f"🎤 Transcribing on {device.upper()}")
+                model = whisper.load_model("base", device=device)
+                result = model.transcribe(audio_path, fp16=(device == "cuda"))
 
                 # Store segments with timestamps
                 if "segments" in result:
