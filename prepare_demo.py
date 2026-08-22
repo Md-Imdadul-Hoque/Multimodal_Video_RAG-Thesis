@@ -34,6 +34,17 @@ import sys
 import shutil
 import time
 
+# This script prints emoji, and on Windows a redirected stdout defaults to
+# cp1252, which cannot encode them. Sending the output to a file, which is
+# exactly what an overnight run over the whole corpus needs, killed the run
+# on its first status line before any video was touched. Reconfiguring with
+# a replacement fallback means the run survives wherever it is pointed.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, OSError):
+    pass
+
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
