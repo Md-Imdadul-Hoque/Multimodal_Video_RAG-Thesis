@@ -130,7 +130,15 @@ def main() -> bool:
     re-processing rewrites demo_metadata.json and would otherwise drop
     these back to the generic per-category defaults.
     """
-    metas = sorted(glob.glob("demo_data/**/demo_metadata.json", recursive=True))
+    # Folders beginning with an underscore are not part of the corpus.
+    # demo_data/_backups/ holds copies kept for before-and-after comparison
+    # and must stay exactly as it was recorded.
+    metas = sorted(
+        path for path in glob.glob("demo_data/**/demo_metadata.json",
+                                   recursive=True)
+        if not any(part.startswith("_")
+                   for part in os.path.normpath(path).split(os.sep))
+    )
     if not metas:
         print("No demo_metadata.json found. Run this from the project root.")
         return False
