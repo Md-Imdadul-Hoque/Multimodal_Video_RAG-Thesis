@@ -260,7 +260,23 @@ def scan_videos():
 
 
 def is_already_processed(category, name):
-    return os.path.exists(os.path.join(DEMO_DATA_DIR, category, name, "demo_metadata.json"))
+    """True only when the video is both extracted AND searchable.
+
+    Checking for demo_metadata.json alone is not enough. Frames are saved
+    before the vector index is built, so a network failure during indexing
+    leaves a folder that looks complete and is not: the video appears in
+    the library, loads, and then answers nothing. Worse, the next run skips
+    it, so the damage is permanent and silent.
+
+    This happened on the first full corpus run, when the embedding API
+    disconnected mid-index on one video out of fifteen. Requiring the index
+    as well means that video is simply picked up again next time.
+    """
+    folder = os.path.join(DEMO_DATA_DIR, category, name)
+    if not os.path.exists(os.path.join(folder, "demo_metadata.json")):
+        return False
+    index_dir = os.path.join(folder, "index_store")
+    return os.path.isdir(index_dir) and bool(os.listdir(index_dir))
 
 
 def process_video(video_info):
