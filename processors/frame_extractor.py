@@ -9,6 +9,11 @@ to detect meaningful scene changes, plus DCT perceptual hashing
 import cv2
 import numpy as np
 
+# Characters stripped from the edges of an OCR token. Kept as a raw string
+# constant so the backslash needs no escaping and cannot silently become an
+# invalid escape sequence inside the expression that uses it.
+PUNCTUATION = r""".,!?:;"'()[]{}|/\-_"""
+
 
 class ImprovedFrameExtractor:
     """Static helpers for comparing consecutive video frames."""
@@ -147,7 +152,7 @@ class ImprovedFrameExtractor:
         """
         out = []
         for word in (text or "").split():
-            token = word.strip(".,!?:;\"'()[]{}|/\-_").lower()
+            token = word.strip(PUNCTUATION).lower()
             if len(token) > 2:
                 out.append(token)
         return out
@@ -164,19 +169,44 @@ class ImprovedFrameExtractor:
     def text_similarity(cls, text_a: str, text_b: str) -> float:
         """Fuzzy word overlap between two OCR strings, 0.0 to 1.0.
 
-        A Jaccard ratio in which two tokens count as the same word when
-        they are character similar rather than byte identical. Each token
-        may be matched at most once, so repeated words cannot inflate the
-        score.
+        A Jaccard ratio over the SET of words on each frame, in which two
+        words count as the same when they are character similar rather than
+        byte identical.
+
+        Comparing the words as a set, rather than as the raw token list, is
+        load bearing. A whiteboard reads "how many do you have how many
+        more", and counting "how" and "many" twice on each side inflates the
+        union and drags the score down: text that is word for word identical
+        scored 0.60 instead of 1.00, fell under the change threshold, and
+        triggered a save. Measured on a maths lesson, that alone took the
+        OCR-change trigger from 95 fires to 179 and left the video with more
+        frames after the redundancy work than before it.
         """
-        tokens_a = cls.ocr_tokens(text_a)
-        tokens_b = cls.ocr_tokens(text_b)
+        tokens_a = list(dict.fromkeys(cls.ocr_tokens(text_a)))
+        tokens_b = list(dict.fromkeys(cls.ocr_tokens(text_b)))
         if not tokens_a or not tokens_b:
             return 0.0
 
-        unmatched = list(tokens_b)
-        matched = 0
-        for token in tokens_a:
+        # Words that match exactly are paired first, and only what is left
+        # over is matched approximately. Doing it the other way round lets a
+        # greedy approximate match consume a word that an exact match needed.
+        #
+        # Measured over the 3359 consecutive OCR pairs in the corpus, this
+        # scores higher than the plain word overlap it replaces on 1209
+        # pairs and identically on 2141. Nine still score marginally lower,
+        # by at most 0.02, because this tokeniser also strips |/\-_ from the
+        # edges of a word and so does not always produce the same tokens to
+        # intersect. That is not a guarantee of never scoring lower, and it
+        # should not be described as one. What was checked instead is the
+        # thing that actually changes behaviour: no pair anywhere in the
+        # corpus crosses from at or above the change threshold to below it,
+        # so this cannot cause a save that the old rule would not have made.
+        exact = set(tokens_a) & set(tokens_b)
+        matched = len(exact)
+
+        rest_a = [t for t in tokens_a if t not in exact]
+        unmatched = [t for t in tokens_b if t not in exact]
+        for token in rest_a:
             best, best_ratio = None, 0.0
             for candidate in unmatched:
                 ratio = cls.token_similarity(token, candidate)
