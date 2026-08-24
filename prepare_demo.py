@@ -359,6 +359,48 @@ def process_video(video_info):
     return True
 
 
+LOCK_PATH = os.path.join(DEMO_DATA_DIR, "_temp", "prepare_demo.lock")
+
+
+def acquire_lock():
+    """Refuse to start when another preparation run is already going.
+
+    Two runs at once corrupt each other silently. Both write frames into
+    demo_data/_temp/<video>/, and the second one clears that folder as it
+    starts, deleting the frames the first has already extracted. It was
+    caught with a folder whose newest file was frame_0050.png but which held
+    only 15 files, the other 36 having been removed underneath a run that
+    carried on regardless and would have saved a video with most of its
+    frames missing.
+
+    A plain file is enough here. There is one machine, one corpus, and the
+    failure being prevented is starting the script twice by hand.
+    """
+    os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+    if os.path.exists(LOCK_PATH):
+        try:
+            with open(LOCK_PATH, encoding="utf-8") as fh:
+                held = fh.read().strip()
+        except OSError:
+            held = "unknown"
+        print("\n⚠️  Another preparation run appears to be in progress")
+        print(f"   ({held})")
+        print("\n   Running two at once deletes one another's frames, so this")
+        print("   one is stopping. If you are sure nothing else is running,")
+        print(f"   delete this file and try again:\n\n     {LOCK_PATH}\n")
+        return False
+    with open(LOCK_PATH, "w", encoding="utf-8") as fh:
+        fh.write(f"pid {os.getpid()}, started {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    return True
+
+
+def release_lock():
+    try:
+        os.remove(LOCK_PATH)
+    except OSError:
+        pass
+
+
 def main():
     print()
     print("╔══════════════════════════════════════════════════════════╗")
@@ -430,4 +472,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if acquire_lock():
+        try:
+            main()
+        finally:
+            # Released even on Ctrl+C, so stopping a run by hand does not
+            # leave a lock behind that blocks the next one.
+            release_lock()
