@@ -15,6 +15,7 @@ Phase 7 redesign — Lab design (Direction B from the mockup round):
 All backend function calls and session-state names are preserved.
 """
 
+import base64
 import os
 import re
 import tempfile
@@ -297,6 +298,17 @@ STONE_300 = "#D6D3D1"
 STONE_600 = "#57534E"
 STONE_700 = "#44403C"
 STONE_900 = "#1C1917"
+
+# Gradient pair used on the large titles. Teal is the product's existing
+# anchor and indigo is close enough on the wheel to blend without banding,
+# while both are dark enough to stay legible as text on white. A hue that
+# lifted toward pink read well as a picture and badly as a heading, which is
+# why the ramp stops at indigo.
+GRAD_FROM = "#0D7C70"
+GRAD_TO = "#4338CA"
+INDIGO_600 = "#4F46E5"
+INDIGO_50 = "#EEF2FF"
+VIOLET_50 = "#F5F3FF"
 
 # Per-category accent colours used for video card thumbnails when no
 # actual thumbnail is available, and for category badges.
@@ -764,6 +776,162 @@ section[data-testid="stSidebar"] .lab-chip {{
 
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
 .element-container:empty {{display: none;}}
+
+/* ═══ Sign in ═══════════════════════════════════════════════ */
+/* The intake pages get their own full-bleed treatment. A study
+   session opens on this screen, so it is the first impression the
+   participant forms of whether the thing is finished. */
+.signin-shell {{
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 0;
+    border: 1px solid {STONE_200};
+    border-radius: 18px;
+    overflow: hidden;
+    background: #FFFFFF;
+    box-shadow: 0 18px 48px -28px rgba(28, 25, 23, .35);
+    margin: 8px 0 22px;
+}}
+@media (max-width: 900px) {{
+    .signin-shell {{grid-template-columns: 1fr;}}
+    .signin-art {{display: none;}}
+}}
+.signin-art {{
+    position: relative;
+    padding: 38px 34px;
+    background:
+        radial-gradient(120% 90% at 8% 4%, {VIOLET_50} 0%, transparent 55%),
+        radial-gradient(110% 100% at 96% 96%, {TEAL_50} 0%, transparent 52%),
+        linear-gradient(152deg, #FBFBFE 0%, {INDIGO_50} 100%);
+    border-right: 1px solid {STONE_200};
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}}
+.signin-eyebrow {{
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: {INDIGO_600};
+}}
+.signin-title {{
+    font-size: clamp(30px, 3.4vw, 44px);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -.025em;
+    margin: 12px 0 10px;
+    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}}
+.signin-sub {{
+    color: {STONE_600};
+    font-size: 15px;
+    line-height: 1.55;
+    max-width: 34ch;
+    margin: 0;
+}}
+.signin-points {{
+    list-style: none;
+    padding: 0;
+    margin: 22px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}}
+.signin-points li {{
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 13.5px;
+    color: {STONE_700};
+}}
+.signin-points .dot {{
+    width: 16px; height: 16px;
+    flex: 0 0 16px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, {GRAD_FROM}, {GRAD_TO});
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+}}
+.signin-form {{padding: 34px 32px 26px;}}
+.signin-form-title {{
+    font-size: 21px;
+    font-weight: 700;
+    color: {STONE_900};
+    letter-spacing: -.015em;
+    margin: 0 0 4px;
+}}
+.signin-form-note {{
+    font-size: 13.5px;
+    color: {STONE_600};
+    margin: 0 0 4px;
+}}
+
+/* ═══ Centred page heading ══════════════════════════════════ */
+.page-hero {{
+    text-align: center;
+    max-width: 660px;
+    margin: 10px auto 22px;
+}}
+.page-hero .kicker {{
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: {INDIGO_600};
+    background: {INDIGO_50};
+    border-radius: 999px;
+    padding: 5px 13px;
+    margin-bottom: 12px;
+}}
+.page-hero h2 {{
+    font-size: clamp(26px, 3.2vw, 38px);
+    font-weight: 800;
+    letter-spacing: -.025em;
+    line-height: 1.08;
+    margin: 0 0 9px;
+    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}}
+.page-hero p {{
+    color: {STONE_600};
+    font-size: 15.5px;
+    line-height: 1.55;
+    margin: 0 auto;
+    max-width: 52ch;
+}}
+.page-hero .count {{
+    display: inline-block;
+    margin-top: 14px;
+    font-size: 12.5px;
+    color: {STONE_600};
+    background: {STONE_100};
+    border: 1px solid {STONE_200};
+    border-radius: 999px;
+    padding: 4px 12px;
+}}
+
+/* Centre the category filter under the centred heading.
+   Keyed off the widget's own key rather than a wrapper div, because a div
+   emitted with st.markdown is closed before the next widget renders and so
+   never becomes its ancestor. Streamlit stamps .st-key-<key> on the
+   element container, which does. */
+.st-key-cat_filter div[role="radiogroup"] {{
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}}
 </style>
 """
 
@@ -927,39 +1095,159 @@ BACKGROUND_QUESTIONS = [
      ["1 — not comfortable", "2", "3 — moderately", "4", "5 — completely"]),
 ]
 
-GENDER_OPTIONS = ["Woman", "Man", "Non-binary", "Prefer to self-describe",
-                  "Prefer not to say"]
+# Two options, and the field is optional. A participant who does not want
+# to answer leaves it blank, which is why there is no "prefer not to say"
+# entry competing with an empty selection to mean the same thing.
+GENDER_OPTIONS = ["Female", "Male"]
 EDUCATION_OPTIONS = ["Secondary school", "Bachelor's degree",
                      "Master's degree", "Doctorate", "Other",
                      "Prefer not to say"]
 
 
 def _study_intake_header(step: str, caption: str):
+    """Centred heading for the second intake step.
+
+    The sign in step draws its own heading inside the split panel, so this
+    is only used once, on the background questions.
+    """
     st.markdown(
         f"""
-        <div style="max-width:680px;margin:2rem auto 1.25rem auto;">
-          <div style="font-size:0.8rem;letter-spacing:.08em;text-transform:uppercase;
-                      color:#0f766e;font-weight:700;">{step}</div>
-          <h1 style="margin:.3rem 0 .5rem 0;font-size:1.6rem;">
-            What's in That Frame</h1>
-          <p style="color:#57534e;margin:0;">{caption}</p>
+        <div class="page-hero">
+          <span class="kicker">{step}</span>
+          <h2>A few quick questions</h2>
+          <p>{caption}</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-def _render_login_page():
-    """Collect who is doing this session, before anything else happens."""
-    _study_intake_header(
-        "Step 1 of 2",
-        "Thank you for taking part. These details let your answers be "
-        "grouped for the analysis. They are stored under a participant "
-        "code, never under your name.",
+def _signin_artwork() -> str:
+    """The illustration beside the sign in form.
+
+    Drawn inline rather than loaded as a file so it themes with the palette
+    tokens above and cannot go missing when the app is copied to another
+    machine. It shows the product itself, a laptop playing a video with an
+    answer and its supporting frame beside it, because a participant about
+    to use the thing understands it faster from a picture of it than from a
+    sentence describing it.
+    """
+    svg = f"""
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" width="420" height="300">
+      <defs>
+        <linearGradient id="scr" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#FFFFFF"/>
+          <stop offset="100%" stop-color="{INDIGO_50}"/>
+        </linearGradient>
+        <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="{GRAD_FROM}"/>
+          <stop offset="100%" stop-color="{GRAD_TO}"/>
+        </linearGradient>
+        <linearGradient id="vid" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#0F766E" stop-opacity=".92"/>
+          <stop offset="100%" stop-color="#4338CA" stop-opacity=".78"/>
+        </linearGradient>
+      </defs>
+
+      <!-- soft ambient shapes -->
+      <circle cx="356" cy="52" r="40" fill="{TEAL_50}"/>
+      <circle cx="52" cy="238" r="30" fill="{VIOLET_50}"/>
+
+      <!-- laptop lid -->
+      <rect x="46" y="34" width="328" height="196" rx="12"
+            fill="url(#scr)" stroke="{STONE_300}" stroke-width="1.5"/>
+      <rect x="46" y="34" width="328" height="26" rx="12" fill="#FFFFFF"/>
+      <rect x="46" y="48" width="328" height="12" fill="#FFFFFF"/>
+      <circle cx="66" cy="47" r="3.4" fill="#E2E0DE"/>
+      <circle cx="78" cy="47" r="3.4" fill="#E2E0DE"/>
+      <circle cx="90" cy="47" r="3.4" fill="#E2E0DE"/>
+      <line x1="46" y1="60" x2="374" y2="60" stroke="{STONE_200}" stroke-width="1.2"/>
+
+      <!-- video pane with a play control -->
+      <rect x="64" y="76" width="152" height="94" rx="7" fill="url(#vid)"/>
+      <circle cx="140" cy="123" r="20" fill="#FFFFFF" fill-opacity=".92"/>
+      <path d="M134 113 L152 123 L134 133 Z" fill="{GRAD_FROM}"/>
+      <rect x="64" y="178" width="152" height="6" rx="3" fill="{STONE_200}"/>
+      <rect x="64" y="178" width="62" height="6" rx="3" fill="url(#brand)"/>
+
+      <!-- answer card -->
+      <rect x="232" y="76" width="110" height="52" rx="7"
+            fill="#FFFFFF" stroke="{STONE_200}" stroke-width="1.2"/>
+      <rect x="243" y="88" width="72" height="6" rx="3" fill="url(#brand)"/>
+      <rect x="243" y="101" width="88" height="5" rx="2.5" fill="{STONE_200}"/>
+      <rect x="243" y="112" width="60" height="5" rx="2.5" fill="{STONE_200}"/>
+
+      <!-- the supporting frame, the thing the project is about -->
+      <rect x="232" y="138" width="110" height="46" rx="7"
+            fill="{TEAL_50}" stroke="{TEAL_200}" stroke-width="1.2"/>
+      <rect x="241" y="147" width="34" height="28" rx="4" fill="url(#vid)"/>
+      <rect x="283" y="150" width="50" height="5" rx="2.5" fill="{TEAL_200}"/>
+      <rect x="283" y="161" width="36" height="5" rx="2.5" fill="{TEAL_200}"/>
+      <circle cx="287" cy="174" r="2.6" fill="{GRAD_FROM}"/>
+      <rect x="294" y="172" width="26" height="4" rx="2" fill="{GRAD_FROM}" fill-opacity=".55"/>
+
+      <!-- base -->
+      <path d="M28 230 H392 L404 252 H16 Z" fill="#FFFFFF" stroke="{STONE_300}" stroke-width="1.5"/>
+      <rect x="176" y="236" width="68" height="6" rx="3" fill="{STONE_200}"/>
+    </svg>
+    """
+    # Handed back as a data URI rather than as inline markup. Streamlit's
+    # HTML sanitiser drops <svg> elements outright even with
+    # unsafe_allow_html, so an inline drawing silently disappears and the
+    # panel renders empty. An <img> survives.
+    encoded = base64.b64encode(svg.strip().encode("utf-8")).decode("ascii")
+    return (
+        f'<img src="data:image/svg+xml;base64,{encoded}" '
+        f'alt="A laptop showing a video with an answer and its supporting frame" '
+        f'style="width:100%;max-width:400px;height:auto;display:block;'
+        f'margin:20px auto 0;" />'
     )
 
-    _, mid, _ = st.columns([1, 3, 1])
-    with mid:
+
+def _render_login_page():
+    """Collect who is doing this session, before anything else happens."""
+    # Streamlit cannot put its widgets inside a div we emit, so the split
+    # is built from two columns and the panel styling is applied to each
+    # half separately. The result reads as one card.
+    art, form = st.columns([1.05, 1], gap="large")
+
+    with art:
+        st.markdown(
+            f"""
+            <div class="signin-art" style="border-radius:18px 0 0 18px;
+                 border:1px solid {STONE_200};border-right:none;min-height:560px;">
+              <div>
+                <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
+                <h1 class="signin-title">What's in That Frame</h1>
+                <p class="signin-sub">
+                  Ask a video a question in your own words. Get an answer back
+                  with the exact moments it came from.
+                </p>
+                <ul class="signin-points">
+                  <li><span class="dot">✓</span> Answers cite the frames they came from</li>
+                  <li><span class="dot">✓</span> One click jumps the video to that moment</li>
+                  <li><span class="dot">✓</span> It says so when a video cannot answer you</li>
+                </ul>
+              </div>
+              {_signin_artwork()}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with form:
+        st.markdown(
+            f"""
+            <div style="padding:34px 4px 6px;">
+              <div class="signin-form-title">Sign in to begin</div>
+              <p class="signin-form-note">
+                Your answers are stored under a participant code, never under
+                your name. Anything you would rather not share, leave blank.
+              </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         with st.form("study_login", clear_on_submit=False):
             code = st.text_input(
                 "Participant code",
@@ -1759,11 +2047,19 @@ def _render_watch_and_ask():
 def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     """Choose a video. Nothing else is on screen at this point."""
     st.markdown(
-        f'<div class="step-label">①  Choose a video'
-        f'<span class="step-meta">{len(all_videos)} indexed</span></div>',
+        f"""
+        <div class="page-hero">
+          <span class="kicker">Step 1 · Choose a video</span>
+          <h2>What would you like to ask?</h2>
+          <p>Pick a video, then ask anything about what is said on screen,
+             spoken aloud, or simply shown.</p>
+          <span class="count">{len(all_videos)} videos indexed</span>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
 
+    # Centred by CSS keyed on "cat_filter", see .st-key-cat_filter above.
     selected_cat = st.radio(
         "Category",
         options=cat_options,
