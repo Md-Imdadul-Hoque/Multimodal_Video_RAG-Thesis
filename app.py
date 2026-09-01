@@ -411,6 +411,38 @@ CATEGORY_ACCENTS = {
 def _build_css() -> str:
     return f"""
 <style>
+/* ═══ Design tokens ═════════════════════════════════════════ */
+/* Every size, radius and shadow below comes from one of these.
+   Before this existed the stylesheet carried eleven font sizes
+   including 12.5 against 13 and 15 against 15.5, pairs nobody can
+   tell apart, so the hierarchy read as noise rather than as levels. */
+:root {{
+    /* Type scale. Six working steps, then two display steps that
+       only the page and sign in headings are allowed to use. */
+    --fs-xs:   11px;   /* eyebrows, badges, letterspaced labels */
+    --fs-sm:   13px;   /* captions, metadata, helper text */
+    --fs-base: 15px;   /* body */
+    --fs-md:   19px;   /* card titles, panel titles */
+    --fs-lg:   24px;   /* section headings */
+    --fs-xl:   32px;
+    --fs-2xl:  38px;   /* page hero */
+    --fs-3xl:  44px;   /* sign in hero */
+
+    /* Three radii. Small for controls, medium for cards, pill for
+       chips. Twelve distinct values were declared before this. */
+    --r-sm:   6px;
+    --r-md:   12px;
+    --r-pill: 999px;
+
+    /* Three elevations. Resting, raised on hover, and floating for
+       the one card that sits above the page. */
+    --e-1: 0 1px 2px rgba(28, 25, 23, .06);
+    --e-2: 0 6px 16px -6px rgba(28, 25, 23, .14);
+    --e-3: 0 18px 48px -28px rgba(28, 25, 23, .35);
+
+    --ease: cubic-bezier(.2, .7, .3, 1);
+}}
+
 /* ─── Typography ───────────────────────────────────────────── */
 html, body, [class*="css"] {{
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
@@ -433,7 +465,7 @@ section.main > div.block-container {{
 .lab-header {{
     background: #FFFFFF;
     border: 0.5px solid {STONE_200};
-    border-radius: 12px;
+    border-radius: var(--r-md);
     padding: 14px 22px;
     margin-bottom: 14px;
     display: flex;
@@ -446,24 +478,24 @@ section.main > div.block-container {{
 .lab-logo {{
     width: 30px; height: 30px;
     background: {TEAL_700};
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     display: flex; align-items: center; justify-content: center;
-    color: #FFFFFF; font-weight: 600; font-size: 14px;
+    color: #FFFFFF; font-weight: 600; font-size: var(--fs-base);
 }}
 .lab-title {{
-    font-size: 15px; font-weight: 500; color: {STONE_900};
+    font-size: var(--fs-base); font-weight: 500; color: {STONE_900};
     letter-spacing: -0.01em; margin: 0;
 }}
 .lab-subtitle {{
-    font-size: 11px; color: {STONE_600}; margin: 2px 0 0 0;
+    font-size: var(--fs-xs); color: {STONE_600}; margin: 2px 0 0 0;
 }}
 .lab-status-row {{
     display: flex; gap: 6px; align-items: center;
 }}
 .lab-chip {{
     padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 11px;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-xs);
     font-weight: 500;
     background: {STONE_50};
     color: {STONE_700};
@@ -487,7 +519,7 @@ section.main > div.block-container {{
 
 /* ─── Step labels ──────────────────────────────────────────── */
 .step-label {{
-    font-size: 13px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: {STONE_900};
     margin: 22px 0 10px 0;
@@ -499,7 +531,7 @@ section.main > div.block-container {{
     letter-spacing: 0.01em;
 }}
 .step-label .step-meta {{
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: {STONE_600};
     font-weight: 400;
     letter-spacing: 0;
@@ -509,7 +541,7 @@ section.main > div.block-container {{
 .stTabs [data-baseweb="tab-list"] {{
     background: {STONE_100};
     padding: 3px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     gap: 2px;
     border-bottom: none !important;
 }}
@@ -517,15 +549,15 @@ section.main > div.block-container {{
     height: 32px !important;
     padding: 0 14px !important;
     background: transparent !important;
-    border-radius: 6px !important;
+    border-radius: var(--r-sm) !important;
     color: {STONE_600} !important;
-    font-size: 12px !important;
+    font-size: var(--fs-sm) !important;
     font-weight: 500 !important;
 }}
 .stTabs [data-baseweb="tab"][aria-selected="true"] {{
     background: #FFFFFF !important;
     color: {STONE_900} !important;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    box-shadow: var(--e-1);
 }}
 .stTabs [data-baseweb="tab-highlight"] {{display: none !important;}}
 .stTabs [data-baseweb="tab-border"] {{display: none !important;}}
@@ -537,10 +569,10 @@ div[role="radiogroup"] {{
 div[role="radiogroup"] label {{
     background: #FFFFFF !important;
     border: 0.5px solid {STONE_300} !important;
-    border-radius: 999px !important;
+    border-radius: var(--r-pill) !important;
     padding: 4px 12px !important;
     margin: 0 !important;
-    font-size: 12px !important;
+    font-size: var(--fs-sm) !important;
     color: {STONE_700} !important;
     cursor: pointer !important;
     transition: all 0.15s ease;
@@ -565,9 +597,9 @@ div[role="radiogroup"] label > div:first-child {{
     background: #FFFFFF;
     color: {STONE_900};
     border: 0.5px solid {STONE_200};
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     padding: 8px 12px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 400;
     transition: all 0.15s ease;
     text-align: left;
@@ -592,9 +624,9 @@ div[role="radiogroup"] label > div:first-child {{
     background: {TEAL_700};
     color: #FFFFFF;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     padding: 9px 16px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 500;
     transition: background 0.15s ease, box-shadow 0.15s ease;
 }}
@@ -637,7 +669,7 @@ div[class*="st-key-srcplay_"] button:hover {{
 /* ─── Containers (borders look softer) ─────────────────────── */
 [data-testid="stVerticalBlockBorderWrapper"] {{
     border-color: {STONE_200} !important;
-    border-radius: 10px !important;
+    border-radius: var(--r-md) !important;
 }}
 
 /* ─── Answer card ──────────────────────────────────────────── */
@@ -650,7 +682,7 @@ div[class*="st-key-srcplay_"] button:hover {{
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     color: {TEAL_700};
-    font-weight: 600; font-size: 13px;
+    font-weight: 600; font-size: var(--fs-sm);
     flex-shrink: 0;
 }}
 .answer-content {{ flex: 1; }}
@@ -659,17 +691,17 @@ div[class*="st-key-srcplay_"] button:hover {{
     margin-bottom: 6px;
 }}
 .answer-label {{
-    font-size: 11px; color: {STONE_600};
+    font-size: var(--fs-xs); color: {STONE_600};
 }}
 .answer-tag {{
     background: {STONE_100};
     color: {STONE_700};
     padding: 1px 7px;
-    border-radius: 4px;
-    font-size: 10px;
+    border-radius: var(--r-sm);
+    font-size: var(--fs-xs);
 }}
 .answer-text {{
-    font-size: 14px;
+    font-size: var(--fs-base);
     color: {STONE_900};
     line-height: 1.6;
 }}
@@ -684,12 +716,12 @@ div[class*="st-key-srcplay_"] button:hover {{
     background: {STONE_100};
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     flex-shrink: 0;
 }}
 .user-content {{ flex: 1; }}
 .user-text {{
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: {STONE_900};
 }}
 
@@ -699,8 +731,8 @@ div[class*="st-key-srcplay_"] button:hover {{
     background: {TEAL_50};
     color: {TEAL_700};
     padding: 2px 8px;
-    border-radius: 5px;
-    font-size: 11px;
+    border-radius: var(--r-sm);
+    font-size: var(--fs-xs);
     font-weight: 500;
     margin-top: 6px;
     margin-bottom: 4px;
@@ -711,16 +743,16 @@ div[class*="st-key-srcplay_"] button:hover {{
 /* The evidence frames are the core output of the system, so they get
    a defined surface rather than sitting bare on the page. */
 [data-testid="stImage"] img {{
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     border: 0.5px solid {STONE_200};
     transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }}
 [data-testid="stImage"] img:hover {{
     border-color: {TEAL_200};
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+    box-shadow: var(--e-2);
 }}
 [data-testid="stVideo"] video {{
-    border-radius: 10px;
+    border-radius: var(--r-md);
     background: #000000;
 }}
 
@@ -730,17 +762,17 @@ div[class*="st-key-srcplay_"] button:hover {{
     margin-bottom: 4px;
 }}
 .suggest-hint-icon {{
-    font-size: 14px;
+    font-size: var(--fs-base);
 }}
 .suggest-hint-label {{
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     color: {STONE_700};
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }}
 .suggest-hint-desc {{
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: {STONE_600};
     line-height: 1.45;
     margin: 0 0 8px 0;
@@ -755,8 +787,8 @@ div[class*="st-key-srcplay_"] button:hover {{
     background: {STONE_100};
     color: {STONE_700};
     padding: 3px 9px;
-    border-radius: 5px;
-    font-size: 11px;
+    border-radius: var(--r-sm);
+    font-size: var(--fs-xs);
 }}
 
 /* ─── Sidebar look ─────────────────────────────────────────── */
@@ -774,6 +806,38 @@ section[data-testid="stSidebar"] .lab-chip {{
     gap: 5px;
 }}
 
+/* ═══ Video cards ═══════════════════════════════════════════ */
+/* Thumbnails are frames pulled straight from the videos, so they
+   arrive in whatever shape the source was shot in. Measured across
+   the fifteen cards that meant three aspect ratios, 1.77, 1.89 and
+   1.33, heights of 174, 185 and 246 pixels, and card heights that
+   varied by 73 pixels down a row. Forcing one ratio and cropping to
+   fill is what makes the grid read as a grid. */
+[class*="st-key-vidcard_"] [data-testid="stImage"] img {{
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    width: 100%;
+    border-radius: var(--r-sm);
+    display: block;
+}}
+
+/* The card itself. It is a target, so it should behave like one. */
+[class*="st-key-vidcard_"] {{
+    border-radius: var(--r-md) !important;
+    box-shadow: var(--e-1);
+    transition: box-shadow .18s var(--ease), transform .18s var(--ease),
+                border-color .18s var(--ease);
+}}
+[class*="st-key-vidcard_"]:hover {{
+    box-shadow: var(--e-2);
+    transform: translateY(-2px);
+    border-color: {TEAL_200} !important;
+}}
+@media (prefers-reduced-motion: reduce) {{
+    [data-testid="stVerticalBlockBorderWrapper"] {{transition: none;}}
+    [class*="st-key-vidcard_"]:hover {{transform: none;}}
+}}
+
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
 .element-container:empty {{display: none;}}
 
@@ -786,10 +850,10 @@ section[data-testid="stSidebar"] .lab-chip {{
     grid-template-columns: 1.05fr 1fr;
     gap: 0;
     border: 1px solid {STONE_200};
-    border-radius: 18px;
+    border-radius: var(--r-md);
     overflow: hidden;
     background: #FFFFFF;
-    box-shadow: 0 18px 48px -28px rgba(28, 25, 23, .35);
+    box-shadow: var(--e-3);
     margin: 8px 0 22px;
 }}
 @media (max-width: 900px) {{
@@ -809,7 +873,7 @@ section[data-testid="stSidebar"] .lab-chip {{
     justify-content: space-between;
 }}
 .signin-eyebrow {{
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 700;
     letter-spacing: .16em;
     text-transform: uppercase;
@@ -828,7 +892,7 @@ section[data-testid="stSidebar"] .lab-chip {{
 }}
 .signin-sub {{
     color: {STONE_600};
-    font-size: 15px;
+    font-size: var(--fs-base);
     line-height: 1.55;
     max-width: 34ch;
     margin: 0;
@@ -845,7 +909,7 @@ section[data-testid="stSidebar"] .lab-chip {{
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: {STONE_700};
 }}
 .signin-points .dot {{
@@ -858,19 +922,19 @@ section[data-testid="stSidebar"] .lab-chip {{
     align-items: center;
     justify-content: center;
     color: #fff;
-    font-size: 9px;
+    font-size: var(--fs-xs);
     font-weight: 700;
 }}
 .signin-form {{padding: 34px 32px 26px;}}
 .signin-form-title {{
-    font-size: 21px;
+    font-size: var(--fs-md);
     font-weight: 700;
     color: {STONE_900};
     letter-spacing: -.015em;
     margin: 0 0 4px;
 }}
 .signin-form-note {{
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: {STONE_600};
     margin: 0 0 4px;
 }}
@@ -883,13 +947,13 @@ section[data-testid="stSidebar"] .lab-chip {{
 }}
 .page-hero .kicker {{
     display: inline-block;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 700;
     letter-spacing: .15em;
     text-transform: uppercase;
     color: {INDIGO_600};
     background: {INDIGO_50};
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     padding: 5px 13px;
     margin-bottom: 12px;
 }}
@@ -906,7 +970,7 @@ section[data-testid="stSidebar"] .lab-chip {{
 }}
 .page-hero p {{
     color: {STONE_600};
-    font-size: 15.5px;
+    font-size: var(--fs-base);
     line-height: 1.55;
     margin: 0 auto;
     max-width: 52ch;
@@ -914,11 +978,11 @@ section[data-testid="stSidebar"] .lab-chip {{
 .page-hero .count {{
     display: inline-block;
     margin-top: 14px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: {STONE_600};
     background: {STONE_100};
     border: 1px solid {STONE_200};
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     padding: 4px 12px;
 }}
 
@@ -1495,8 +1559,15 @@ def _render_video_card(video: dict, container):
         and st.session_state.demo_video_name == video["name"]
     )
 
+    # A key rather than a wrapper div, because st.container(border=True)
+    # renders as a plain stVerticalBlock that is indistinguishable in CSS
+    # from every other vertical block on the page. Streamlit stamps
+    # .st-key-<key> onto it, which gives the card rules something to bind
+    # to without also catching the frames shown under an answer.
+    card_key = "vidcard_" + re.sub(r"[^0-9a-zA-Z]+", "_", video["name"])[:48]
+
     with container:
-        with st.container(border=True):
+        with st.container(border=True, key=card_key):
             # Thumbnail row — try real first frame from frames/ folder
             thumb_shown = False
             frames_dir = Path(video["path"]) / "frames"
