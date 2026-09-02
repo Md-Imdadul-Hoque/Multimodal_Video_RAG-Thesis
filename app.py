@@ -838,6 +838,116 @@ section[data-testid="stSidebar"] .lab-chip {{
     [class*="st-key-vidcard_"]:hover {{transform: none;}}
 }}
 
+/* ═══ Evidence strip ════════════════════════════════════════ */
+.evidence-head {{
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 18px 0 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid {STONE_200};
+}}
+.evidence-title {{
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: {INDIGO_600};
+}}
+.evidence-count {{
+    font-size: var(--fs-sm);
+    color: {STONE_600};
+    margin-left: auto;
+}}
+
+/* Each frame is a keyed container so the rank and timestamp can sit
+   on the picture. st.image offers no slot for an overlay. */
+[class*="st-key-evframe_"] {{position: relative;}}
+[class*="st-key-evframe_"] [data-testid="stImage"] img {{
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    width: 100%;
+    border-radius: var(--r-sm);
+    display: block;
+    border: 1px solid {STONE_200};
+}}
+.frame-rank, .frame-stamp {{
+    position: absolute;
+    top: 8px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    line-height: 1;
+    color: #FFFFFF;
+    background: rgba(20, 18, 17, .74);
+    border-radius: var(--r-pill);
+    pointer-events: none;
+}}
+.frame-rank {{
+    left: 8px;
+    width: 20px; height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}}
+.frame-stamp {{
+    right: 8px;
+    padding: 4px 9px;
+    font-variant-numeric: tabular-nums;
+}}
+/* The markdown that carries them takes no vertical space of its own,
+   so the button sits directly under the picture. Its element container
+   is also forced static: Streamlit sets that to position relative, which
+   makes it the containing block and drops both badges below the image
+   instead of onto it. */
+[class*="st-key-evframe_"] [data-testid="stMarkdown"]:has(.frame-rank) {{
+    height: 0;
+    overflow: visible;
+}}
+[class*="st-key-evframe_"] [data-testid="stElementContainer"]:has(.frame-rank) {{
+    position: static;
+}}
+[class*="st-key-evframe_"] .stButton > button {{
+    margin-top: 8px;
+    font-size: var(--fs-sm) !important;
+    text-align: center;
+}}
+
+/* ═══ Abstention ════════════════════════════════════════════ */
+.abstain {{
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    margin: 16px 0 4px;
+    padding: 16px 18px;
+    background: {STONE_50};
+    border: 1px dashed {STONE_300};
+    border-radius: var(--r-md);
+}}
+.abstain-mark {{
+    flex: 0 0 32px;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 1px solid {STONE_200};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--fs-md);
+    color: {STONE_600};
+}}
+.abstain-title {{
+    font-size: var(--fs-base);
+    font-weight: 600;
+    color: {STONE_900};
+    margin-bottom: 3px;
+}}
+.abstain-body {{
+    font-size: var(--fs-sm);
+    color: {STONE_600};
+    line-height: 1.55;
+    max-width: 62ch;
+}}
+
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
 .element-container:empty {{display: none;}}
 
@@ -1907,10 +2017,19 @@ def _render_answer_section():
         # Each frame gets a "Play this moment" button that seeks the player
         # above to the segment this frame stands for.
         if num_frames > 0:
-            st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
             valid_paths = [p for p in images if p and os.path.exists(p)][
                 : st.session_state.max_display_frames
             ]
+            # The frames are the argument this project makes, so they are
+            # introduced as evidence rather than left as images trailing
+            # after the text.
+            st.markdown(
+                f'''<div class="evidence-head">
+                     <span class="evidence-title">Where this came from</span>
+                     <span class="evidence-count">{len(valid_paths)} moment{"s" if len(valid_paths) != 1 else ""}</span>
+                   </div>''',
+                unsafe_allow_html=True,
+            )
             video_playable = bool(
                 st.session_state.get("demo_video_file")
                 and os.path.exists(st.session_state.get("demo_video_file", ""))
@@ -1927,42 +2046,59 @@ def _render_answer_section():
                 cols = st.columns(n)
             for i, (col, path) in enumerate(zip(cols, valid_paths)):
                 with col:
-                    try:
-                        img = Image.open(path)
-                        st.image(img, width="stretch")
-                        meta = next(
-                            (m for m in fm if m.get("file_path") == path), None,
-                        )
-                        ts = (meta or {}).get("timestamp_str", "")
-                        if ts:
+                    # Keyed so the timestamp can be laid over the image.
+                    # Streamlit gives st.image no slot for an overlay, and a
+                    # div from st.markdown never becomes its ancestor, so the
+                    # key is the only reliable hook.
+                    frame_key = f"evframe_{st.session_state.session_query_count}_{i}"
+                    with st.container(key=frame_key):
+                        try:
+                            img = Image.open(path)
+                            st.image(img, width="stretch")
+                            meta = next(
+                                (m for m in fm if m.get("file_path") == path), None,
+                            )
+                            ts = (meta or {}).get("timestamp_str", "")
                             st.markdown(
-                                f'<div class="frame-caption">⏱ {ts}</div>',
+                                f'''<span class="frame-rank">{i + 1}</span>
+                                    <span class="frame-stamp">{ts or "—"}</span>''',
                                 unsafe_allow_html=True,
                             )
-                        if meta is not None and video_playable:
-                            start = _moment_start(meta)
-                            if st.button(
-                                "▶ Play this moment",
-                                key=f"play_{st.session_state.session_query_count}_{i}",
-                                width="stretch",
-                                help=f"Jump the player to {_fmt_ts(start)}",
-                            ):
-                                _seek_player_to(
-                                    start, _fmt_ts(start),
-                                    frame_number=meta.get("frame_number"),
-                                    source="frame_grid",
-                                )
-                    except Exception as e:
-                        st.caption(f"Could not load image: {e}")
+                            if meta is not None and video_playable:
+                                start = _moment_start(meta)
+                                if st.button(
+                                    f"▶  Play from {_fmt_ts(start)}",
+                                    key=f"play_{st.session_state.session_query_count}_{i}",
+                                    width="stretch",
+                                    help="Jump the player to this moment",
+                                ):
+                                    _seek_player_to(
+                                        start, _fmt_ts(start),
+                                        frame_number=meta.get("frame_number"),
+                                        source="frame_grid",
+                                    )
+                        except Exception as e:
+                            st.caption(f"Could not load image: {e}")
         else:
             # No frames: retrieval abstained because no moment in this video
             # was judged relevant. Saying so is more honest than showing the
             # nearest-but-unrelated frames.
-            st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
-            st.info(
-                "No frame in this video matches your question, so none is "
-                "shown. The answer above is based on the video's transcript "
-                "and on-screen text only."
+            # Designed rather than left as a default info box. A
+            # participant judging a refusal is one of the things the study
+            # measures, and a refusal that looks like an error gets judged
+            # as an error.
+            st.markdown(
+                '''<div class="abstain">
+                     <div class="abstain-mark">∅</div>
+                     <div>
+                       <div class="abstain-title">No matching moment in this video</div>
+                       <div class="abstain-body">Nothing on screen answers this, so
+                         no frame is shown rather than the nearest unrelated one.
+                         The answer above comes from the transcript and the
+                         on-screen text.</div>
+                     </div>
+                   </div>''',
+                unsafe_allow_html=True,
             )
 
         # Per-answer rating, the study's main quantitative instrument.
