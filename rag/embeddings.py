@@ -311,10 +311,11 @@ def setup_embedding_model() -> tuple:
                     output_dim=out_dim,
                 )
                 Settings.embed_model = embedder
-                st.sidebar.success(
-                    f"✅ Gemini Embedding 2 ({model_id}, {out_dim}-dim)\n\n"
-                    "Multimodal: text + images in ONE space (paid)."
-                )
+                # Deliberately silent. This used to pin a green banner to the
+                # sidebar naming the model and its dimension count, which a
+                # study participant sees before anything else and which tells
+                # them nothing they can act on. Which backend is in use is
+                # reported in Settings, where someone looking for it will go.
                 return "gemini-embed-2", gwdg_client
             except ImportError as e:
                 st.sidebar.error(
@@ -336,11 +337,6 @@ def setup_embedding_model() -> tuple:
         try:
             embedder = _build_jinaclip_embedding()
             Settings.embed_model = embedder
-            st.sidebar.success(
-                "✅ Local JinaCLIP-v2 (multimodal)\n\n"
-                "Text + images in same 1024-dim space.\n"
-                "Chat/vision still via GWDG."
-            )
             return "jinaclip-v2-local", gwdg_client
         except ImportError as e:
             st.sidebar.error(
@@ -364,7 +360,6 @@ def setup_embedding_model() -> tuple:
             )
         else:
             Settings.embed_model = GWDGEmbedding(gwdg_key, gwdg_url).get()
-        st.sidebar.success("✅ Using GWDG SAIA (free academic API)")
         return "gwdg", gwdg_client
 
     # ── FALLBACK 2: Gemini ───────────────────────────────────────────
@@ -373,7 +368,6 @@ def setup_embedding_model() -> tuple:
         Settings.embed_model = GeminiEmbedding(
             model_name="models/text-embedding-004", api_key=gemini_key,
         )
-        st.sidebar.success("✅ Using Google Gemini")
         return "gemini", None
 
     # ── FALLBACK 3: Mistral ──────────────────────────────────────────
