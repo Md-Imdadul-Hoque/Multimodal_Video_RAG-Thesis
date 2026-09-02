@@ -558,21 +558,31 @@ header [data-testid="stToolbar"] {{visibility: hidden;}}
 section.main > div.block-container {{
     padding-top: 1.25rem;
     padding-bottom: 4rem;
-    max-width: 1400px;
+    max-width: 1180px;
 }}
 
 /* ─── Header bar ───────────────────────────────────────────── */
 /* The title block. Centred and given room, because it is the first
    thing on the page and it was reading as a toolbar rather than as the
    name of the thing. */
+/* A masthead, not an island. Centred over full-width content left a
+   wide empty gutter on each side at desktop widths, because the title
+   was sized to itself while everything below spanned the column. It now
+   runs the width of the content it belongs to. */
 .lab-header {{
-    text-align: center;
-    padding: 30px 22px 24px;
-    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 18px 0 16px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid {STONE_200};
 }}
+.lab-brand {{display: flex; align-items: center; gap: 14px;}}
 .lab-header .lab-logo {{
-    width: 46px; height: 46px;
-    margin: 0 auto 14px;
+    width: 42px; height: 42px;
+    flex: 0 0 42px;
     border-radius: var(--r-md);
     background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
     color: #FFFFFF;
@@ -584,32 +594,32 @@ section.main > div.block-container {{
     box-shadow: 0 6px 18px -8px rgba(67, 56, 202, .55);
 }}
 .lab-header h1.lab-title {{
-    font-size: clamp(28px, 3.4vw, 42px);
+    /* Streamlit pads h1 inside markdown by about 1.25rem top and 1rem
+       bottom, which added 36px of dead space to a masthead that should
+       be one line tall. */
+    padding: 0 !important;
+    font-size: clamp(22px, 2.2vw, 28px);
     font-weight: 800;
-    letter-spacing: -.03em;
-    line-height: 1.05;
-    margin: 0 0 8px;
+    letter-spacing: -.025em;
+    line-height: 1.1;
+    margin: 0 0 3px;
     background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
 }}
 .lab-header .lab-subtitle {{
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
     font-weight: 500;
     color: {STONE_600};
-    letter-spacing: .01em;
-    margin: 0 auto 12px;
+    margin: 0;
 }}
 .lab-header .lab-byline {{
-    font-size: var(--fs-sm);
-    color: {STONE_600};
-    opacity: .82;
-    margin-bottom: 14px;
+    font-weight: 400;
+    opacity: .72;
 }}
 .lab-header .lab-status-row {{
     display: flex;
-    justify-content: center;
     gap: 8px;
     flex-wrap: wrap;
 }}
@@ -1881,11 +1891,15 @@ def _render_header():
     st.markdown(
         f"""
         <div class="lab-header">
-            <div class="lab-logo">M</div>
-            <h1 class="lab-title">What&#39;s in That Frame</h1>
-            <div class="lab-subtitle">Multimodal video question answering</div>
-            <div class="lab-byline">
-                Master&#39;s thesis · Md. Imdadul Hoque · University of Bremen
+            <div class="lab-brand">
+                <div class="lab-logo">M</div>
+                <div>
+                    <h1 class="lab-title">What&#39;s in That Frame</h1>
+                    <div class="lab-subtitle">
+                        Multimodal video question answering
+                        <span class="lab-byline">· Master&#39;s thesis, University of Bremen</span>
+                    </div>
+                </div>
             </div>
             <div class="lab-status-row">{chips_str}</div>
         </div>
