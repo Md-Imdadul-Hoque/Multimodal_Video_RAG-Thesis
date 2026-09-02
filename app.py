@@ -1157,117 +1157,127 @@ summary:focus-visible {{
     font-size: var(--fs-xs);
     font-weight: 700;
 }}
-/* The two halves must actually meet. Streamlit puts a gap between
-   columns even at gap="small", which left a 16px channel down the
-   middle of what is meant to be a single card, and the columns size to
-   their own content, which left the two halves 19px different in
-   height. :has() lets both be fixed on the one row that needs it
-   without touching every other column on the site. */
-div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel) {{
-    gap: 0 !important;
-    align-items: stretch !important;
-}}
-div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
-    [data-testid="stVerticalBlock"] {{
-    height: 100%;
-}}
-/* The card's left face is painted on the COLUMN, not on the div inside
-   it. Streamlit wraps markdown in padded containers, so an inner div
-   settles 14px short of the column no matter how much height:100% is
-   applied down the chain, and the two halves of the card ended at
-   different heights. The column is exactly as tall as the row. */
-div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
-    > [data-testid="stColumn"]:first-child {{
-    background:
-        radial-gradient(90% 70% at 12% 6%, rgba(45,212,191,.20) 0%, transparent 60%),
-        radial-gradient(90% 80% at 92% 94%, rgba(129,140,248,.24) 0%, transparent 58%),
-        linear-gradient(158deg, #0B5E56 0%, #10504F 38%, #2A2A72 100%);
-    border: 1px solid transparent;
-    border-right: none;
-    border-radius: var(--r-md) 0 0 var(--r-md);
-    box-shadow: var(--e-3);
-    overflow: hidden;
-}}
-@media (max-width: 900px) {{
-    div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
-        > [data-testid="stColumn"]:first-child {{display: none;}}
-}}
-
-/* The right half of the card. Together with .signin-art it makes one
-   panel split down the middle, so the border is drawn on three sides
-   and the radius only on the outer corners. */
-.st-key-signinpanel {{
+/* ═══ Sign in, one tile ═════════════════════════════════════ */
+/* Brand on top, form underneath, in a single container. A split panel
+   had to keep both halves the same height, and Streamlit's wrappers
+   swallow a stubborn fourteen pixels between a column and the div
+   inside it, so the two sides never quite met however the height was
+   applied. One container cannot disagree with itself. */
+.st-key-signincard {{
     background: #FFFFFF;
     border: 1px solid {STONE_200};
-    border-left: none;
-    border-radius: 0 var(--r-md) var(--r-md) 0;
+    border-radius: var(--r-md);
     box-shadow: var(--e-3);
-    padding: 34px 38px;
-    height: 640px;
-    overflow-y: auto;
+    overflow: hidden;
+    margin-top: 24px;
+}}
+
+/* The hero bleeds to the card edges, so the card carries no padding of
+   its own and each band pads itself. */
+.signin-hero {{
+    background:
+        radial-gradient(90% 80% at 10% 8%, rgba(45,212,191,.22) 0%, transparent 62%),
+        radial-gradient(90% 90% at 94% 96%, rgba(129,140,248,.26) 0%, transparent 60%),
+        linear-gradient(140deg, #0B5E56 0%, #10504F 42%, #2A2A72 100%);
+    padding: 30px 34px 26px;
+}}
+.signin-hero .signin-eyebrow {{
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .68);
+}}
+.signin-hero h1.signin-title {{
+    font-size: clamp(28px, 3vw, 38px);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -.025em;
+    margin: 10px 0 8px;
+    color: #FFFFFF;
+}}
+.signin-hero p.signin-sub {{
+    color: rgba(255, 255, 255, .82);
+    font-size: var(--fs-base);
+    line-height: 1.55;
+    max-width: 58ch;
+    margin: 0;
+}}
+.signin-chips {{
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+}}
+.signin-chips span {{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--fs-sm);
+    color: rgba(255, 255, 255, .90);
+    background: rgba(255, 255, 255, .12);
+    border: 1px solid rgba(255, 255, 255, .22);
+    border-radius: var(--r-pill);
+    padding: 5px 12px 5px 8px;
+}}
+.signin-chips i {{
+    font-style: normal;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .22);
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
-}}
-@media (max-width: 900px) {{
-    .st-key-signinpanel {{
-        border-left: 1px solid {STONE_200};
-        border-radius: var(--r-md);
-        min-height: 0;
-    }}
+    font-size: 10px;
 }}
 
-/* The form carries its own border by default, which put a box inside a
-   box. The panel is the boundary now. */
-.st-key-signinpanel [data-testid="stForm"] {{
+.signin-formhead {{padding: 22px 34px 0;}}
+.st-key-signincard [data-testid="stForm"] {{
     border: none !important;
-    padding: 0 !important;
     background: transparent !important;
+    padding: 10px 34px 24px !important;
 }}
+.st-key-signincard [data-testid="stExpander"] {{margin: 0 34px 22px;}}
 
-/* Fields get a fill so they read as places to type rather than as gaps
-   in the panel. */
-.st-key-signinpanel input,
-.st-key-signinpanel [data-baseweb="select"] > div:first-child {{
+/* Fields read as places to type rather than as gaps in the card. */
+.st-key-signincard input,
+.st-key-signincard [data-baseweb="select"] > div:first-child {{
     background: {STONE_50} !important;
     border: 1px solid {STONE_200} !important;
     border-radius: var(--r-sm) !important;
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
                 background .15s var(--ease);
 }}
-.st-key-signinpanel input:hover,
-.st-key-signinpanel [data-baseweb="select"] > div:first-child:hover {{
+.st-key-signincard input:hover,
+.st-key-signincard [data-baseweb="select"] > div:first-child:hover {{
     border-color: {STONE_300} !important;
 }}
-.st-key-signinpanel input:focus,
-.st-key-signinpanel [data-baseweb="select"] > div:first-child:focus-within {{
+.st-key-signincard input:focus,
+.st-key-signincard [data-baseweb="select"] > div:first-child:focus-within {{
     background: #FFFFFF !important;
     border-color: {TEAL_700} !important;
     box-shadow: 0 0 0 3px {TEAL_50} !important;
 }}
-.st-key-signinpanel label p {{
+.st-key-signincard label p {{
     font-size: var(--fs-sm) !important;
     font-weight: 600 !important;
     color: {STONE_700} !important;
 }}
-
-/* Consent sits apart from the fields, because it is a decision rather
-   than another detail to fill in. */
-.st-key-signinpanel [data-testid="stCheckbox"] {{
+/* Consent is a decision, not another detail, so it sits apart. */
+.st-key-signincard [data-testid="stCheckbox"] {{
     background: {STONE_50};
     border: 1px solid {STONE_200};
     border-radius: var(--r-sm);
     padding: 11px 13px;
     margin-top: 4px;
 }}
-.st-key-signinpanel .stFormSubmitButton button {{
+.st-key-signincard .stFormSubmitButton button {{
     border-radius: var(--r-sm) !important;
     font-weight: 600 !important;
     font-size: var(--fs-base) !important;
     padding: 11px 0 !important;
     margin-top: 12px;
 }}
-.signin-form-head {{margin-bottom: 20px;}}
 
 .signin-form {{padding: 34px 32px 26px;}}
 .signin-form-title {{
@@ -1605,45 +1615,33 @@ def _signin_artwork() -> str:
 
 
 def _render_login_page():
-    """Collect who is doing this session, before anything else happens."""
-    # Streamlit cannot put its widgets inside a div we emit, so the split
-    # is built from two columns and the panel styling is applied to each
-    # half separately. The result reads as one card.
-    # gap="small" so the two halves meet. With a large gap they read as
-    # two separate things sitting near each other rather than as one card
-    # split down the middle.
-    art, form = st.columns([1.05, 1], gap="small")
+    """Collect who is doing this session, before anything else happens.
 
-    with art:
-        st.markdown(
-            f"""
-            <div class="signin-art">
-              <div>
-                <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
-                <h1 class="signin-title">What's in That Frame</h1>
-                <p class="signin-sub">
-                  Ask a video a question in your own words. Get an answer back
-                  with the exact moments it came from.
-                </p>
-                <ul class="signin-points">
-                  <li><span class="dot">✓</span> Answers cite the frames they came from</li>
-                  <li><span class="dot">✓</span> One click jumps the video to that moment</li>
-                  <li><span class="dot">✓</span> It says so when a video cannot answer you</li>
-                </ul>
-              </div>
-              {_signin_artwork()}
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    with form:
-        # Keyed so the right half can be given the other half of the card.
-        # A div from st.markdown would not enclose the form.
-        with st.container(key="signinpanel"):
+    One tile rather than two columns. A split panel has to keep both
+    halves the same height, and Streamlit's wrappers swallow a stubborn
+    fourteen pixels between a column and the div inside it, so the two
+    sides never quite met. Stacking the brand over the form makes that
+    impossible to get wrong, because there is only one container.
+    """
+    _, mid, _ = st.columns([1, 3.2, 1])
+    with mid:
+        with st.container(key="signincard"):
             st.markdown(
                 """
-                <div class="signin-form-head">
+                <div class="signin-hero">
+                  <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
+                  <h1 class="signin-title">What's in That Frame</h1>
+                  <p class="signin-sub">
+                    Ask a video a question in your own words. Get an answer
+                    back with the exact moments it came from.
+                  </p>
+                  <div class="signin-chips">
+                    <span><i>✓</i> Frames are cited</span>
+                    <span><i>✓</i> Jump to any moment</span>
+                    <span><i>✓</i> Says when it cannot answer</span>
+                  </div>
+                </div>
+                <div class="signin-formhead">
                   <div class="signin-form-title">Sign in to begin</div>
                   <p class="signin-form-note">
                     Your answers are stored under a participant code, never
