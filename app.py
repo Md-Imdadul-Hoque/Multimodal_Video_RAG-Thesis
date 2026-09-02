@@ -533,6 +533,27 @@ html, body, [class*="css"] {{
 footer {{visibility: hidden;}}
 header [data-testid="stToolbar"] {{visibility: hidden;}}
 
+/* ═══ Page ground ═══════════════════════════════════════════ */
+/* A tinted ground so the white cards sit ON something. Against a flat
+   near-white the tiles had no edge to speak of and the page read as one
+   undifferentiated sheet. The wash is anchored top-left in teal and
+   bottom-right in indigo, the same pair the titles use, kept faint
+   enough that frame thumbnails still read truthfully against it. */
+.stApp {{
+    background:
+        radial-gradient(1100px 520px at 6% -8%, rgba(13, 124, 112, .085) 0%, transparent 62%),
+        radial-gradient(1000px 560px at 96% 4%, rgba(67, 56, 202, .075) 0%, transparent 58%),
+        linear-gradient(180deg, #FBFBFD 0%, #F6F7FA 46%, #F3F5F9 100%);
+    background-attachment: fixed;
+}}
+[data-testid="stHeader"] {{background: transparent;}}
+
+/* Cards lift off that ground rather than blending into it. */
+[class*="st-key-vidcard_"],
+.lab-tabs, div[data-testid="stTabs"] {{
+    background: #FFFFFF;
+}}
+
 /* ─── Top padding tightening ───────────────────────────────── */
 section.main > div.block-container {{
     padding-top: 1.25rem;
@@ -541,15 +562,56 @@ section.main > div.block-container {{
 }}
 
 /* ─── Header bar ───────────────────────────────────────────── */
+/* The title block. Centred and given room, because it is the first
+   thing on the page and it was reading as a toolbar rather than as the
+   name of the thing. */
 .lab-header {{
-    background: #FFFFFF;
-    border: 0.5px solid {STONE_200};
+    text-align: center;
+    padding: 26px 22px 22px;
+    margin-bottom: 18px;
+}}
+.lab-header .lab-logo {{
+    width: 46px; height: 46px;
+    margin: 0 auto 14px;
     border-radius: var(--r-md);
-    padding: 14px 22px;
-    margin-bottom: 14px;
+    background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    color: #FFFFFF;
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: center;
+    font-size: var(--fs-md);
+    font-weight: 800;
+    box-shadow: 0 6px 18px -8px rgba(67, 56, 202, .55);
+}}
+.lab-header h1.lab-title {{
+    font-size: clamp(28px, 3.4vw, 42px);
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1.05;
+    margin: 0 0 8px;
+    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}}
+.lab-header .lab-subtitle {{
+    font-size: var(--fs-md);
+    color: {STONE_600};
+    max-width: 54ch;
+    margin: 0 auto 10px;
+    line-height: 1.5;
+}}
+.lab-header .lab-byline {{
+    font-size: var(--fs-sm);
+    color: {STONE_600};
+    opacity: .82;
+    margin-bottom: 14px;
+}}
+.lab-header .lab-status-row {{
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }}
 .lab-header-left {{
     display: flex; align-items: center; gap: 12px;
@@ -1789,12 +1851,13 @@ def _render_header():
     st.markdown(
         f"""
         <div class="lab-header">
-            <div class="lab-header-left">
-                <div class="lab-logo">M</div>
-                <div>
-                    <div class="lab-title">Multimodal Video QA</div>
-                    <div class="lab-subtitle">Master's thesis · Md. Imdadul Hoque · University of Bremen</div>
-                </div>
+            <div class="lab-logo">M</div>
+            <h1 class="lab-title">What&#39;s in That Frame</h1>
+            <div class="lab-subtitle">
+                Ask a video a question and get the moments the answer came from
+            </div>
+            <div class="lab-byline">
+                Master&#39;s thesis · Md. Imdadul Hoque · University of Bremen
             </div>
             <div class="lab-status-row">{chips_str}</div>
         </div>
