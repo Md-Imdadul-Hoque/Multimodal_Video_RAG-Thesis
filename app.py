@@ -78,7 +78,50 @@ def _format_answer_html(text: str) -> str:
     safe = re.sub(r"^\s{0,3}#{1,6}\s+(.+)$", r"<strong>\1</strong>",
                   safe, flags=re.MULTILINE)
     safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
-    return safe.replace("\n", "<br/>")
+
+    # Bullets and numbered items become real lists. Without this an answer
+    # listing four astronaut names rendered as four lines each opening with
+    # a literal "- ", which reads as raw text the interface failed to
+    # handle rather than as a list.
+    out, buf = [], []
+    kind = None
+
+    def flush():
+        if buf:
+            tag = "ol" if kind == "ol" else "ul"
+            items = "".join(f"<li>{x}</li>" for x in buf)
+            out.append(f'<{tag} class="answer-list">{items}</{tag}>')
+            buf.clear()
+
+    for line in safe.split("\n"):
+        bullet = re.match(r"^\s{0,4}[-*•]\s+(.+)$", line)
+        number = re.match(r"^\s{0,4}\d{1,2}[.)]\s+(.+)$", line)
+        if bullet or number:
+            want = "ol" if number else "ul"
+            if kind and want != kind:
+                flush()
+            kind = want
+            buf.append((bullet or number).group(1).strip())
+        else:
+            flush()
+            kind = None
+            out.append(line)
+    flush()
+
+    # A blank line between paragraphs becomes a break, but a blank line
+    # beside a list would add a stray gap above or below it.
+    html, prev_list = [], False
+    for chunk in out:
+        is_list = chunk.startswith("<ul") or chunk.startswith("<ol")
+        if is_list:
+            html.append(chunk)
+        elif not chunk.strip():
+            if not prev_list:
+                html.append("<br/>")
+        else:
+            html.append(chunk + "<br/>")
+        prev_list = is_list
+    return "".join(html)
 
 
 def _fmt_ts(seconds: float) -> str:
@@ -863,6 +906,10 @@ section[data-testid="stSidebar"] .lab-chip {{
 /* Each frame is a keyed container so the rank and timestamp can sit
    on the picture. st.image offers no slot for an overlay. */
 [class*="st-key-evframe_"] {{position: relative;}}
+[class*="st-key-evframe_"] {{
+    max-width: 520px;
+    margin: 0 auto;
+}}
 [class*="st-key-evframe_"] [data-testid="stImage"] img {{
     aspect-ratio: 16 / 9;
     object-fit: cover;
@@ -912,6 +959,16 @@ section[data-testid="stSidebar"] .lab-chip {{
     text-align: center;
 }}
 
+.answer-list {{
+    margin: 6px 0 10px;
+    padding-left: 22px;
+}}
+.answer-list li {{
+    margin: 3px 0;
+    line-height: 1.6;
+}}
+.answer-list li::marker {{color: {TEAL_700};}}
+
 /* ═══ Abstention ════════════════════════════════════════════ */
 .abstain {{
     display: flex;
@@ -935,6 +992,7 @@ section[data-testid="stSidebar"] .lab-chip {{
     font-size: var(--fs-md);
     color: {STONE_600};
 }}
+.abstain > div:last-child {{flex: 1 1 auto; min-width: 0;}}
 .abstain-title {{
     font-size: var(--fs-base);
     font-weight: 600;
@@ -2303,7 +2361,12 @@ def _render_session_view(catalog: dict, cat_options: list):
 
     # Top bar. The category buttons return to the library already filtered,
     # so a different kind of video is always one click away.
-    bar_cols = st.columns([2] + [1] * min(len(cat_options) - 1, 6))
+    # Narrow columns plus a trailing spacer, so the buttons sit as a
+    # compact row on the left rather than stretching edge to edge. Given
+    # equal columns Streamlit spreads seven buttons across the whole page
+    # width, which reads as a toolbar instead of as a filter.
+    n_cats = min(len(cat_options) - 1, 6)
+    bar_cols = st.columns([1.3] + [1.1] * n_cats + [max(1.0, 7.5 - n_cats)])
     with bar_cols[0]:
         if st.button("← All videos", key="back_to_library", width="stretch"):
             st.session_state.view = "library"
