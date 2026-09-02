@@ -434,18 +434,54 @@ def _suggested_questions(category: str, curated: list) -> list:
     return GENERIC_QUESTIONS
 
 
-CATEGORY_ACCENTS = {
-    "Lecture Slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
-    "Lecture_slides":         {"bg": "#DBEAFE", "fg": "#1E40AF", "label": "Lecture"},
-    "Whiteboard":             {"bg": "#FEF3C7", "fg": "#92400E", "label": "Whiteboard"},
-    "Coding Tutorial":        {"bg": "#D1FAE5", "fg": "#065F46", "label": "Coding"},
-    "Conference Talk":        {"bg": "#EDE9FE", "fg": "#5B21B6", "label": "Conference"},
-    "Cooking":                {"bg": "#FFEDD5", "fg": "#9A3412", "label": "Cooking"},
-    "Documentary / Narration": {"bg": "#E0E7FF", "fg": "#3730A3", "label": "Documentary"},
-    "Documentary":            {"bg": "#E0E7FF", "fg": "#3730A3", "label": "Documentary"},
-    "News Report":            {"bg": "#FEE2E2", "fg": "#991B1B", "label": "News"},
-    "Uploaded":               {"bg": STONE_100,  "fg": STONE_700, "label": "Custom"},
-}
+# ── Category identity ────────────────────────────────────────────
+# One colour per genre, used on the card badge, the library filter and
+# the jump bar so a category looks the same everywhere it appears.
+#
+# Keyed on a substring rather than on the exact folder name, because the
+# corpus folders are named inconsistently. "Cooking Video" and
+# "howto_cooking" are the same genre, and an exact-match table silently
+# fell through to grey for half of them.
+#
+# Hues are spread around the wheel so no two neighbours in the filter row
+# read as the same colour. Text tones are all dark enough to clear 4.5:1
+# on their own tint.
+CATEGORY_COLOURS = [
+    ("cooking",    {"bg": "#FFF0E4", "fg": "#9A3412", "line": "#F2C8A6",
+                     "icon": "🍳", "label": "Cooking"}),
+    ("documentary",{"bg": "#E9EFFF", "fg": "#3730A3", "line": "#BFCCF5",
+                     "icon": "🎬", "label": "Documentary"}),
+    ("news",       {"bg": "#FDEBEE", "fg": "#9F1239", "line": "#F1BCC5",
+                     "icon": "📰", "label": "News"}),
+    ("whiteboard", {"bg": "#FFF6DC", "fg": "#854D0E", "line": "#EFD79B",
+                     "icon": "✏️", "label": "Whiteboard"}),
+    ("conference", {"bg": "#F2EAFE", "fg": "#5B21B6", "line": "#D6C3F6",
+                     "icon": "🎤", "label": "Conference"}),
+    ("lecture",    {"bg": "#E2F1FB", "fg": "#155E75", "line": "#AED6EA",
+                     "icon": "📚", "label": "Lecture"}),
+    ("coding",     {"bg": "#E3F7EC", "fg": "#065F46", "line": "#A8DEC4",
+                     "icon": "💻", "label": "Coding"}),
+    ("science",    {"bg": "#E7F6F4", "fg": "#0F766E", "line": "#A5DAD4",
+                     "icon": "🔬", "label": "Science"}),
+]
+
+CATEGORY_FALLBACK = {"bg": "#F5F5F4", "fg": "#44403C",
+                      "line": "#E7E5E4", "icon": "🎞", "label": "Video"}
+
+
+def category_style(name: str) -> dict:
+    """Colour, icon and short label for a category, however it is spelled."""
+    key = (name or "").lower()
+    for needle, style in CATEGORY_COLOURS:
+        if needle in key:
+            return style
+    return CATEGORY_FALLBACK
+
+
+def category_slug(name: str) -> str:
+    """Stable, CSS-safe id for a category, used in Streamlit widget keys."""
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower())[:24] or "other"
+
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1004,6 +1040,38 @@ section[data-testid="stSidebar"] .lab-chip {{
     color: {STONE_600};
     line-height: 1.55;
     max-width: 62ch;
+}}
+
+/* ═══ Arrival and focus ═════════════════════════════════════ */
+/* An answer takes twenty to forty seconds, so when it lands it should
+   look like it landed rather than blink into place. The frames rise in
+   staggered by column, which also reads as their ranking order. */
+@keyframes riseIn {{
+    from {{opacity: 0; transform: translateY(8px);}}
+    to   {{opacity: 1; transform: none;}}
+}}
+[class*="st-key-evframe_"] {{animation: riseIn .34s var(--ease) both;}}
+[data-testid="stColumn"]:nth-child(2) [class*="st-key-evframe_"] {{animation-delay: .07s;}}
+[data-testid="stColumn"]:nth-child(3) [class*="st-key-evframe_"] {{animation-delay: .14s;}}
+.answer-bubble, .abstain {{animation: riseIn .28s var(--ease) both;}}
+
+/* Progress panel while the answer is being worked out. */
+[data-testid="stStatusWidget"], div[data-testid="stExpander"]:has([data-testid="stStatusWidget"]) {{
+    border-radius: var(--r-md) !important;
+}}
+
+/* Keyboard focus. The study may put someone in front of this who tabs
+   rather than clicks, and Streamlit's default ring is easy to lose. */
+button:focus-visible,
+[role="radiogroup"] label:focus-within,
+input:focus-visible,
+summary:focus-visible {{
+    outline: 2px solid {TEAL_700} !important;
+    outline-offset: 2px !important;
+}}
+
+@media (prefers-reduced-motion: reduce) {{
+    [class*="st-key-evframe_"], .answer-bubble, .abstain {{animation: none;}}
 }}
 
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
@@ -1664,9 +1732,8 @@ def _render_sidebar():
                 title = title[:47] + "…"
             st.markdown(f"**{title}**")
             if st.session_state.demo_category:
-                accent = CATEGORY_ACCENTS.get(st.session_state.demo_category, {})
-                label = accent.get("label", st.session_state.demo_category)
-                st.caption(f"Category: {label}")
+                sidebar_cat = category_style(st.session_state.demo_category)
+                st.caption(f"Category: {sidebar_cat['icon']} {sidebar_cat['label']}")
             fc = len(st.session_state.demo_frame_metadata)
             st.caption(f"{fc} frames indexed")
         else:
@@ -1721,7 +1788,7 @@ def _render_sidebar():
 def _render_video_card(video: dict, container):
     """Render one video card inside the given column container."""
     cat_key = video.get("category", "")
-    accent = CATEGORY_ACCENTS.get(cat_key, {"bg": STONE_100, "fg": STONE_700, "label": cat_key or "Other"})
+    accent = category_style(cat_key)
     is_loaded = (
         st.session_state.demo_loaded
         and st.session_state.demo_video_name == video["name"]
@@ -1757,7 +1824,7 @@ def _render_video_card(video: dict, container):
                                 color: {accent['fg']}; border-radius: 6px;
                                 display: flex; align-items: center; justify-content: center;
                                 font-size: 12px; font-weight: 500;">
-                        {accent['label']}
+                        {accent['icon']} {accent['label']}
                     </div>
                     """,
                     unsafe_allow_html=True,
@@ -1775,8 +1842,10 @@ def _render_video_card(video: dict, container):
                 <div style="display: flex; justify-content: space-between;
                             align-items: center; margin-top: 6px;">
                     <span style="background: {accent['bg']}; color: {accent['fg']};
-                                 padding: 1px 8px; border-radius: 4px;
-                                 font-size: 10px; font-weight: 600;">{accent['label']}</span>
+                                 border: 1px solid {accent['line']};
+                                 padding: 2px 9px; border-radius: var(--r-pill);
+                                 font-size: var(--fs-xs); font-weight: 600;
+                                 white-space: nowrap;">{accent['icon']} {accent['label']}</span>
                     <span style="color: {status_colour}; font-size: 11px; font-weight: 500;">
                         {status_label}
                     </span>
@@ -2309,6 +2378,38 @@ def _render_watch_and_ask():
         _render_library_view(catalog, all_videos, cat_options)
 
 
+def _category_css(cat_options: list) -> str:
+    """Per-category colour for the filter pills and the jump bar.
+
+    Emitted at render time rather than in the startup stylesheet, because
+    the colours have to bind to positions and keys that only exist once the
+    catalogue has been scanned. Filter pills are addressed by position,
+    since a radio option carries no key of its own and CSS cannot match on
+    text. Jump buttons are addressed by their widget key, which is stable.
+    """
+    rules = []
+    for i, option in enumerate(cat_options):
+        pos = i + 1
+        if option == "All":
+            continue
+        c = category_style(option)
+        rules.append(
+            f'.st-key-cat_filter div[role="radiogroup"] > label:nth-child({pos}) '
+            f'{{background:{c["bg"]} !important;'
+            f'border-color:{c["line"]} !important;color:{c["fg"]} !important;}}'
+        )
+        slug = category_slug(option)
+        rules.append(
+            f'.st-key-jumpcat_{slug} button {{background:{c["bg"]} !important;'
+            f'border-color:{c["line"]} !important;color:{c["fg"]} !important;'
+            f'font-weight:600 !important;}}'
+            f'.st-key-jumpcat_{slug} button:hover {{'
+            f'border-color:{c["fg"]} !important;'
+            f'box-shadow:var(--e-2) !important;}}'
+        )
+    return "<style>" + "".join(rules) + "</style>"
+
+
 def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     """Choose a video. Nothing else is on screen at this point."""
     st.markdown(
@@ -2324,6 +2425,7 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
         unsafe_allow_html=True,
     )
 
+    st.markdown(_category_css(cat_options), unsafe_allow_html=True)
     # Centred by CSS keyed on "cat_filter", see .st-key-cat_filter above.
     selected_cat = st.radio(
         "Category",
@@ -2357,7 +2459,8 @@ def _render_session_view(catalog: dict, cat_options: list):
     """One video, its questions, and its answers. No grid."""
     title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
-    cat_label = CATEGORY_ACCENTS.get(cat, {}).get("label", cat)
+    cat_style = category_style(cat)
+    cat_label = f"{cat_style['icon']} {cat_style['label']}"
 
     # Top bar. The category buttons return to the library already filtered,
     # so a different kind of video is always one click away.
@@ -2365,6 +2468,7 @@ def _render_session_view(catalog: dict, cat_options: list):
     # compact row on the left rather than stretching edge to edge. Given
     # equal columns Streamlit spreads seven buttons across the whole page
     # width, which reads as a toolbar instead of as a filter.
+    st.markdown(_category_css(cat_options), unsafe_allow_html=True)
     n_cats = min(len(cat_options) - 1, 6)
     bar_cols = st.columns([1.3] + [1.1] * n_cats + [max(1.0, 7.5 - n_cats)])
     with bar_cols[0]:
@@ -2374,8 +2478,10 @@ def _render_session_view(catalog: dict, cat_options: list):
             st.rerun()
     for col, option in zip(bar_cols[1:], cat_options[1:]):
         with col:
-            label = CATEGORY_ACCENTS.get(option, {}).get("label", option)
-            if st.button(label, key=f"jump_cat_{option}", width="stretch"):
+            st_ = category_style(option)
+            if st.button(f"{st_['icon']} {st_['label']}",
+                         key=f"jumpcat_{category_slug(option)}",
+                         width="stretch"):
                 st.session_state.view = "library"
                 st.session_state.selected_category = option
                 st.rerun()

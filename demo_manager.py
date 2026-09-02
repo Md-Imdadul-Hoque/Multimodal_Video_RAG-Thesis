@@ -12,6 +12,12 @@ from typing import Tuple
 
 # ── Category display names ───────────────────────────────
 FOLDER_TO_CATEGORY = {
+    # The corpus folders are named inconsistently, some with spaces and a
+    # trailing "Video" and some with underscores. Without the first two
+    # entries those two genres fell through to their raw folder name and
+    # appeared in the filter row without an icon while the others had one.
+    "cooking video": "🍳 Cooking",
+    "documentary video": "🎬 Documentary",
     "lecture_slides": "📚 Lecture Slides",
     "coding_tutorial": "💻 Coding Tutorial",
     "conference_talk": "🎤 Conference Talk",
