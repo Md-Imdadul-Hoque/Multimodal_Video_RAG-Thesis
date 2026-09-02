@@ -567,8 +567,8 @@ section.main > div.block-container {{
    name of the thing. */
 .lab-header {{
     text-align: center;
-    padding: 26px 22px 22px;
-    margin-bottom: 18px;
+    padding: 30px 22px 24px;
+    margin-bottom: 8px;
 }}
 .lab-header .lab-logo {{
     width: 46px; height: 46px;
@@ -596,10 +596,10 @@ section.main > div.block-container {{
 }}
 .lab-header .lab-subtitle {{
     font-size: var(--fs-md);
+    font-weight: 500;
     color: {STONE_600};
-    max-width: 54ch;
-    margin: 0 auto 10px;
-    line-height: 1.5;
+    letter-spacing: .01em;
+    margin: 0 auto 12px;
 }}
 .lab-header .lab-byline {{
     font-size: var(--fs-sm);
@@ -1356,16 +1356,19 @@ summary:focus-visible {{
 }}
 
 /* ═══ Centred page heading ══════════════════════════════════ */
-.page-hero {{
+/* ═══ Intake heading ════════════════════════════════════════ */
+/* Used by the background questions, the one intake step that is not
+   inside the sign in tile. */
+.intake-head {{
     text-align: center;
-    max-width: 660px;
-    margin: 10px auto 22px;
+    max-width: 620px;
+    margin: 26px auto 20px;
 }}
-.page-hero .kicker {{
+.intake-step {{
     display: inline-block;
     font-size: var(--fs-xs);
     font-weight: 700;
-    letter-spacing: .15em;
+    letter-spacing: .14em;
     text-transform: uppercase;
     color: {INDIGO_600};
     background: {INDIGO_50};
@@ -1373,33 +1376,60 @@ summary:focus-visible {{
     padding: 5px 13px;
     margin-bottom: 12px;
 }}
-.page-hero h2 {{
-    font-size: clamp(26px, 3.2vw, 38px);
+.intake-head h2 {{
+    font-size: clamp(24px, 3vw, 32px);
     font-weight: 800;
     letter-spacing: -.025em;
-    line-height: 1.08;
-    margin: 0 0 9px;
-    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: {STONE_900};
+    margin: 0 0 8px;
 }}
-.page-hero p {{
+.intake-head p {{
     color: {STONE_600};
     font-size: var(--fs-base);
     line-height: 1.55;
     margin: 0 auto;
     max-width: 52ch;
 }}
-.page-hero .count {{
-    display: inline-block;
-    margin-top: 14px;
+
+/* ═══ Section header ════════════════════════════════════════ */
+/* A working header, not a second hero. The page had two centred H1s
+   stacked with the same sentence under each, so the title of the app
+   and the title of the step were competing for the same job. The app
+   is named once, at the top. Everything below is a step, and a step
+   announces itself quietly on one line. */
+.section-head {{
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    margin: 4px 0 16px;
+    border-bottom: 1px solid {STONE_200};
+}}
+.section-lead {{display: flex; align-items: baseline; gap: 12px;}}
+.section-step {{
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: {INDIGO_600};
+    background: {INDIGO_50};
+    border-radius: var(--r-pill);
+    padding: 4px 11px;
+    white-space: nowrap;
+}}
+.section-head h2 {{
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    letter-spacing: -.018em;
+    color: {STONE_900};
+    margin: 0;
+}}
+.section-meta {{
     font-size: var(--fs-sm);
     color: {STONE_600};
-    background: {STONE_100};
-    border: 1px solid {STONE_200};
-    border-radius: var(--r-pill);
-    padding: 4px 12px;
+    white-space: nowrap;
 }}
 
 /* Centre the category filter under the centred heading.
@@ -1408,7 +1438,7 @@ summary:focus-visible {{
    never becomes its ancestor. Streamlit stamps .st-key-<key> on the
    element container, which does. */
 .st-key-cat_filter div[role="radiogroup"] {{
-    justify-content: center;
+    justify-content: flex-start;
     flex-wrap: wrap;
     gap: 4px;
 }}
@@ -1587,13 +1617,13 @@ EDUCATION_OPTIONS = ["Secondary school", "Bachelor's degree",
 def _study_intake_header(step: str, caption: str):
     """Centred heading for the second intake step.
 
-    The sign in step draws its own heading inside the split panel, so this
-    is only used once, on the background questions.
+    The sign in step carries its own heading inside its tile, so this is
+    used once, on the background questions.
     """
     st.markdown(
         f"""
-        <div class="page-hero">
-          <span class="kicker">{step}</span>
+        <div class="intake-head">
+          <span class="intake-step">{step}</span>
           <h2>A few quick questions</h2>
           <p>{caption}</p>
         </div>
@@ -1853,9 +1883,7 @@ def _render_header():
         <div class="lab-header">
             <div class="lab-logo">M</div>
             <h1 class="lab-title">What&#39;s in That Frame</h1>
-            <div class="lab-subtitle">
-                Ask a video a question and get the moments the answer came from
-            </div>
+            <div class="lab-subtitle">Multimodal video question answering</div>
             <div class="lab-byline">
                 Master&#39;s thesis · Md. Imdadul Hoque · University of Bremen
             </div>
@@ -2581,12 +2609,12 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     """Choose a video. Nothing else is on screen at this point."""
     st.markdown(
         f"""
-        <div class="page-hero">
-          <span class="kicker">Step 1 · Choose a video</span>
-          <h2>What would you like to ask?</h2>
-          <p>Pick a video, then ask anything about what is said on screen,
-             spoken aloud, or simply shown.</p>
-          <span class="count">{len(all_videos)} videos indexed</span>
+        <div class="section-head">
+          <div class="section-lead">
+            <span class="section-step">Step 1</span>
+            <h2>Choose a video</h2>
+          </div>
+          <span class="section-meta">{len(all_videos)} indexed</span>
         </div>
         """,
         unsafe_allow_html=True,
