@@ -1098,33 +1098,31 @@ summary:focus-visible {{
 }}
 .signin-art {{
     position: relative;
-    padding: 38px 34px;
+    padding: 34px 38px;
     background: transparent;
-    min-height: 560px;
+    height: 640px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: center;
+    gap: 22px;
 }}
-.signin-eyebrow {{
+.signin-art .signin-eyebrow {{
     font-size: var(--fs-xs);
     font-weight: 700;
     letter-spacing: .16em;
     text-transform: uppercase;
-    color: {INDIGO_600};
+    color: rgba(255, 255, 255, .66);
 }}
-.signin-title {{
+.signin-art h1.signin-title {{
     font-size: clamp(30px, 3.4vw, 44px);
     font-weight: 800;
     line-height: 1.04;
     letter-spacing: -.025em;
     margin: 12px 0 10px;
-    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: #FFFFFF;
 }}
-.signin-sub {{
-    color: {STONE_600};
+.signin-art p.signin-sub {{
+    color: rgba(255, 255, 255, .80);
     font-size: var(--fs-base);
     line-height: 1.55;
     max-width: 34ch;
@@ -1138,19 +1136,20 @@ summary:focus-visible {{
     flex-direction: column;
     gap: 9px;
 }}
-.signin-points li {{
+.signin-art .signin-points li {{
     display: flex;
     align-items: flex-start;
-    gap: 9px;
+    gap: 10px;
     font-size: var(--fs-sm);
-    color: {STONE_700};
+    color: rgba(255, 255, 255, .88);
 }}
 .signin-points .dot {{
-    width: 16px; height: 16px;
-    flex: 0 0 16px;
-    margin-top: 2px;
+    width: 18px; height: 18px;
+    flex: 0 0 18px;
+    margin-top: 1px;
     border-radius: 50%;
-    background: linear-gradient(135deg, {GRAD_FROM}, {GRAD_TO});
+    background: rgba(255, 255, 255, .18);
+    border: 1px solid rgba(255, 255, 255, .34);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1180,10 +1179,10 @@ div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
 div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
     > [data-testid="stColumn"]:first-child {{
     background:
-        radial-gradient(120% 90% at 8% 4%, {VIOLET_50} 0%, transparent 55%),
-        radial-gradient(110% 100% at 96% 96%, {TEAL_50} 0%, transparent 52%),
-        linear-gradient(152deg, #FBFBFE 0%, {INDIGO_50} 100%);
-    border: 1px solid {STONE_200};
+        radial-gradient(90% 70% at 12% 6%, rgba(45,212,191,.20) 0%, transparent 60%),
+        radial-gradient(90% 80% at 92% 94%, rgba(129,140,248,.24) 0%, transparent 58%),
+        linear-gradient(158deg, #0B5E56 0%, #10504F 38%, #2A2A72 100%);
+    border: 1px solid transparent;
     border-right: none;
     border-radius: var(--r-md) 0 0 var(--r-md);
     box-shadow: var(--e-3);
@@ -1203,8 +1202,12 @@ div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
     border-left: none;
     border-radius: 0 var(--r-md) var(--r-md) 0;
     box-shadow: var(--e-3);
-    padding: 38px 34px 30px;
-    min-height: 560px;
+    padding: 34px 38px;
+    height: 640px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
 }}
 @media (max-width: 900px) {{
     .st-key-signinpanel {{
@@ -1541,71 +1544,63 @@ def _signin_artwork() -> str:
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" width="420" height="300">
       <defs>
         <linearGradient id="scr" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#FFFFFF"/>
-          <stop offset="100%" stop-color="{INDIGO_50}"/>
-        </linearGradient>
-        <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="{GRAD_FROM}"/>
-          <stop offset="100%" stop-color="{GRAD_TO}"/>
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity=".14"/>
+          <stop offset="100%" stop-color="#FFFFFF" stop-opacity=".06"/>
         </linearGradient>
         <linearGradient id="vid" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#0F766E" stop-opacity=".92"/>
-          <stop offset="100%" stop-color="#4338CA" stop-opacity=".78"/>
+          <stop offset="0%" stop-color="#2DD4BF" stop-opacity=".95"/>
+          <stop offset="100%" stop-color="#818CF8" stop-opacity=".92"/>
         </linearGradient>
       </defs>
 
-      <!-- soft ambient shapes -->
-      <circle cx="356" cy="52" r="40" fill="{TEAL_50}"/>
-      <circle cx="52" cy="238" r="30" fill="{VIOLET_50}"/>
+      <circle cx="356" cy="52" r="44" fill="#FFFFFF" fill-opacity=".05"/>
+      <circle cx="50" cy="240" r="32" fill="#FFFFFF" fill-opacity=".05"/>
 
-      <!-- laptop lid -->
+      <!-- lid -->
       <rect x="46" y="34" width="328" height="196" rx="12"
-            fill="url(#scr)" stroke="{STONE_300}" stroke-width="1.5"/>
-      <rect x="46" y="34" width="328" height="26" rx="12" fill="#FFFFFF"/>
-      <rect x="46" y="48" width="328" height="12" fill="#FFFFFF"/>
-      <circle cx="66" cy="47" r="3.4" fill="#E2E0DE"/>
-      <circle cx="78" cy="47" r="3.4" fill="#E2E0DE"/>
-      <circle cx="90" cy="47" r="3.4" fill="#E2E0DE"/>
-      <line x1="46" y1="60" x2="374" y2="60" stroke="{STONE_200}" stroke-width="1.2"/>
+            fill="url(#scr)" stroke="#FFFFFF" stroke-opacity=".26" stroke-width="1.4"/>
+      <rect x="46" y="34" width="328" height="26" rx="12" fill="#FFFFFF" fill-opacity=".10"/>
+      <rect x="46" y="48" width="328" height="12" fill="#FFFFFF" fill-opacity=".10"/>
+      <circle cx="66" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
+      <circle cx="78" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
+      <circle cx="90" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
+      <line x1="46" y1="60" x2="374" y2="60" stroke="#FFFFFF" stroke-opacity=".20" stroke-width="1.2"/>
 
-      <!-- video pane with a play control -->
-      <rect x="64" y="76" width="152" height="94" rx="7" fill="url(#vid)"/>
-      <circle cx="140" cy="123" r="20" fill="#FFFFFF" fill-opacity=".92"/>
-      <path d="M134 113 L152 123 L134 133 Z" fill="{GRAD_FROM}"/>
-      <rect x="64" y="178" width="152" height="6" rx="3" fill="{STONE_200}"/>
-      <rect x="64" y="178" width="62" height="6" rx="3" fill="url(#brand)"/>
+      <!-- video pane -->
+      <rect x="64" y="76" width="152" height="94" rx="8" fill="url(#vid)"/>
+      <circle cx="140" cy="123" r="20" fill="#FFFFFF" fill-opacity=".95"/>
+      <path d="M134 113 L152 123 L134 133 Z" fill="#10504F"/>
+      <rect x="64" y="178" width="152" height="6" rx="3" fill="#FFFFFF" fill-opacity=".18"/>
+      <rect x="64" y="178" width="62" height="6" rx="3" fill="#2DD4BF"/>
 
-      <!-- answer card -->
-      <rect x="232" y="76" width="110" height="52" rx="7"
-            fill="#FFFFFF" stroke="{STONE_200}" stroke-width="1.2"/>
-      <rect x="243" y="88" width="72" height="6" rx="3" fill="url(#brand)"/>
-      <rect x="243" y="101" width="88" height="5" rx="2.5" fill="{STONE_200}"/>
-      <rect x="243" y="112" width="60" height="5" rx="2.5" fill="{STONE_200}"/>
+      <!-- answer -->
+      <rect x="232" y="76" width="110" height="52" rx="8"
+            fill="#FFFFFF" fill-opacity=".12" stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1.2"/>
+      <rect x="243" y="88" width="72" height="6" rx="3" fill="#FFFFFF" fill-opacity=".72"/>
+      <rect x="243" y="101" width="88" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".30"/>
+      <rect x="243" y="112" width="60" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".30"/>
 
-      <!-- the supporting frame, the thing the project is about -->
-      <rect x="232" y="138" width="110" height="46" rx="7"
-            fill="{TEAL_50}" stroke="{TEAL_200}" stroke-width="1.2"/>
-      <rect x="241" y="147" width="34" height="28" rx="4" fill="url(#vid)"/>
-      <rect x="283" y="150" width="50" height="5" rx="2.5" fill="{TEAL_200}"/>
-      <rect x="283" y="161" width="36" height="5" rx="2.5" fill="{TEAL_200}"/>
-      <circle cx="287" cy="174" r="2.6" fill="{GRAD_FROM}"/>
-      <rect x="294" y="172" width="26" height="4" rx="2" fill="{GRAD_FROM}" fill-opacity=".55"/>
+      <!-- the frame it came from, the thing the project is about -->
+      <rect x="232" y="138" width="110" height="46" rx="8"
+            fill="#2DD4BF" fill-opacity=".16" stroke="#2DD4BF" stroke-opacity=".55" stroke-width="1.3"/>
+      <rect x="241" y="147" width="34" height="28" rx="5" fill="url(#vid)"/>
+      <rect x="283" y="150" width="50" height="5" rx="2.5" fill="#2DD4BF" fill-opacity=".75"/>
+      <rect x="283" y="161" width="36" height="5" rx="2.5" fill="#2DD4BF" fill-opacity=".55"/>
+      <circle cx="287" cy="174" r="2.8" fill="#FFFFFF"/>
+      <rect x="294" y="172" width="26" height="4" rx="2" fill="#FFFFFF" fill-opacity=".55"/>
 
       <!-- base -->
-      <path d="M28 230 H392 L404 252 H16 Z" fill="#FFFFFF" stroke="{STONE_300}" stroke-width="1.5"/>
-      <rect x="176" y="236" width="68" height="6" rx="3" fill="{STONE_200}"/>
+      <path d="M28 230 H392 L404 252 H16 Z" fill="#FFFFFF" fill-opacity=".13"
+            stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1.3"/>
+      <rect x="176" y="236" width="68" height="6" rx="3" fill="#FFFFFF" fill-opacity=".22"/>
     </svg>
     """
-    # Handed back as a data URI rather than as inline markup. Streamlit's
-    # HTML sanitiser drops <svg> elements outright even with
-    # unsafe_allow_html, so an inline drawing silently disappears and the
-    # panel renders empty. An <img> survives.
     encoded = base64.b64encode(svg.strip().encode("utf-8")).decode("ascii")
     return (
         f'<img src="data:image/svg+xml;base64,{encoded}" '
         f'alt="A laptop showing a video with an answer and its supporting frame" '
-        f'style="width:100%;max-width:400px;height:auto;display:block;'
-        f'margin:20px auto 0;" />'
+        f'style="width:100%;max-width:320px;height:auto;display:block;'
+        f'margin:4px auto 0;" />'
     )
 
 
