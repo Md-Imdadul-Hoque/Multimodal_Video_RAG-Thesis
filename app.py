@@ -1099,11 +1099,8 @@ summary:focus-visible {{
 .signin-art {{
     position: relative;
     padding: 38px 34px;
-    background:
-        radial-gradient(120% 90% at 8% 4%, {VIOLET_50} 0%, transparent 55%),
-        radial-gradient(110% 100% at 96% 96%, {TEAL_50} 0%, transparent 52%),
-        linear-gradient(152deg, #FBFBFE 0%, {INDIGO_50} 100%);
-    border-right: 1px solid {STONE_200};
+    background: transparent;
+    min-height: 560px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1161,9 +1158,117 @@ summary:focus-visible {{
     font-size: var(--fs-xs);
     font-weight: 700;
 }}
+/* The two halves must actually meet. Streamlit puts a gap between
+   columns even at gap="small", which left a 16px channel down the
+   middle of what is meant to be a single card, and the columns size to
+   their own content, which left the two halves 19px different in
+   height. :has() lets both be fixed on the one row that needs it
+   without touching every other column on the site. */
+div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel) {{
+    gap: 0 !important;
+    align-items: stretch !important;
+}}
+div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
+    [data-testid="stVerticalBlock"] {{
+    height: 100%;
+}}
+/* The card's left face is painted on the COLUMN, not on the div inside
+   it. Streamlit wraps markdown in padded containers, so an inner div
+   settles 14px short of the column no matter how much height:100% is
+   applied down the chain, and the two halves of the card ended at
+   different heights. The column is exactly as tall as the row. */
+div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
+    > [data-testid="stColumn"]:first-child {{
+    background:
+        radial-gradient(120% 90% at 8% 4%, {VIOLET_50} 0%, transparent 55%),
+        radial-gradient(110% 100% at 96% 96%, {TEAL_50} 0%, transparent 52%),
+        linear-gradient(152deg, #FBFBFE 0%, {INDIGO_50} 100%);
+    border: 1px solid {STONE_200};
+    border-right: none;
+    border-radius: var(--r-md) 0 0 var(--r-md);
+    box-shadow: var(--e-3);
+    overflow: hidden;
+}}
+@media (max-width: 900px) {{
+    div[data-testid="stHorizontalBlock"]:has(.st-key-signinpanel)
+        > [data-testid="stColumn"]:first-child {{display: none;}}
+}}
+
+/* The right half of the card. Together with .signin-art it makes one
+   panel split down the middle, so the border is drawn on three sides
+   and the radius only on the outer corners. */
+.st-key-signinpanel {{
+    background: #FFFFFF;
+    border: 1px solid {STONE_200};
+    border-left: none;
+    border-radius: 0 var(--r-md) var(--r-md) 0;
+    box-shadow: var(--e-3);
+    padding: 38px 34px 30px;
+    min-height: 560px;
+}}
+@media (max-width: 900px) {{
+    .st-key-signinpanel {{
+        border-left: 1px solid {STONE_200};
+        border-radius: var(--r-md);
+        min-height: 0;
+    }}
+}}
+
+/* The form carries its own border by default, which put a box inside a
+   box. The panel is the boundary now. */
+.st-key-signinpanel [data-testid="stForm"] {{
+    border: none !important;
+    padding: 0 !important;
+    background: transparent !important;
+}}
+
+/* Fields get a fill so they read as places to type rather than as gaps
+   in the panel. */
+.st-key-signinpanel input,
+.st-key-signinpanel [data-baseweb="select"] > div:first-child {{
+    background: {STONE_50} !important;
+    border: 1px solid {STONE_200} !important;
+    border-radius: var(--r-sm) !important;
+    transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
+                background .15s var(--ease);
+}}
+.st-key-signinpanel input:hover,
+.st-key-signinpanel [data-baseweb="select"] > div:first-child:hover {{
+    border-color: {STONE_300} !important;
+}}
+.st-key-signinpanel input:focus,
+.st-key-signinpanel [data-baseweb="select"] > div:first-child:focus-within {{
+    background: #FFFFFF !important;
+    border-color: {TEAL_700} !important;
+    box-shadow: 0 0 0 3px {TEAL_50} !important;
+}}
+.st-key-signinpanel label p {{
+    font-size: var(--fs-sm) !important;
+    font-weight: 600 !important;
+    color: {STONE_700} !important;
+}}
+
+/* Consent sits apart from the fields, because it is a decision rather
+   than another detail to fill in. */
+.st-key-signinpanel [data-testid="stCheckbox"] {{
+    background: {STONE_50};
+    border: 1px solid {STONE_200};
+    border-radius: var(--r-sm);
+    padding: 11px 13px;
+    margin-top: 4px;
+}}
+.st-key-signinpanel .stFormSubmitButton button {{
+    border-radius: var(--r-sm) !important;
+    font-weight: 600 !important;
+    font-size: var(--fs-base) !important;
+    padding: 11px 0 !important;
+    margin-top: 12px;
+}}
+.signin-form-head {{margin-bottom: 20px;}}
+
 .signin-form {{padding: 34px 32px 26px;}}
 .signin-form-title {{
-    font-size: var(--fs-md);
+    font-size: var(--fs-lg);
     font-weight: 700;
     color: {STONE_900};
     letter-spacing: -.015em;
@@ -1509,13 +1614,15 @@ def _render_login_page():
     # Streamlit cannot put its widgets inside a div we emit, so the split
     # is built from two columns and the panel styling is applied to each
     # half separately. The result reads as one card.
-    art, form = st.columns([1.05, 1], gap="large")
+    # gap="small" so the two halves meet. With a large gap they read as
+    # two separate things sitting near each other rather than as one card
+    # split down the middle.
+    art, form = st.columns([1.05, 1], gap="small")
 
     with art:
         st.markdown(
             f"""
-            <div class="signin-art" style="border-radius:18px 0 0 18px;
-                 border:1px solid {STONE_200};border-right:none;min-height:560px;">
+            <div class="signin-art">
               <div>
                 <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
                 <h1 class="signin-title">What's in That Frame</h1>
@@ -1536,92 +1643,96 @@ def _render_login_page():
         )
 
     with form:
-        st.markdown(
-            f"""
-            <div style="padding:34px 4px 6px;">
-              <div class="signin-form-title">Sign in to begin</div>
-              <p class="signin-form-note">
-                Your answers are stored under a participant code, never under
-                your name. Anything you would rather not share, leave blank.
-              </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        with st.form("study_login", clear_on_submit=False):
-            code = st.text_input(
-                "Participant code",
-                value=st.session_state.get("study_participant", ""),
-                placeholder="P01",
-                help="Given to you by the facilitator.",
+        # Keyed so the right half can be given the other half of the card.
+        # A div from st.markdown would not enclose the form.
+        with st.container(key="signinpanel"):
+            st.markdown(
+                """
+                <div class="signin-form-head">
+                  <div class="signin-form-title">Sign in to begin</div>
+                  <p class="signin-form-note">
+                    Your answers are stored under a participant code, never
+                    under your name. Anything you would rather not share,
+                    leave blank.
+                  </p>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
-            c1, c2 = st.columns(2)
-            with c1:
-                age = st.number_input("Age", min_value=16, max_value=99,
-                                      value=None, step=1, placeholder="e.g. 27")
-            with c2:
-                gender = st.selectbox("Gender", GENDER_OPTIONS,
-                                      index=None, placeholder="Select")
-            c3, c4 = st.columns(2)
-            with c3:
-                education = st.selectbox("Highest completed education",
-                                         EDUCATION_OPTIONS,
-                                         index=None, placeholder="Select")
-            with c4:
-                field = st.text_input("Field of study or work",
-                                      placeholder="e.g. Biology, Nursing")
-
-            st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
-            consent = st.checkbox(
-                "I agree that my questions, ratings and clicks in this "
-                "session may be recorded and used, without my name, in this "
-                "Master's thesis."
-            )
-            submitted = st.form_submit_button("Continue", type="primary",
-                                              use_container_width=True)
-
-        if submitted:
-            # Only the code and consent are required. Demographics are
-            # optional on purpose, because a participant who would rather
-            # not state an age should not be blocked from taking part.
-            if not code.strip():
-                st.error("Please enter the participant code you were given.")
-            elif not consent:
-                st.error("The session cannot start without your agreement.")
-            else:
-                st.session_state.study_participant = code.strip()
-                ok = study_logger.log_participant(
-                    session_id=st.session_state.study_session_id,
-                    participant=code.strip(),
-                    condition=st.session_state.get("study_condition", "full"),
-                    age=int(age) if age else None,
-                    gender=gender or "",
-                    education=education or "",
-                    field=field.strip(),
-                    consent=True,
+            with st.form("study_login", clear_on_submit=False):
+                code = st.text_input(
+                    "Participant code",
+                    value=st.session_state.get("study_participant", ""),
+                    placeholder="P01",
+                    help="Given to you by the facilitator.",
                 )
-                if not ok:
-                    st.warning("Your details could not be fully saved. "
-                               "Tell the facilitator before continuing.")
-                st.session_state.study_stage = "background"
-                st.rerun()
+                c1, c2 = st.columns(2)
+                with c1:
+                    age = st.number_input("Age", min_value=16, max_value=99,
+                                          value=None, step=1, placeholder="e.g. 27")
+                with c2:
+                    gender = st.selectbox("Gender", GENDER_OPTIONS,
+                                          index=None, placeholder="Select")
+                c3, c4 = st.columns(2)
+                with c3:
+                    education = st.selectbox("Highest completed education",
+                                             EDUCATION_OPTIONS,
+                                             index=None, placeholder="Select")
+                with c4:
+                    field = st.text_input("Field of study or work",
+                                          placeholder="e.g. Biology, Nursing")
 
-        with st.expander("Facilitator"):
-            st.caption(
-                "Set the condition before the participant starts. Skipping "
-                "the intake is for development only, and logs the session "
-                "under the code `dev` so it can be excluded from analysis."
-            )
-            st.session_state.study_condition = st.selectbox(
-                "Condition",
-                options=["full", "no_dedup"],
-                index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
-                key="login_condition",
-            )
-            if st.button("Skip intake (development)", use_container_width=True):
-                st.session_state.study_participant = "dev"
-                st.session_state.study_stage = "app"
-                st.rerun()
+                st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
+                consent = st.checkbox(
+                    "I agree that my questions, ratings and clicks in this "
+                    "session may be recorded and used, without my name, in this "
+                    "Master's thesis."
+                )
+                submitted = st.form_submit_button("Continue", type="primary",
+                                                  use_container_width=True)
+
+            if submitted:
+                # Only the code and consent are required. Demographics are
+                # optional on purpose, because a participant who would rather
+                # not state an age should not be blocked from taking part.
+                if not code.strip():
+                    st.error("Please enter the participant code you were given.")
+                elif not consent:
+                    st.error("The session cannot start without your agreement.")
+                else:
+                    st.session_state.study_participant = code.strip()
+                    ok = study_logger.log_participant(
+                        session_id=st.session_state.study_session_id,
+                        participant=code.strip(),
+                        condition=st.session_state.get("study_condition", "full"),
+                        age=int(age) if age else None,
+                        gender=gender or "",
+                        education=education or "",
+                        field=field.strip(),
+                        consent=True,
+                    )
+                    if not ok:
+                        st.warning("Your details could not be fully saved. "
+                                   "Tell the facilitator before continuing.")
+                    st.session_state.study_stage = "background"
+                    st.rerun()
+
+            with st.expander("Facilitator"):
+                st.caption(
+                    "Set the condition before the participant starts. Skipping "
+                    "the intake is for development only, and logs the session "
+                    "under the code `dev` so it can be excluded from analysis."
+                )
+                st.session_state.study_condition = st.selectbox(
+                    "Condition",
+                    options=["full", "no_dedup"],
+                    index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
+                    key="login_condition",
+                )
+                if st.button("Skip intake (development)", use_container_width=True):
+                    st.session_state.study_participant = "dev"
+                    st.session_state.study_stage = "app"
+                    st.rerun()
 
 
 def _render_background_page():
