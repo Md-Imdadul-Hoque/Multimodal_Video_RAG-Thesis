@@ -580,6 +580,37 @@ section.main > div.block-container {{
     border-bottom: 1px solid {STONE_200};
 }}
 .lab-brand {{display: flex; align-items: center; gap: 14px;}}
+
+/* Sticky only works inside the element's own parent box, and Streamlit
+   wraps every markdown block in four nested divs about ninety pixels
+   tall, so the header could stick for ninety pixels and then left with
+   its wrapper. display:contents dissolves those boxes so the header
+   becomes a direct child of the tall vertical block and can stick for
+   the whole scroll. Scoped with :has() so no other markdown is touched. */
+[data-testid="stElementContainer"]:has(.lab-header),
+[data-testid="stMarkdown"]:has(.lab-header),
+[data-testid="stMarkdown"]:has(.lab-header) > div,
+[data-testid="stMarkdownContainer"]:has(.lab-header) {{
+    display: contents;
+}}
+
+/* The masthead follows you down the page. On a long grid of fifteen
+   cards the name of the thing, and the fact that it is online, should
+   not scroll away. Frosted rather than solid so the content reads as
+   passing underneath it. */
+.lab-header {{
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: rgba(250, 250, 252, .82);
+    backdrop-filter: saturate(180%) blur(14px);
+    -webkit-backdrop-filter: saturate(180%) blur(14px);
+}}
+@supports not (backdrop-filter: blur(1px)) {{
+    .lab-header {{background: #FAFAFC;}}
+}}
+.lab-header .lab-logo {{transition: transform .25s var(--ease);}}
+.lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
 .lab-header .lab-logo {{
     width: 42px; height: 42px;
     flex: 0 0 42px;
@@ -1144,6 +1175,103 @@ summary:focus-visible {{
 
 @media (prefers-reduced-motion: reduce) {{
     [class*="st-key-evframe_"], .answer-bubble, .abstain {{animation: none;}}
+    [class*="st-key-vidcard_"]:hover [data-testid="stImage"] img,
+    .lab-header:hover .lab-logo {{transform: none;}}
+    .stButton > button:active, .stFormSubmitButton > button:active {{transform: none;}}
+}}
+
+/* ═══ Depth and response ════════════════════════════════════ */
+/* The thumbnail grows a little inside its own frame on hover. The card
+   is a link to a video, and a still that drifts is the cheapest way to
+   say so without adding a play button that does not play anything. */
+[class*="st-key-vidcard_"] [data-testid="stImage"] {{
+    overflow: hidden;
+    border-radius: var(--r-sm);
+}}
+[class*="st-key-vidcard_"] [data-testid="stImage"] img {{
+    transition: transform .45s var(--ease);
+}}
+[class*="st-key-vidcard_"]:hover [data-testid="stImage"] img {{
+    transform: scale(1.045);
+}}
+
+/* Buttons acknowledge the press. Without it a click that starts a
+   thirty second answer feels like nothing happened. */
+.stButton > button, .stFormSubmitButton > button {{
+    transition: transform .12s var(--ease), box-shadow .15s var(--ease),
+                border-color .15s var(--ease), background .15s var(--ease);
+}}
+.stButton > button:active, .stFormSubmitButton > button:active {{
+    transform: translateY(1px);
+}}
+.stButton > button[kind="primary"], .stFormSubmitButton > button {{
+    box-shadow: 0 1px 2px rgba(15, 118, 110, .22);
+}}
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover {{
+    box-shadow: 0 6px 16px -6px rgba(15, 118, 110, .45);
+}}
+
+/* ═══ Footer ════════════════════════════════════════════════ */
+.lab-footer {{
+    margin: 56px 0 0;
+    padding-top: 30px;
+    border-top: 1px solid {STONE_200};
+    color: {STONE_600};
+    font-size: var(--fs-sm);
+}}
+.lab-footer-grid {{
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr;
+    gap: 34px;
+}}
+@media (max-width: 760px) {{
+    .lab-footer-grid {{grid-template-columns: 1fr; gap: 22px;}}
+}}
+.lab-footer-title {{
+    font-size: var(--fs-base);
+    font-weight: 700;
+    letter-spacing: -.015em;
+    margin-bottom: 6px;
+    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}}
+.lab-footer p {{margin: 0; max-width: 44ch; line-height: 1.6;}}
+.lab-footer-head {{
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: {STONE_700};
+    margin-bottom: 8px;
+}}
+.lab-footer ul {{list-style: none; margin: 0; padding: 0;}}
+.lab-footer li {{margin: 4px 0; line-height: 1.5;}}
+.lab-footer li b {{color: {STONE_900}; font-weight: 600;}}
+.lab-footer-rule {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 26px;
+    padding: 14px 0 30px;
+    border-top: 1px solid {STONE_200};
+    font-size: var(--fs-xs);
+    opacity: .9;
+}}
+.lab-footer-mark {{
+    width: 26px; height: 26px;
+    flex: 0 0 26px;
+    border-radius: var(--r-sm);
+    background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: var(--fs-xs);
+    opacity: .9;
 }}
 
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
@@ -3444,6 +3572,57 @@ def _render_settings_tab():
 # ═══════════════════════════════════════════════════════════════
 # Main
 # ═══════════════════════════════════════════════════════════════
+def _render_footer():
+    """Close the page.
+
+    Without one the content simply stops, which reads as an unfinished
+    page rather than the end of a document. It also carries the honest
+    framing: this is a research prototype being evaluated, not a product,
+    and anyone who lands on it should know that without having to ask.
+    """
+    catalog = scan_demo_videos()
+    n_videos = sum(len(v) for v in catalog.values())
+    n_genres = len(catalog)
+    n_frames = sum(
+        v.get("frame_count", 0) for group in catalog.values() for v in group
+    )
+    st.markdown(
+        f"""
+        <div class="lab-footer">
+          <div class="lab-footer-grid">
+            <div>
+              <div class="lab-footer-title">What&#39;s in That Frame</div>
+              <p>Ask a video a question in your own words and get the
+                 answer with the exact moments it came from.</p>
+            </div>
+            <div>
+              <div class="lab-footer-head">Corpus</div>
+              <ul>
+                <li><b>{n_videos}</b> videos across <b>{n_genres}</b> genres</li>
+                <li><b>{n_frames:,}</b> key frames indexed</li>
+                <li>OCR, speech and image in one space</li>
+              </ul>
+            </div>
+            <div>
+              <div class="lab-footer-head">Research</div>
+              <ul>
+                <li>Md. Imdadul Hoque</li>
+                <li>Master&#39;s thesis, 2026</li>
+                <li>University of Bremen</li>
+              </ul>
+            </div>
+          </div>
+          <div class="lab-footer-rule">
+            <span>Research prototype under evaluation. Answers are generated
+                  and can be wrong, so check the frames.</span>
+            <span class="lab-footer-mark">M</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def main():
     _init_state()
     st.markdown(_build_css(), unsafe_allow_html=True)
@@ -3478,6 +3657,8 @@ def main():
         _render_upload_tab()
     with settings_tab:
         _render_settings_tab()
+
+    _render_footer()
 
 
 if __name__ == "__main__":
