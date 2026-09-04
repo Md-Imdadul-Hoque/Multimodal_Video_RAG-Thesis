@@ -541,9 +541,10 @@ header [data-testid="stToolbar"] {{visibility: hidden;}}
    enough that frame thumbnails still read truthfully against it. */
 .stApp {{
     background:
-        radial-gradient(1100px 520px at 6% -8%, rgba(13, 124, 112, .085) 0%, transparent 62%),
-        radial-gradient(1000px 560px at 96% 4%, rgba(67, 56, 202, .075) 0%, transparent 58%),
-        linear-gradient(180deg, #FBFBFD 0%, #F6F7FA 46%, #F3F5F9 100%);
+        radial-gradient(1000px 620px at 12% -10%, rgba(13, 148, 136, .17) 0%, transparent 60%),
+        radial-gradient(900px 640px at 90% -4%, rgba(99, 102, 241, .16) 0%, transparent 58%),
+        radial-gradient(1200px 700px at 50% 108%, rgba(45, 212, 191, .10) 0%, transparent 62%),
+        linear-gradient(180deg, #F7F9FC 0%, #F1F4F9 40%, #EEF1F7 100%);
     background-attachment: fixed;
 }}
 [data-testid="stHeader"] {{background: transparent;}}
@@ -570,23 +571,22 @@ section.main > div.block-container {{
    was sized to itself while everything below spanned the column. It now
    runs the width of the content it belongs to. */
 .lab-header {{
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    flex-wrap: wrap;
-    padding: 18px 0 16px;
+    padding: 22px 0 18px;
     margin-bottom: 6px;
     border-bottom: 1px solid {STONE_200};
+    text-align: center;
 }}
-.lab-brand {{display: flex; align-items: center; gap: 14px;}}
+/* Plain block, not a column flex. As a flex column the children shrink
+   to fit rather than filling the row, so the title wrapped one or two
+   words at a time and the masthead grew to 614 pixels. Centring is the
+   header's text-align, which needs no flex at all. */
+.lab-brand {{display: block;}}
 
-/* Sticky only works inside the element's own parent box, and Streamlit
+/* Sticky only works within the element's own parent box, and Streamlit
    wraps every markdown block in four nested divs about ninety pixels
-   tall, so the header could stick for ninety pixels and then left with
-   its wrapper. display:contents dissolves those boxes so the header
-   becomes a direct child of the tall vertical block and can stick for
-   the whole scroll. Scoped with :has() so no other markdown is touched. */
+   tall, so the header stuck for ninety pixels then left with its
+   wrapper. Dissolving those boxes makes it a direct child of the tall
+   vertical block. Scoped with :has() so no other markdown is touched. */
 [data-testid="stElementContainer"]:has(.lab-header),
 [data-testid="stMarkdown"]:has(.lab-header),
 [data-testid="stMarkdown"]:has(.lab-header) > div,
@@ -594,26 +594,24 @@ section.main > div.block-container {{
     display: contents;
 }}
 
-/* The masthead follows you down the page. On a long grid of fifteen
-   cards the name of the thing, and the fact that it is online, should
-   not scroll away. Frosted rather than solid so the content reads as
-   passing underneath it. */
+/* The masthead follows you down a grid of fifteen cards, frosted rather
+   than solid so content reads as passing underneath it. */
 .lab-header {{
     position: sticky;
     top: 0;
     z-index: 60;
-    background: rgba(250, 250, 252, .82);
-    backdrop-filter: saturate(180%) blur(14px);
-    -webkit-backdrop-filter: saturate(180%) blur(14px);
+    background: rgba(247, 249, 252, .78);
+    backdrop-filter: saturate(185%) blur(16px);
+    -webkit-backdrop-filter: saturate(185%) blur(16px);
 }}
 @supports not (backdrop-filter: blur(1px)) {{
-    .lab-header {{background: #FAFAFC;}}
+    .lab-header {{background: #F5F7FB;}}
 }}
 .lab-header .lab-logo {{transition: transform .25s var(--ease);}}
 .lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
 .lab-header .lab-logo {{
-    width: 42px; height: 42px;
-    flex: 0 0 42px;
+    width: 40px; height: 40px;
+    margin: 0 auto 12px;
     border-radius: var(--r-md);
     background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
     color: #FFFFFF;
@@ -629,11 +627,11 @@ section.main > div.block-container {{
        bottom, which added 36px of dead space to a masthead that should
        be one line tall. */
     padding: 0 !important;
-    font-size: clamp(22px, 2.2vw, 28px);
+    font-size: clamp(24px, 2.6vw, 32px);
     font-weight: 800;
-    letter-spacing: -.025em;
+    letter-spacing: -.028em;
     line-height: 1.1;
-    margin: 0 0 3px;
+    margin: 0 0 4px;
     background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
     -webkit-background-clip: text;
     background-clip: text;
@@ -1006,7 +1004,7 @@ section[data-testid="stSidebar"] .lab-chip {{
 /* The card itself. It is a target, so it should behave like one. */
 [class*="st-key-vidcard_"] {{
     border-radius: var(--r-md) !important;
-    box-shadow: var(--e-1);
+    box-shadow: 0 1px 2px rgba(28,25,23,.05), 0 8px 20px -14px rgba(28,25,23,.30);
     transition: box-shadow .18s var(--ease), transform .18s var(--ease),
                 border-color .18s var(--ease);
 }}
@@ -2003,33 +2001,23 @@ def _render_background_page():
 # Header
 # ═══════════════════════════════════════════════════════════════
 def _render_header():
-    use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
-    gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
+    """The masthead.
 
-    chips_html = []
-    chips_html.append('<span class="lab-chip ok">● Online</span>')
-    if use_local:
-        chips_html.append('<span class="lab-chip">JinaCLIP-v2</span>')
-    if st.session_state.get("llm_provider") == "openai":
-        chips_html.append('<span class="lab-chip ok">⚡ OpenAI gen</span>')
-    elif gwdg_key:
-        chips_html.append('<span class="lab-chip">GWDG gen</span>')
-    chips_str = "".join(chips_html)
-
+    No status chips. Whether the backend is online and which model is
+    generating are facts for whoever is running the study, not for the
+    participant sitting in front of it, and both are already in Settings.
+    """
     st.markdown(
-        f"""
+        """
         <div class="lab-header">
             <div class="lab-brand">
                 <div class="lab-logo">M</div>
-                <div>
-                    <h1 class="lab-title">What&#39;s in That Frame</h1>
-                    <div class="lab-subtitle">
-                        Multimodal video question answering
-                        <span class="lab-byline">· Master&#39;s thesis, University of Bremen</span>
-                    </div>
+                <h1 class="lab-title">What&#39;s in That Frame</h1>
+                <div class="lab-subtitle">
+                    Multimodal video question answering
+                    <span class="lab-byline">· Master&#39;s thesis, University of Bremen</span>
                 </div>
             </div>
-            <div class="lab-status-row">{chips_str}</div>
         </div>
         """,
         unsafe_allow_html=True,
