@@ -216,9 +216,20 @@ def _emit_page_actions():
                 const main = doc.querySelector('[data-testid="stMain"]');
                 const target = {finder};
                 if (main && target) {{
+                  // The masthead is sticky at the top of this same
+                  // scroll container, so bringing a section to the
+                  // container's top edge parks it behind the band. That
+                  // is what cut the top off the video every time a
+                  // moment was played. Its height is measured rather
+                  // than hardcoded, because the title is sized with a
+                  // clamp and the band grows and shrinks with the
+                  // window, and because the intake pages have no band
+                  // at all.
+                  const band = doc.querySelector('.lab-header');
+                  const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
                   const t = target.getBoundingClientRect().top;
                   const m = main.getBoundingClientRect().top;
-                  main.scrollTop += (t - m) - 12;
+                  main.scrollTop += (t - m) - clear;
                 }} else {{
                   pending = true;
                 }}
