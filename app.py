@@ -1580,7 +1580,7 @@ summary:focus-visible {{
    announces itself quietly on one line. */
 .section-head {{
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
@@ -1588,7 +1588,8 @@ summary:focus-visible {{
     margin: 4px 0 16px;
     border-bottom: 1px solid {STONE_200};
 }}
-.section-lead {{display: flex; align-items: baseline; gap: 12px;}}
+.section-lead {{display: flex; align-items: flex-start; gap: 12px;}}
+.section-lead .section-step {{margin-top: 3px;}}
 .section-step {{
     font-size: var(--fs-xs);
     font-weight: 700;
@@ -1616,11 +1617,14 @@ summary:focus-visible {{
    you are; it does not tell a participant who has never seen the system
    what is expected of them. */
 .section-guide {{
-    font-size: var(--fs-base);
-    line-height: 1.6;
+    font-size: var(--fs-sm);
+    line-height: 1.45;
     color: {STONE_600};
-    max-width: 68ch;
-    margin: -6px 0 16px;
+    margin: 4px 0 0;
+    white-space: nowrap;
+}}
+@media (max-width: 820px) {{
+    .section-guide {{white-space: normal;}}
 }}
 
 /* Centre the category filter under the centred heading.
@@ -2747,9 +2751,13 @@ def _render_watch_and_ask():
         )
         return
 
+    # Sorted by the same running order as the filter row. Building this
+    # from the catalogue's own order left the filter reading lecture
+    # first while the grid underneath still opened with cooking, so the
+    # row and the cards disagreed about where to start.
     all_videos = []
-    for cat, vids in catalog.items():
-        for v in vids:
+    for cat in sorted(catalog.keys(), key=category_rank):
+        for v in catalog[cat]:
             v["category"] = cat
             all_videos.append(v)
 
@@ -2806,14 +2814,13 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
         <div class="section-head">
           <div class="section-lead">
             <span class="section-step">Step 1</span>
-            <h2>Choose a video</h2>
+            <div>
+              <h2>Choose a video</h2>
+              <p class="section-guide">Pick any video below to open it, or filter by kind first.</p>
+            </div>
           </div>
           <span class="section-meta">{len(all_videos)} indexed</span>
         </div>
-        <p class="section-guide">
-          Pick any video below to open it. Use the coloured filters to
-          narrow the list to one kind of video, or browse them all.
-        </p>
         """,
         unsafe_allow_html=True,
     )
@@ -2885,15 +2892,13 @@ def _render_session_view(catalog: dict, cat_options: list):
         <div class="section-head">
           <div class="section-lead">
             <span class="section-step">Step 2</span>
-            <h2>Watch and ask</h2>
+            <div>
+              <h2>Watch and ask</h2>
+              <p class="section-guide">Watch the video, then ask a question about it in your own words.</p>
+            </div>
           </div>
           <span class="section-meta">{cat_label} · {shown_title}</span>
         </div>
-        <p class="section-guide">
-          Watch as much of the video as you like, then ask a question about
-          it. Click one of the suggested questions or type your own, and the
-          answer comes back with the frames it came from.
-        </p>
         """,
         unsafe_allow_html=True,
     )
