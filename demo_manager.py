@@ -98,6 +98,46 @@ CATEGORY_QUESTIONS = {
 
 DEMO_DATA_DIR = "demo_data"
 
+# Durations are read from the video files themselves. demo_metadata.json
+# carries a "duration" field but every video was saved with "unknown" in
+# it, so the stored value cannot be trusted. Reading the header costs a
+# few milliseconds and the result is cached for the process, because the
+# catalogue is rescanned on every Streamlit rerun.
+_DURATION_CACHE = {}
+
+
+def video_duration_sec(video_path: str) -> float:
+    """Length of a video in seconds, or 0.0 when it cannot be read."""
+    if not video_path:
+        return 0.0
+    if video_path in _DURATION_CACHE:
+        return _DURATION_CACHE[video_path]
+    seconds = 0.0
+    try:
+        import cv2
+        cap = cv2.VideoCapture(video_path)
+        fps = cap.get(cv2.CAP_PROP_FPS) or 0
+        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+        cap.release()
+        if fps > 0 and frames > 0:
+            seconds = frames / fps
+    except Exception:
+        seconds = 0.0
+    _DURATION_CACHE[video_path] = seconds
+    return seconds
+
+
+def format_duration(seconds: float) -> str:
+    """Seconds as m:ss, or h:mm:ss past an hour. Empty when unknown."""
+    if not seconds or seconds <= 0:
+        return ""
+    total = int(round(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
 
 def _get_questions_for_folder(folder_name: str) -> list:
     """Get sample questions for a category folder (case-insensitive)."""
@@ -185,6 +225,7 @@ def scan_demo_videos() -> dict:
                     "sample_questions": questions,
                     "has_index": has_index,
                     "video_file": video_file,
+                    "duration_sec": video_duration_sec(video_file),
                 })
 
     return catalog

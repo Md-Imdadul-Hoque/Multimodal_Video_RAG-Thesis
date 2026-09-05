@@ -38,7 +38,7 @@ from rag.indexer import (
 )
 from rag.retriever import retrieve_context, MIN_DISPLAY_SEPARATION_SEC
 from rag.generator import ResponseGenerator
-from demo_manager import scan_demo_videos, load_demo_data
+from demo_manager import scan_demo_videos, load_demo_data, format_duration
 
 
 # Answer-generation prompt (single source of truth — used by the query
@@ -476,6 +476,24 @@ def category_style(name: str) -> dict:
         if needle in key:
             return style
     return CATEGORY_FALLBACK
+
+
+# The order genres appear in, everywhere they appear. Not alphabetical
+# and not the order the folders happen to sit in on disk. It runs from
+# the most text-heavy genre to the least, which is the axis RQ1 asks
+# about, so a participant working left to right meets the categories in
+# the order the thesis discusses them.
+CATEGORY_ORDER = ["lecture", "documentary", "conference",
+                  "news", "whiteboard", "cooking"]
+
+
+def category_rank(name: str) -> int:
+    """Position of a category in the fixed running order."""
+    key = (name or "").lower()
+    for i, needle in enumerate(CATEGORY_ORDER):
+        if needle in key:
+            return i
+    return len(CATEGORY_ORDER)
 
 
 def category_slug(name: str) -> str:
@@ -987,6 +1005,33 @@ section[data-testid="stSidebar"] .lab-chip {{
 }}
 
 /* ═══ Video cards ═══════════════════════════════════════════ */
+/* The running time sits on the thumbnail. Streamlit gives st.image no
+   slot for an overlay, so the card is positioned and the chip is placed
+   against it, with the markdown that carries it collapsed to zero height
+   so it does not push the badge row down. */
+.card-duration {{
+    position: absolute;
+    right: 10px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #FFFFFF;
+    background: rgba(20, 18, 17, .78);
+    border-radius: var(--r-pill);
+    padding: 3px 9px;
+    transform: translateY(-34px);
+    pointer-events: none;
+    z-index: 2;
+}}
+[class*="st-key-vidcard_"] [data-testid="stMarkdown"]:has(.card-duration) {{
+    height: 0;
+    overflow: visible;
+}}
+[class*="st-key-vidcard_"] [data-testid="stElementContainer"]:has(.card-duration) {{
+    position: static;
+}}
+[class*="st-key-vidcard_"] {{position: relative;}}
+
 /* Thumbnails are frames pulled straight from the videos, so they
    arrive in whatever shape the source was shot in. Measured across
    the fifteen cards that meant three aspect ratios, 1.77, 1.89 and
@@ -1566,6 +1611,16 @@ summary:focus-visible {{
     font-size: var(--fs-sm);
     color: {STONE_600};
     white-space: nowrap;
+}}
+/* One or two sentences saying what to do next. A step label names where
+   you are; it does not tell a participant who has never seen the system
+   what is expected of them. */
+.section-guide {{
+    font-size: var(--fs-base);
+    line-height: 1.6;
+    color: {STONE_600};
+    max-width: 68ch;
+    margin: -6px 0 16px;
 }}
 
 /* Centre the category filter under the centred heading.
@@ -2155,6 +2210,15 @@ def _render_video_card(video: dict, container):
                     unsafe_allow_html=True,
                 )
 
+            # Length, laid over the thumbnail the way every video player
+            # in the world puts it, so it needs no label to be understood.
+            length = format_duration(video.get("duration_sec", 0))
+            if length:
+                st.markdown(
+                    f'<span class="card-duration">{length}</span>',
+                    unsafe_allow_html=True,
+                )
+
             # Category badge + status
             status_label = "✓ Loaded" if is_loaded else (
                 "● Indexed" if video.get("has_index") else "📦 Build needed"
@@ -2689,7 +2753,7 @@ def _render_watch_and_ask():
             v["category"] = cat
             all_videos.append(v)
 
-    cat_options = ["All"] + list(catalog.keys())
+    cat_options = ["All"] + sorted(catalog.keys(), key=category_rank)
     if st.session_state.selected_category not in cat_options:
         st.session_state.selected_category = "All"
 
@@ -2746,6 +2810,10 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
           </div>
           <span class="section-meta">{len(all_videos)} indexed</span>
         </div>
+        <p class="section-guide">
+          Pick any video below to open it. Use the coloured filters to
+          narrow the list to one kind of video, or browse them all.
+        </p>
         """,
         unsafe_allow_html=True,
     )
@@ -2811,10 +2879,22 @@ def _render_session_view(catalog: dict, cat_options: list):
                 st.session_state.selected_category = option
                 st.rerun()
 
-    shown_title = title if len(title) <= 60 else title[:57] + "…"
+    shown_title = title if len(title) <= 58 else title[:55] + "…"
     st.markdown(
-        f'<div class="step-label">②  Watch & ask'
-        f'<span class="step-meta">{cat_label} · {shown_title}</span></div>',
+        f"""
+        <div class="section-head">
+          <div class="section-lead">
+            <span class="section-step">Step 2</span>
+            <h2>Watch and ask</h2>
+          </div>
+          <span class="section-meta">{cat_label} · {shown_title}</span>
+        </div>
+        <p class="section-guide">
+          Watch as much of the video as you like, then ask a question about
+          it. Click one of the suggested questions or type your own, and the
+          answer comes back with the frames it came from.
+        </p>
+        """,
         unsafe_allow_html=True,
     )
 
