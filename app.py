@@ -565,7 +565,19 @@ header [data-testid="stToolbar"] {{visibility: hidden;}}
         linear-gradient(180deg, #F7F9FC 0%, #F1F4F9 40%, #EEF1F7 100%);
     background-attachment: fixed;
 }}
-[data-testid="stHeader"] {{background: transparent;}}
+/* Streamlit's own top bar sits above everything and paints itself
+   white, which showed as a hard white rectangle in the top right corner
+   against the tinted ground. Everything it contains is developer chrome
+   that a participant has no use for. */
+[data-testid="stHeader"],
+[data-testid="stToolbar"],
+[data-testid="stToolbarActions"],
+[data-testid="stStatusWidget"] {{
+    background: transparent !important;
+    box-shadow: none !important;
+}}
+[data-testid="stDecoration"] {{display: none !important;}}
+[data-testid="stHeader"] {{height: 0 !important;}}
 
 /* Cards lift off that ground rather than blending into it. */
 [class*="st-key-vidcard_"],
@@ -612,18 +624,25 @@ section.main > div.block-container {{
     display: contents;
 }}
 
-/* The masthead follows you down a grid of fifteen cards, frosted rather
-   than solid so content reads as passing underneath it. */
+/* The masthead is its own band, not a frosted sheet of the page. Given
+   the same wash as the ground it read as empty space with a title
+   floating in it, so it takes a tint of its own, deep enough to separate
+   from the work area and light enough to keep the gradient title
+   legible. Rounded at the bottom because it is a band that ends, not a
+   page that is cut off. */
 .lab-header {{
     position: sticky;
     top: 0;
     z-index: 60;
-    background: rgba(247, 249, 252, .78);
-    backdrop-filter: saturate(185%) blur(16px);
-    -webkit-backdrop-filter: saturate(185%) blur(16px);
-}}
-@supports not (backdrop-filter: blur(1px)) {{
-    .lab-header {{background: #F5F7FB;}}
+    background:
+        radial-gradient(680px 200px at 50% -40%, rgba(45, 212, 191, .20) 0%, transparent 70%),
+        linear-gradient(180deg, #EAF1F8 0%, #E7ECF7 60%, #E4E9F5 100%);
+    border-bottom: 1px solid rgba(67, 56, 202, .14);
+    border-radius: 0 0 var(--r-md) var(--r-md);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset,
+                0 10px 24px -22px rgba(28, 25, 23, .5);
+    padding-left: 22px;
+    padding-right: 22px;
 }}
 .lab-header .lab-logo {{transition: transform .25s var(--ease);}}
 .lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
@@ -1715,7 +1734,7 @@ def _init_state():
     st.session_state.selected_category = "All"
     # "library" lists the videos, "session" holds the loaded one.
     st.session_state.view = "library"
-    st.session_state.watch_query_input = ""
+    st.session_state.query_nonce = 0
 
     # "Play this moment" — the second the player is asked to jump to,
     # consumed once by the emitted script, plus the caption it shows.
@@ -2359,6 +2378,23 @@ def _render_video_player_column():
     )
 
 
+def _query_key() -> str:
+    """Key of the question box right now.
+
+    The key carries a counter so that clearing can mint a brand new
+    widget. Removing a widget's key from session_state does not empty the
+    box, because Streamlit restores the value the browser still holds on
+    the next run, which is why the Clear button appeared to do nothing.
+    A key that has never been seen before has no stored value to restore.
+    """
+    return f"watch_query_input_{st.session_state.get('query_nonce', 0)}"
+
+
+def _clear_question_box():
+    """Empty the question box on the next run."""
+    st.session_state.query_nonce = st.session_state.get("query_nonce", 0) + 1
+
+
 def _question_submitted():
     """Fired when the question box is committed, which Enter does.
 
@@ -2366,7 +2402,7 @@ def _question_submitted():
     records that a question was entered. The body acts on it once the page
     is being drawn.
     """
-    if (st.session_state.get("watch_query_input") or "").strip():
+    if (st.session_state.get(_query_key()) or "").strip():
         st.session_state.question_entered = True
 
 
@@ -2411,7 +2447,7 @@ def _render_ask_column():
             width="stretch",
             # Default type="secondary" so it picks up the card style.
         ):
-            st.session_state.watch_query_input = sug
+            st.session_state[_query_key()] = sug
             _run_query(sug)
 
     # Spacer
@@ -2438,7 +2474,7 @@ def _render_ask_column():
     # so cannot draw the progress UI that answering needs.
     query = st.text_input(
         "Your question",
-        key="watch_query_input",
+        key=_query_key(),
         placeholder="Type a question and press Enter",
         label_visibility="collapsed",
         on_change=_question_submitted,
@@ -2462,9 +2498,7 @@ def _render_ask_column():
     entered = st.session_state.pop("question_entered", False)
 
     if cleared:
-        # The widget already exists this run, so its stored value cannot be
-        # assigned to. Removing the key lets it be recreated empty.
-        st.session_state.pop("watch_query_input", None)
+        _clear_question_box()
         st.session_state.last_response = None
         st.rerun()
     elif (ask_clicked or entered) and query and query.strip():
@@ -3130,12 +3164,11 @@ def _load_demo_video(video_info: dict):
 
             st.session_state.last_response = None
             st.session_state.last_frames = []
-            # The question box may already exist this run, because a video
-            # can be switched from inside the session view where the box is
-            # rendered above the switcher. A widget's stored value cannot be
-            # assigned to once it exists, so the key is removed instead and
-            # the box comes back empty on the rerun that follows.
-            st.session_state.pop("watch_query_input", None)
+            # A new video starts with an empty question box. The box may
+            # already exist this run, because a video can be switched from
+            # inside the session view where it is rendered above the
+            # switcher, so the box is replaced rather than assigned to.
+            _clear_question_box()
             # Different video → any previous moment caption no longer applies.
             st.session_state.play_label = ""
             # Loading a video opens its own view, which starts at the top,
