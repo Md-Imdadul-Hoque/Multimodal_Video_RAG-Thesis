@@ -329,29 +329,48 @@ st.set_page_config(
 
 
 # ═══════════════════════════════════════════════════════════════
-# Color tokens (kept in one place so they're easy to tune)
+# Colour tokens (kept in one place so they're easy to tune)
 # ═══════════════════════════════════════════════════════════════
-TEAL_700 = "#0F766E"
-TEAL_50 = "#F0FDFA"
-TEAL_200 = "#99F6E4"
-STONE_50 = "#FAFAF9"
-STONE_100 = "#F5F5F4"
-STONE_200 = "#E7E5E4"
-STONE_300 = "#D6D3D1"
-STONE_600 = "#57534E"
-STONE_700 = "#44403C"
-STONE_900 = "#1C1917"
+# One blue family, top to bottom. The previous palette ran three
+# unrelated systems at once, a teal and indigo page wash, a blue grey
+# masthead band of its own, and eight category pastels spread
+# deliberately around the wheel, so nothing dominated and nothing read
+# as chosen. Everything below is the same hue at different lightness,
+# which leaves the video frames as the only saturated thing on screen.
+#
+# Names say what a colour is for rather than what it is, because the
+# last set was called TEAL and STONE and had stopped being either.
 
-# Gradient pair used on the large titles. Teal is the product's existing
-# anchor and indigo is close enough on the wheel to blend without banding,
-# while both are dark enough to stay legible as text on white. A hue that
-# lifted toward pink read well as a picture and badly as a heading, which is
-# why the ramp stops at indigo.
-GRAD_FROM = "#0D7C70"
-GRAD_TO = "#4338CA"
-INDIGO_600 = "#4F46E5"
-INDIGO_50 = "#EEF2FF"
-VIOLET_50 = "#F5F3FF"
+# Surfaces, lightest to most recessed.
+SURFACE = "#FFFFFF"        # cards, panels, anything that holds content
+SURFACE_SOFT = "#F7FAFD"   # input fields at rest, quiet insets
+PAGE_BG = "#F4F7FB"        # the ground the cards sit on
+SURFACE_SUNK = "#E9F0F8"   # tab tracks and other recessed rails
+
+# Hairlines.
+LINE = "#CBD9EA"           # default border
+LINE_STRONG = "#A9C3DF"    # hover border, dividers that need to carry
+
+# Text. Each of these clears 4.5:1 on SURFACE and on SURFACE_SOFT.
+INK = "#0C2440"            # headings and primary text
+INK_BODY = "#2C4B6E"       # body copy, labels
+INK_MUTED = "#5B7699"      # captions, metadata, helper text
+INK_FAINT = "#8AA4C0"      # placeholders only, never body text
+
+# Brand. The masthead and the sign in hero are the two dark bands, and
+# they are the same two colours so the participant sees one identity
+# from the login screen through to the study itself.
+BRAND = "#1E3A5F"
+BRAND_DEEP = "#12314F"
+ON_BRAND = "#FFFFFF"        # text on either dark band
+ON_BRAND_MUTED = "#AFC6DE"  # secondary text on either dark band
+
+# Interactive. One accent, used for exactly one thing, the control the
+# participant is meant to touch next.
+ACCENT = "#2563EB"         # primary buttons, active tab, focus ring
+ACCENT_DARK = "#1D4ED8"    # hover and pressed
+ACCENT_LINE = "#B9D3F2"    # accent border at rest
+ACCENT_TINT = "#E7F0FC"    # accent fill behind text or an icon
 
 # Per-category accent colours used for video card thumbnails when no
 # actual thumbnail is available, and for category badges.
@@ -443,30 +462,43 @@ def _suggested_questions(category: str, curated: list) -> list:
 # "howto_cooking" are the same genre, and an exact-match table silently
 # fell through to grey for half of them.
 #
-# Hues are spread around the wheel so no two neighbours in the filter row
-# read as the same colour. Text tones are all dark enough to clear 4.5:1
-# on their own tint.
+# One hue, eight lightnesses. Eight pastels spread around the wheel gave
+# every genre its own colour, which worked as a legend and failed as a
+# page, because the filter row then held more saturation than the video
+# thumbnails underneath it. The ladder runs light to dark in the order
+# the categories are listed, so the row reads as a deliberate sequence
+# rather than as random tints, and the icon does the identifying that
+# hue used to do.
+#
+# Keyed on a substring rather than on the exact folder name, because the
+# corpus folders are named inconsistently. "Cooking Video" and
+# "howto_cooking" are the same genre, and an exact-match table silently
+# fell through to grey for half of them.
+#
+# Every fg clears 4.5:1 on its own bg.
 CATEGORY_COLOURS = [
-    ("cooking",    {"bg": "#FFF0E4", "fg": "#9A3412", "line": "#F2C8A6",
-                     "icon": "🍳", "label": "Cooking"}),
-    ("documentary",{"bg": "#E9EFFF", "fg": "#3730A3", "line": "#BFCCF5",
-                     "icon": "🎬", "label": "Documentary"}),
-    ("news",       {"bg": "#FDEBEE", "fg": "#9F1239", "line": "#F1BCC5",
-                     "icon": "📰", "label": "News"}),
-    ("whiteboard", {"bg": "#FFF6DC", "fg": "#854D0E", "line": "#EFD79B",
-                     "icon": "✏️", "label": "Whiteboard"}),
-    ("conference", {"bg": "#F2EAFE", "fg": "#5B21B6", "line": "#D6C3F6",
-                     "icon": "🎤", "label": "Conference"}),
-    ("lecture",    {"bg": "#E2F1FB", "fg": "#155E75", "line": "#AED6EA",
+    ("lecture",    {"bg": "#EDF3FA", "fg": "#12314F", "line": "#CFE0F2",
                      "icon": "📚", "label": "Lecture"}),
-    ("coding",     {"bg": "#E3F7EC", "fg": "#065F46", "line": "#A8DEC4",
+    ("documentary",{"bg": "#D8E6F5", "fg": "#12314F", "line": "#BAD1EB",
+                     "icon": "🎬", "label": "Documentary"}),
+    ("conference", {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
+                     "icon": "🎤", "label": "Conference"}),
+    ("news",       {"bg": "#ACCAE7", "fg": "#0C2440", "line": "#8EB5DD",
+                     "icon": "📰", "label": "News"}),
+    ("whiteboard", {"bg": "#96BCE0", "fg": "#0C2440", "line": "#78A7D6",
+                     "icon": "✏️", "label": "Whiteboard"}),
+    ("cooking",    {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
+                     "icon": "🍳", "label": "Cooking"}),
+    # Not in the current corpus. They take the two ends of the ladder so
+    # they stay distinguishable if a video of either kind is added.
+    ("coding",     {"bg": "#6BA1D3", "fg": "#0C2440", "line": "#4F8DC7",
                      "icon": "💻", "label": "Coding"}),
-    ("science",    {"bg": "#E7F6F4", "fg": "#0F766E", "line": "#A5DAD4",
+    ("science",    {"bg": "#F5F9FD", "fg": "#12314F", "line": "#DDE9F5",
                      "icon": "🔬", "label": "Science"}),
 ]
 
-CATEGORY_FALLBACK = {"bg": "#F5F5F4", "fg": "#44403C",
-                      "line": "#E7E5E4", "icon": "🎞", "label": "Video"}
+CATEGORY_FALLBACK = {"bg": SURFACE_SOFT, "fg": INK_BODY,
+                      "line": LINE, "icon": "🎞", "label": "Video"}
 
 
 def category_style(name: str) -> dict:
@@ -533,9 +565,12 @@ def _build_css() -> str:
 
     /* Three elevations. Resting, raised on hover, and floating for
        the one card that sits above the page. */
-    --e-1: 0 1px 2px rgba(28, 25, 23, .06);
-    --e-2: 0 6px 16px -6px rgba(28, 25, 23, .14);
-    --e-3: 0 18px 48px -28px rgba(28, 25, 23, .35);
+    /* Navy rather than the old warm near-black. A brown shadow under a
+       blue palette is the sort of thing nobody names but everybody
+       reads as slightly off. */
+    --e-1: 0 1px 2px rgba(12, 36, 64, .06);
+    --e-2: 0 6px 16px -6px rgba(12, 36, 64, .14);
+    --e-3: 0 18px 48px -28px rgba(12, 36, 64, .35);
 
     --ease: cubic-bezier(.2, .7, .3, 1);
 }}
@@ -558,12 +593,7 @@ header [data-testid="stToolbar"] {{visibility: hidden;}}
    bottom-right in indigo, the same pair the titles use, kept faint
    enough that frame thumbnails still read truthfully against it. */
 .stApp {{
-    background:
-        radial-gradient(1000px 620px at 12% -10%, rgba(13, 148, 136, .17) 0%, transparent 60%),
-        radial-gradient(900px 640px at 90% -4%, rgba(99, 102, 241, .16) 0%, transparent 58%),
-        radial-gradient(1200px 700px at 50% 108%, rgba(45, 212, 191, .10) 0%, transparent 62%),
-        linear-gradient(180deg, #F7F9FC 0%, #F1F4F9 40%, #EEF1F7 100%);
-    background-attachment: fixed;
+    background: {PAGE_BG};
 }}
 /* Streamlit's own top bar sits above everything and paints itself
    white, which showed as a hard white rectangle in the top right corner
@@ -586,24 +616,40 @@ header [data-testid="stToolbar"] {{visibility: hidden;}}
 }}
 
 /* ─── Top padding tightening ───────────────────────────────── */
-section.main > div.block-container {{
-    padding-top: 1.25rem;
+/* Streamlit renamed this container, so the old selector had stopped
+   matching and the app was running on Streamlit's default 96px top
+   padding, which is what put a strip of page ground above a masthead
+   meant to sit at the top of the window. Both selectors are kept so the
+   rule survives either version. No max-width here on purpose: the
+   content column's width is a layout decision, not a palette one, and
+   it is left as Streamlit sizes it. */
+section.main > div.block-container,
+[data-testid="stMainBlockContainer"] {{
+    padding-top: 0 !important;
     padding-bottom: 4rem;
-    max-width: 1180px;
 }}
 
-/* ─── Header bar ───────────────────────────────────────────── */
-/* The title block. Centred and given room, because it is the first
-   thing on the page and it was reading as a toolbar rather than as the
-   name of the thing. */
-/* A masthead, not an island. Centred over full-width content left a
-   wide empty gutter on each side at desktop widths, because the title
-   was sized to itself while everything below spanned the column. It now
-   runs the width of the content it belongs to. */
+/* ─── Masthead ─────────────────────────────────────────────── */
+/* Edge to edge, flush to the top, and dark. It read as a floating tile
+   before because it sat inside the 1180 pixel column with page ground
+   showing above and on both sides, carried rounded corners and a border
+   of its own, which is card grammar, and was tinted a fourth blue on a
+   page that already had three. A masthead is not a card. It is the top
+   of the page.
+
+   Full bleed without touching layout width, because 100vw counts the
+   scrollbar on Windows and overflows by seventeen pixels. A shadow
+   spread paints the band past the column edges and the clip keeps that
+   paint on its own row. */
 .lab-header {{
-    padding: 22px 0 18px;
-    margin-bottom: 6px;
-    border-bottom: 1px solid {STONE_200};
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: {BRAND};
+    box-shadow: 0 0 0 100vmax {BRAND};
+    clip-path: inset(0 -100vmax);
+    padding: 20px 0 18px;
+    margin-bottom: 18px;
     text-align: center;
 }}
 /* Plain block, not a column flex. As a flex column the children shrink
@@ -624,40 +670,19 @@ section.main > div.block-container {{
     display: contents;
 }}
 
-/* The masthead is its own band, not a frosted sheet of the page. Given
-   the same wash as the ground it read as empty space with a title
-   floating in it, so it takes a tint of its own, deep enough to separate
-   from the work area and light enough to keep the gradient title
-   legible. Rounded at the bottom because it is a band that ends, not a
-   page that is cut off. */
-.lab-header {{
-    position: sticky;
-    top: 0;
-    z-index: 60;
-    background:
-        radial-gradient(680px 200px at 50% -40%, rgba(45, 212, 191, .20) 0%, transparent 70%),
-        linear-gradient(180deg, #EAF1F8 0%, #E7ECF7 60%, #E4E9F5 100%);
-    border-bottom: 1px solid rgba(67, 56, 202, .14);
-    border-radius: 0 0 var(--r-md) var(--r-md);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset,
-                0 10px 24px -22px rgba(28, 25, 23, .5);
-    padding-left: 22px;
-    padding-right: 22px;
-}}
 .lab-header .lab-logo {{transition: transform .25s var(--ease);}}
 .lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
 .lab-header .lab-logo {{
-    width: 40px; height: 40px;
-    margin: 0 auto 12px;
+    width: 38px; height: 38px;
+    margin: 0 auto 11px;
     border-radius: var(--r-md);
-    background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    color: #FFFFFF;
+    background: {ACCENT};
+    color: {ON_BRAND};
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: var(--fs-md);
     font-weight: 800;
-    box-shadow: 0 6px 18px -8px rgba(67, 56, 202, .55);
 }}
 .lab-header h1.lab-title {{
     /* Streamlit pads h1 inside markdown by about 1.25rem top and 1rem
@@ -668,16 +693,13 @@ section.main > div.block-container {{
     font-weight: 800;
     letter-spacing: -.028em;
     line-height: 1.1;
-    margin: 0 0 4px;
-    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    margin: 0 0 5px;
+    color: {ON_BRAND};
 }}
 .lab-header .lab-subtitle {{
     font-size: var(--fs-sm);
     font-weight: 500;
-    color: {STONE_600};
+    color: {ON_BRAND_MUTED};
     margin: 0;
 }}
 .lab-header .lab-byline {{
@@ -694,17 +716,17 @@ section.main > div.block-container {{
 }}
 .lab-logo {{
     width: 30px; height: 30px;
-    background: {TEAL_700};
+    background: {ACCENT};
     border-radius: var(--r-sm);
     display: flex; align-items: center; justify-content: center;
     color: #FFFFFF; font-weight: 600; font-size: var(--fs-base);
 }}
 .lab-title {{
-    font-size: var(--fs-base); font-weight: 500; color: {STONE_900};
+    font-size: var(--fs-base); font-weight: 500; color: {INK};
     letter-spacing: -0.01em; margin: 0;
 }}
 .lab-subtitle {{
-    font-size: var(--fs-xs); color: {STONE_600}; margin: 2px 0 0 0;
+    font-size: var(--fs-xs); color: {INK_MUTED}; margin: 2px 0 0 0;
 }}
 .lab-status-row {{
     display: flex; gap: 6px; align-items: center;
@@ -714,14 +736,14 @@ section.main > div.block-container {{
     border-radius: var(--r-pill);
     font-size: var(--fs-xs);
     font-weight: 500;
-    background: {STONE_50};
-    color: {STONE_700};
-    border: 0.5px solid {STONE_200};
+    background: {SURFACE_SOFT};
+    color: {INK_BODY};
+    border: 0.5px solid {LINE};
 }}
 .lab-chip.ok {{
-    background: {TEAL_50};
-    color: {TEAL_700};
-    border-color: {TEAL_200};
+    background: {ACCENT_TINT};
+    color: {ACCENT};
+    border-color: {ACCENT_LINE};
 }}
 .lab-chip.warn {{
     background: #FEF3C7;
@@ -738,10 +760,10 @@ section.main > div.block-container {{
 .step-label {{
     font-size: var(--fs-sm);
     font-weight: 600;
-    color: {STONE_900};
+    color: {INK};
     margin: 22px 0 10px 0;
     padding-bottom: 6px;
-    border-bottom: 0.5px solid {STONE_200};
+    border-bottom: 0.5px solid {LINE};
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -749,14 +771,14 @@ section.main > div.block-container {{
 }}
 .step-label .step-meta {{
     font-size: var(--fs-xs);
-    color: {STONE_600};
+    color: {INK_MUTED};
     font-weight: 400;
     letter-spacing: 0;
 }}
 
 /* ─── Native Streamlit tabs → segmented control look ────────── */
 .stTabs [data-baseweb="tab-list"] {{
-    background: {STONE_100};
+    background: {SURFACE_SUNK};
     padding: 3px;
     border-radius: var(--r-sm);
     gap: 2px;
@@ -767,14 +789,17 @@ section.main > div.block-container {{
     padding: 0 14px !important;
     background: transparent !important;
     border-radius: var(--r-sm) !important;
-    color: {STONE_600} !important;
+    color: {INK_MUTED} !important;
     font-size: var(--fs-sm) !important;
     font-weight: 500 !important;
 }}
 .stTabs [data-baseweb="tab"][aria-selected="true"] {{
-    background: #FFFFFF !important;
-    color: {STONE_900} !important;
-    box-shadow: var(--e-1);
+    /* The accent's one job on this page is to say where you are and
+       what to press next, so the selected tab carries it rather than
+       being another white rectangle on a white rail. */
+    background: {ACCENT} !important;
+    color: {ON_BRAND} !important;
+    box-shadow: none;
 }}
 .stTabs [data-baseweb="tab-highlight"] {{display: none !important;}}
 .stTabs [data-baseweb="tab-border"] {{display: none !important;}}
@@ -785,19 +810,19 @@ div[role="radiogroup"] {{
 }}
 div[role="radiogroup"] label {{
     background: #FFFFFF !important;
-    border: 0.5px solid {STONE_300} !important;
+    border: 0.5px solid {LINE_STRONG} !important;
     border-radius: var(--r-pill) !important;
     padding: 4px 12px !important;
     margin: 0 !important;
     font-size: var(--fs-sm) !important;
-    color: {STONE_700} !important;
+    color: {INK_BODY} !important;
     cursor: pointer !important;
     transition: all 0.15s ease;
 }}
 div[role="radiogroup"] label:has(input:checked) {{
-    background: {TEAL_700} !important;
+    background: {ACCENT} !important;
     color: #FFFFFF !important;
-    border-color: {TEAL_700} !important;
+    border-color: {ACCENT} !important;
 }}
 div[role="radiogroup"] label > div:first-child {{
     display: none !important;  /* hide the radio dot itself */
@@ -812,8 +837,8 @@ div[role="radiogroup"] label > div:first-child {{
 /* Secondary (default) buttons styled as cards */
 .stButton > button[kind="secondary"] {{
     background: #FFFFFF;
-    color: {STONE_900};
-    border: 0.5px solid {STONE_200};
+    color: {INK};
+    border: 0.5px solid {LINE};
     border-radius: var(--r-sm);
     padding: 8px 12px;
     font-size: var(--fs-sm);
@@ -823,13 +848,13 @@ div[role="radiogroup"] label > div:first-child {{
     line-height: 1.4;
 }}
 .stButton > button[kind="secondary"]:hover {{
-    background: {TEAL_50};
-    border-color: {TEAL_200};
-    color: {STONE_900};
+    background: {ACCENT_TINT};
+    border-color: {ACCENT_LINE};
+    color: {INK};
 }}
 .stButton > button[kind="secondary"]:focus:not(:active) {{
-    border-color: {TEAL_700};
-    box-shadow: 0 0 0 2px {TEAL_200};
+    border-color: {ACCENT};
+    box-shadow: 0 0 0 2px {ACCENT_LINE};
 }}
 
 .stButton > button[kind="secondary"]:active {{
@@ -838,7 +863,7 @@ div[role="radiogroup"] label > div:first-child {{
 
 /* Primary buttons (Get answer, Process, etc.) — solid teal CTA */
 .stButton > button[kind="primary"] {{
-    background: {TEAL_700};
+    background: {ACCENT};
     color: #FFFFFF;
     border: none;
     border-radius: var(--r-sm);
@@ -848,15 +873,15 @@ div[role="radiogroup"] label > div:first-child {{
     transition: background 0.15s ease, box-shadow 0.15s ease;
 }}
 .stButton > button[kind="primary"]:hover {{
-    background: #115E59;
-    box-shadow: 0 1px 3px rgba(15, 118, 110, 0.25);
+    background: {ACCENT_DARK};
+    box-shadow: 0 1px 3px rgba(37, 99, 235, .25);
 }}
 .stButton > button[kind="primary"]:active {{
     transform: translateY(1px);
 }}
 .stButton > button[kind="primary"]:disabled {{
-    background: {STONE_200};
-    color: {STONE_600};
+    background: {LINE};
+    color: {INK_MUTED};
     box-shadow: none;
 }}
 
@@ -867,9 +892,9 @@ div[role="radiogroup"] label > div:first-child {{
 [class*="st-key-srcplay_"] .stButton > button,
 div[class*="st-key-play_"] button,
 div[class*="st-key-srcplay_"] button {{
-    background: {TEAL_50} !important;
-    color: {TEAL_700} !important;
-    border: 0.5px solid {TEAL_200} !important;
+    background: {ACCENT_TINT} !important;
+    color: {ACCENT} !important;
+    border: 0.5px solid {ACCENT_LINE} !important;
     font-weight: 500 !important;
     text-align: center !important;
     justify-content: center !important;
@@ -878,14 +903,14 @@ div[class*="st-key-srcplay_"] button {{
 [class*="st-key-srcplay_"] .stButton > button:hover,
 div[class*="st-key-play_"] button:hover,
 div[class*="st-key-srcplay_"] button:hover {{
-    background: {TEAL_700} !important;
+    background: {ACCENT} !important;
     color: #FFFFFF !important;
-    border-color: {TEAL_700} !important;
+    border-color: {ACCENT} !important;
 }}
 
 /* ─── Containers (borders look softer) ─────────────────────── */
 [data-testid="stVerticalBlockBorderWrapper"] {{
-    border-color: {STONE_200} !important;
+    border-color: {LINE} !important;
     border-radius: var(--r-md) !important;
 }}
 
@@ -895,10 +920,10 @@ div[class*="st-key-srcplay_"] button:hover {{
 }}
 .answer-avatar {{
     width: 28px; height: 28px;
-    background: {TEAL_50};
+    background: {ACCENT_TINT};
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    color: {TEAL_700};
+    color: {ACCENT};
     font-weight: 600; font-size: var(--fs-sm);
     flex-shrink: 0;
 }}
@@ -908,29 +933,29 @@ div[class*="st-key-srcplay_"] button:hover {{
     margin-bottom: 6px;
 }}
 .answer-label {{
-    font-size: var(--fs-xs); color: {STONE_600};
+    font-size: var(--fs-xs); color: {INK_MUTED};
 }}
 .answer-tag {{
-    background: {STONE_100};
-    color: {STONE_700};
+    background: {SURFACE_SUNK};
+    color: {INK_BODY};
     padding: 1px 7px;
     border-radius: var(--r-sm);
     font-size: var(--fs-xs);
 }}
 .answer-text {{
     font-size: var(--fs-base);
-    color: {STONE_900};
+    color: {INK};
     line-height: 1.6;
 }}
 .user-bubble {{
     display: flex; gap: 10px; align-items: flex-start;
     margin-bottom: 14px;
     padding-bottom: 14px;
-    border-bottom: 0.5px solid {STONE_200};
+    border-bottom: 0.5px solid {LINE};
 }}
 .user-avatar {{
     width: 28px; height: 28px;
-    background: {STONE_100};
+    background: {SURFACE_SUNK};
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     font-size: var(--fs-sm);
@@ -939,14 +964,14 @@ div[class*="st-key-srcplay_"] button:hover {{
 .user-content {{ flex: 1; }}
 .user-text {{
     font-size: var(--fs-sm);
-    color: {STONE_900};
+    color: {INK};
 }}
 
 /* ─── Frame caption pill ───────────────────────────────────── */
 .frame-caption {{
     display: inline-block;
-    background: {TEAL_50};
-    color: {TEAL_700};
+    background: {ACCENT_TINT};
+    color: {ACCENT};
     padding: 2px 8px;
     border-radius: var(--r-sm);
     font-size: var(--fs-xs);
@@ -961,11 +986,11 @@ div[class*="st-key-srcplay_"] button:hover {{
    a defined surface rather than sitting bare on the page. */
 [data-testid="stImage"] img {{
     border-radius: var(--r-sm);
-    border: 0.5px solid {STONE_200};
+    border: 0.5px solid {LINE};
     transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }}
 [data-testid="stImage"] img:hover {{
-    border-color: {TEAL_200};
+    border-color: {ACCENT_LINE};
     box-shadow: var(--e-2);
 }}
 [data-testid="stVideo"] video {{
@@ -984,13 +1009,13 @@ div[class*="st-key-srcplay_"] button:hover {{
 .suggest-hint-label {{
     font-size: var(--fs-xs);
     font-weight: 600;
-    color: {STONE_700};
+    color: {INK_BODY};
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }}
 .suggest-hint-desc {{
     font-size: var(--fs-xs);
-    color: {STONE_600};
+    color: {INK_MUTED};
     line-height: 1.45;
     margin: 0 0 8px 0;
 }}
@@ -1001,8 +1026,8 @@ div[class*="st-key-srcplay_"] button:hover {{
     margin-top: 8px;
 }}
 .video-meta-chip {{
-    background: {STONE_100};
-    color: {STONE_700};
+    background: {SURFACE_SUNK};
+    color: {INK_BODY};
     padding: 3px 9px;
     border-radius: var(--r-sm);
     font-size: var(--fs-xs);
@@ -1011,7 +1036,7 @@ div[class*="st-key-srcplay_"] button:hover {{
 /* ─── Sidebar look ─────────────────────────────────────────── */
 section[data-testid="stSidebar"] {{
     background: #FFFFFF;
-    border-right: 0.5px solid {STONE_200};
+    border-right: 0.5px solid {LINE};
 }}
 section[data-testid="stSidebar"] hr {{
     margin: 0.6rem 0;
@@ -1068,14 +1093,14 @@ section[data-testid="stSidebar"] .lab-chip {{
 /* The card itself. It is a target, so it should behave like one. */
 [class*="st-key-vidcard_"] {{
     border-radius: var(--r-md) !important;
-    box-shadow: 0 1px 2px rgba(28,25,23,.05), 0 8px 20px -14px rgba(28,25,23,.30);
+    box-shadow: 0 1px 2px rgba(12,36,64,.05), 0 8px 20px -14px rgba(12,36,64,.30);
     transition: box-shadow .18s var(--ease), transform .18s var(--ease),
                 border-color .18s var(--ease);
 }}
 [class*="st-key-vidcard_"]:hover {{
     box-shadow: var(--e-2);
     transform: translateY(-2px);
-    border-color: {TEAL_200} !important;
+    border-color: {ACCENT_LINE} !important;
 }}
 @media (prefers-reduced-motion: reduce) {{
     [data-testid="stVerticalBlockBorderWrapper"] {{transition: none;}}
@@ -1089,18 +1114,18 @@ section[data-testid="stSidebar"] .lab-chip {{
     gap: 10px;
     margin: 18px 0 10px;
     padding-bottom: 8px;
-    border-bottom: 1px solid {STONE_200};
+    border-bottom: 1px solid {LINE};
 }}
 .evidence-title {{
     font-size: var(--fs-xs);
     font-weight: 700;
     letter-spacing: .13em;
     text-transform: uppercase;
-    color: {INDIGO_600};
+    color: {ACCENT};
 }}
 .evidence-count {{
     font-size: var(--fs-sm);
-    color: {STONE_600};
+    color: {INK_MUTED};
     margin-left: auto;
 }}
 
@@ -1117,7 +1142,7 @@ section[data-testid="stSidebar"] .lab-chip {{
     width: 100%;
     border-radius: var(--r-sm);
     display: block;
-    border: 1px solid {STONE_200};
+    border: 1px solid {LINE};
 }}
 .frame-rank, .frame-stamp {{
     position: absolute;
@@ -1168,7 +1193,7 @@ section[data-testid="stSidebar"] .lab-chip {{
     margin: 3px 0;
     line-height: 1.6;
 }}
-.answer-list li::marker {{color: {TEAL_700};}}
+.answer-list li::marker {{color: {ACCENT};}}
 
 /* ═══ Abstention ════════════════════════════════════════════ */
 .abstain {{
@@ -1177,8 +1202,8 @@ section[data-testid="stSidebar"] .lab-chip {{
     align-items: flex-start;
     margin: 16px 0 4px;
     padding: 16px 18px;
-    background: {STONE_50};
-    border: 1px dashed {STONE_300};
+    background: {SURFACE_SOFT};
+    border: 1px dashed {LINE_STRONG};
     border-radius: var(--r-md);
 }}
 .abstain-mark {{
@@ -1186,23 +1211,23 @@ section[data-testid="stSidebar"] .lab-chip {{
     width: 32px; height: 32px;
     border-radius: 50%;
     background: #FFFFFF;
-    border: 1px solid {STONE_200};
+    border: 1px solid {LINE};
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: var(--fs-md);
-    color: {STONE_600};
+    color: {INK_MUTED};
 }}
 .abstain > div:last-child {{flex: 1 1 auto; min-width: 0;}}
 .abstain-title {{
     font-size: var(--fs-base);
     font-weight: 600;
-    color: {STONE_900};
+    color: {INK};
     margin-bottom: 3px;
 }}
 .abstain-body {{
     font-size: var(--fs-sm);
-    color: {STONE_600};
+    color: {INK_MUTED};
     line-height: 1.55;
     max-width: 62ch;
 }}
@@ -1231,7 +1256,7 @@ button:focus-visible,
 [role="radiogroup"] label:focus-within,
 input:focus-visible,
 summary:focus-visible {{
-    outline: 2px solid {TEAL_700} !important;
+    outline: 2px solid {ACCENT} !important;
     outline-offset: 2px !important;
 }}
 
@@ -1267,18 +1292,18 @@ summary:focus-visible {{
     transform: translateY(1px);
 }}
 .stButton > button[kind="primary"], .stFormSubmitButton > button {{
-    box-shadow: 0 1px 2px rgba(15, 118, 110, .22);
+    box-shadow: 0 1px 2px rgba(37, 99, 235, .22);
 }}
 .stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover {{
-    box-shadow: 0 6px 16px -6px rgba(15, 118, 110, .45);
+    box-shadow: 0 6px 16px -6px rgba(37, 99, 235, .45);
 }}
 
 /* ═══ Footer ════════════════════════════════════════════════ */
 .lab-footer {{
     margin: 56px 0 0;
     padding-top: 30px;
-    border-top: 1px solid {STONE_200};
-    color: {STONE_600};
+    border-top: 1px solid {LINE};
+    color: {INK_MUTED};
     font-size: var(--fs-sm);
 }}
 .lab-footer-grid {{
@@ -1294,10 +1319,7 @@ summary:focus-visible {{
     font-weight: 700;
     letter-spacing: -.015em;
     margin-bottom: 6px;
-    background: linear-gradient(96deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: {INK};
 }}
 .lab-footer p {{margin: 0; max-width: 44ch; line-height: 1.6;}}
 .lab-footer-head {{
@@ -1305,12 +1327,12 @@ summary:focus-visible {{
     font-weight: 700;
     letter-spacing: .13em;
     text-transform: uppercase;
-    color: {STONE_700};
+    color: {INK_BODY};
     margin-bottom: 8px;
 }}
 .lab-footer ul {{list-style: none; margin: 0; padding: 0;}}
 .lab-footer li {{margin: 4px 0; line-height: 1.5;}}
-.lab-footer li b {{color: {STONE_900}; font-weight: 600;}}
+.lab-footer li b {{color: {INK}; font-weight: 600;}}
 .lab-footer-rule {{
     display: flex;
     align-items: center;
@@ -1318,7 +1340,7 @@ summary:focus-visible {{
     gap: 16px;
     margin-top: 26px;
     padding: 14px 0 30px;
-    border-top: 1px solid {STONE_200};
+    border-top: 1px solid {LINE};
     font-size: var(--fs-xs);
     opacity: .9;
 }}
@@ -1326,8 +1348,8 @@ summary:focus-visible {{
     width: 26px; height: 26px;
     flex: 0 0 26px;
     border-radius: var(--r-sm);
-    background: linear-gradient(135deg, {GRAD_FROM} 0%, {GRAD_TO} 100%);
-    color: #FFFFFF;
+    background: {BRAND};
+    color: {ON_BRAND};
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1339,86 +1361,6 @@ summary:focus-visible {{
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
 .element-container:empty {{display: none;}}
 
-/* ═══ Sign in ═══════════════════════════════════════════════ */
-/* The intake pages get their own full-bleed treatment. A study
-   session opens on this screen, so it is the first impression the
-   participant forms of whether the thing is finished. */
-.signin-shell {{
-    display: grid;
-    grid-template-columns: 1.05fr 1fr;
-    gap: 0;
-    border: 1px solid {STONE_200};
-    border-radius: var(--r-md);
-    overflow: hidden;
-    background: #FFFFFF;
-    box-shadow: var(--e-3);
-    margin: 8px 0 22px;
-}}
-@media (max-width: 900px) {{
-    .signin-shell {{grid-template-columns: 1fr;}}
-    .signin-art {{display: none;}}
-}}
-.signin-art {{
-    position: relative;
-    padding: 34px 38px;
-    background: transparent;
-    height: 640px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 22px;
-}}
-.signin-art .signin-eyebrow {{
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .16em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, .66);
-}}
-.signin-art h1.signin-title {{
-    font-size: clamp(30px, 3.4vw, 44px);
-    font-weight: 800;
-    line-height: 1.04;
-    letter-spacing: -.025em;
-    margin: 12px 0 10px;
-    color: #FFFFFF;
-}}
-.signin-art p.signin-sub {{
-    color: rgba(255, 255, 255, .80);
-    font-size: var(--fs-base);
-    line-height: 1.55;
-    max-width: 34ch;
-    margin: 0;
-}}
-.signin-points {{
-    list-style: none;
-    padding: 0;
-    margin: 22px 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}}
-.signin-art .signin-points li {{
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    font-size: var(--fs-sm);
-    color: rgba(255, 255, 255, .88);
-}}
-.signin-points .dot {{
-    width: 18px; height: 18px;
-    flex: 0 0 18px;
-    margin-top: 1px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, .18);
-    border: 1px solid rgba(255, 255, 255, .34);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-}}
 /* ═══ Sign in, one tile ═════════════════════════════════════ */
 /* Brand on top, form underneath, in a single container. A split panel
    had to keep both halves the same height, and Streamlit's wrappers
@@ -1427,7 +1369,7 @@ summary:focus-visible {{
    applied. One container cannot disagree with itself. */
 .st-key-signincard {{
     background: #FFFFFF;
-    border: 1px solid {STONE_200};
+    border: 1px solid {LINE};
     border-radius: var(--r-md);
     box-shadow: var(--e-3);
     overflow: hidden;
@@ -1437,10 +1379,9 @@ summary:focus-visible {{
 /* The hero bleeds to the card edges, so the card carries no padding of
    its own and each band pads itself. */
 .signin-hero {{
-    background:
-        radial-gradient(90% 80% at 10% 8%, rgba(45,212,191,.22) 0%, transparent 62%),
-        radial-gradient(90% 90% at 94% 96%, rgba(129,140,248,.26) 0%, transparent 60%),
-        linear-gradient(140deg, #0B5E56 0%, #10504F 42%, #2A2A72 100%);
+    /* The same flat navy as the masthead, so a participant who signs
+       in and lands on the study sees one identity rather than two. */
+    background: {BRAND};
     padding: 30px 34px 26px;
 }}
 .signin-hero .signin-eyebrow {{
@@ -1504,31 +1445,31 @@ summary:focus-visible {{
 /* Fields read as places to type rather than as gaps in the card. */
 .st-key-signincard input,
 .st-key-signincard [data-baseweb="select"] > div:first-child {{
-    background: {STONE_50} !important;
-    border: 1px solid {STONE_200} !important;
+    background: {SURFACE_SOFT} !important;
+    border: 1px solid {LINE} !important;
     border-radius: var(--r-sm) !important;
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
                 background .15s var(--ease);
 }}
 .st-key-signincard input:hover,
 .st-key-signincard [data-baseweb="select"] > div:first-child:hover {{
-    border-color: {STONE_300} !important;
+    border-color: {LINE_STRONG} !important;
 }}
 .st-key-signincard input:focus,
 .st-key-signincard [data-baseweb="select"] > div:first-child:focus-within {{
     background: #FFFFFF !important;
-    border-color: {TEAL_700} !important;
-    box-shadow: 0 0 0 3px {TEAL_50} !important;
+    border-color: {ACCENT} !important;
+    box-shadow: 0 0 0 3px {ACCENT_TINT} !important;
 }}
 .st-key-signincard label p {{
     font-size: var(--fs-sm) !important;
     font-weight: 600 !important;
-    color: {STONE_700} !important;
+    color: {INK_BODY} !important;
 }}
 /* Consent is a decision, not another detail, so it sits apart. */
 .st-key-signincard [data-testid="stCheckbox"] {{
-    background: {STONE_50};
-    border: 1px solid {STONE_200};
+    background: {SURFACE_SOFT};
+    border: 1px solid {LINE};
     border-radius: var(--r-sm);
     padding: 11px 13px;
     margin-top: 4px;
@@ -1545,13 +1486,13 @@ summary:focus-visible {{
 .signin-form-title {{
     font-size: var(--fs-lg);
     font-weight: 700;
-    color: {STONE_900};
+    color: {INK};
     letter-spacing: -.015em;
     margin: 0 0 4px;
 }}
 .signin-form-note {{
     font-size: var(--fs-sm);
-    color: {STONE_600};
+    color: {INK_MUTED};
     margin: 0 0 4px;
 }}
 
@@ -1570,8 +1511,8 @@ summary:focus-visible {{
     font-weight: 700;
     letter-spacing: .14em;
     text-transform: uppercase;
-    color: {INDIGO_600};
-    background: {INDIGO_50};
+    color: {ACCENT};
+    background: {ACCENT_TINT};
     border-radius: var(--r-pill);
     padding: 5px 13px;
     margin-bottom: 12px;
@@ -1580,11 +1521,11 @@ summary:focus-visible {{
     font-size: clamp(24px, 3vw, 32px);
     font-weight: 800;
     letter-spacing: -.025em;
-    color: {STONE_900};
+    color: {INK};
     margin: 0 0 8px;
 }}
 .intake-head p {{
-    color: {STONE_600};
+    color: {INK_MUTED};
     font-size: var(--fs-base);
     line-height: 1.55;
     margin: 0 auto;
@@ -1605,7 +1546,7 @@ summary:focus-visible {{
     flex-wrap: wrap;
     padding-bottom: 12px;
     margin: 4px 0 16px;
-    border-bottom: 1px solid {STONE_200};
+    border-bottom: 1px solid {LINE};
 }}
 .section-lead {{display: flex; align-items: flex-start; gap: 12px;}}
 .section-lead .section-step {{margin-top: 3px;}}
@@ -1614,8 +1555,8 @@ summary:focus-visible {{
     font-weight: 700;
     letter-spacing: .13em;
     text-transform: uppercase;
-    color: {INDIGO_600};
-    background: {INDIGO_50};
+    color: {ACCENT};
+    background: {ACCENT_TINT};
     border-radius: var(--r-pill);
     padding: 4px 11px;
     white-space: nowrap;
@@ -1624,12 +1565,12 @@ summary:focus-visible {{
     font-size: var(--fs-lg);
     font-weight: 700;
     letter-spacing: -.018em;
-    color: {STONE_900};
+    color: {INK};
     margin: 0;
 }}
 .section-meta {{
     font-size: var(--fs-sm);
-    color: {STONE_600};
+    color: {INK_MUTED};
     white-space: nowrap;
 }}
 /* One or two sentences saying what to do next. A step label names where
@@ -1638,7 +1579,7 @@ summary:focus-visible {{
 .section-guide {{
     font-size: var(--fs-sm);
     line-height: 1.45;
-    color: {STONE_600};
+    color: {INK_MUTED};
     margin: 4px 0 0;
     white-space: nowrap;
 }}
@@ -1843,80 +1784,6 @@ def _study_intake_header(step: str, caption: str):
         </div>
         """,
         unsafe_allow_html=True,
-    )
-
-
-def _signin_artwork() -> str:
-    """The illustration beside the sign in form.
-
-    Drawn inline rather than loaded as a file so it themes with the palette
-    tokens above and cannot go missing when the app is copied to another
-    machine. It shows the product itself, a laptop playing a video with an
-    answer and its supporting frame beside it, because a participant about
-    to use the thing understands it faster from a picture of it than from a
-    sentence describing it.
-    """
-    svg = f"""
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" width="420" height="300">
-      <defs>
-        <linearGradient id="scr" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#FFFFFF" stop-opacity=".14"/>
-          <stop offset="100%" stop-color="#FFFFFF" stop-opacity=".06"/>
-        </linearGradient>
-        <linearGradient id="vid" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#2DD4BF" stop-opacity=".95"/>
-          <stop offset="100%" stop-color="#818CF8" stop-opacity=".92"/>
-        </linearGradient>
-      </defs>
-
-      <circle cx="356" cy="52" r="44" fill="#FFFFFF" fill-opacity=".05"/>
-      <circle cx="50" cy="240" r="32" fill="#FFFFFF" fill-opacity=".05"/>
-
-      <!-- lid -->
-      <rect x="46" y="34" width="328" height="196" rx="12"
-            fill="url(#scr)" stroke="#FFFFFF" stroke-opacity=".26" stroke-width="1.4"/>
-      <rect x="46" y="34" width="328" height="26" rx="12" fill="#FFFFFF" fill-opacity=".10"/>
-      <rect x="46" y="48" width="328" height="12" fill="#FFFFFF" fill-opacity=".10"/>
-      <circle cx="66" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
-      <circle cx="78" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
-      <circle cx="90" cy="47" r="3.2" fill="#FFFFFF" fill-opacity=".42"/>
-      <line x1="46" y1="60" x2="374" y2="60" stroke="#FFFFFF" stroke-opacity=".20" stroke-width="1.2"/>
-
-      <!-- video pane -->
-      <rect x="64" y="76" width="152" height="94" rx="8" fill="url(#vid)"/>
-      <circle cx="140" cy="123" r="20" fill="#FFFFFF" fill-opacity=".95"/>
-      <path d="M134 113 L152 123 L134 133 Z" fill="#10504F"/>
-      <rect x="64" y="178" width="152" height="6" rx="3" fill="#FFFFFF" fill-opacity=".18"/>
-      <rect x="64" y="178" width="62" height="6" rx="3" fill="#2DD4BF"/>
-
-      <!-- answer -->
-      <rect x="232" y="76" width="110" height="52" rx="8"
-            fill="#FFFFFF" fill-opacity=".12" stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1.2"/>
-      <rect x="243" y="88" width="72" height="6" rx="3" fill="#FFFFFF" fill-opacity=".72"/>
-      <rect x="243" y="101" width="88" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".30"/>
-      <rect x="243" y="112" width="60" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".30"/>
-
-      <!-- the frame it came from, the thing the project is about -->
-      <rect x="232" y="138" width="110" height="46" rx="8"
-            fill="#2DD4BF" fill-opacity=".16" stroke="#2DD4BF" stroke-opacity=".55" stroke-width="1.3"/>
-      <rect x="241" y="147" width="34" height="28" rx="5" fill="url(#vid)"/>
-      <rect x="283" y="150" width="50" height="5" rx="2.5" fill="#2DD4BF" fill-opacity=".75"/>
-      <rect x="283" y="161" width="36" height="5" rx="2.5" fill="#2DD4BF" fill-opacity=".55"/>
-      <circle cx="287" cy="174" r="2.8" fill="#FFFFFF"/>
-      <rect x="294" y="172" width="26" height="4" rx="2" fill="#FFFFFF" fill-opacity=".55"/>
-
-      <!-- base -->
-      <path d="M28 230 H392 L404 252 H16 Z" fill="#FFFFFF" fill-opacity=".13"
-            stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1.3"/>
-      <rect x="176" y="236" width="68" height="6" rx="3" fill="#FFFFFF" fill-opacity=".22"/>
-    </svg>
-    """
-    encoded = base64.b64encode(svg.strip().encode("utf-8")).decode("ascii")
-    return (
-        f'<img src="data:image/svg+xml;base64,{encoded}" '
-        f'alt="A laptop showing a video with an answer and its supporting frame" '
-        f'style="width:100%;max-width:320px;height:auto;display:block;'
-        f'margin:4px auto 0;" />'
     )
 
 
@@ -2246,7 +2113,7 @@ def _render_video_card(video: dict, container):
             status_label = "✓ Loaded" if is_loaded else (
                 "● Indexed" if video.get("has_index") else "📦 Build needed"
             )
-            status_colour = TEAL_700 if is_loaded else (
+            status_colour = ACCENT if is_loaded else (
                 "#047857" if video.get("has_index") else "#92400E"
             )
             st.markdown(
@@ -2272,7 +2139,7 @@ def _render_video_card(video: dict, container):
                 title = title[:57] + "…"
             st.markdown(
                 f'<div style="font-size: 13px; font-weight: 500; '
-                f'color: {STONE_900}; margin-top: 6px; '
+                f'color: {INK}; margin-top: 6px; '
                 f'line-height: 1.3; min-height: 34px;">{title}</div>',
                 unsafe_allow_html=True,
             )
@@ -2347,10 +2214,10 @@ def _render_video_player_column():
         # Fallback when no .mp4 is present (e.g. just-uploaded videos)
         st.markdown(
             f"""
-            <div style="aspect-ratio: 16/9; background: {STONE_100};
+            <div style="aspect-ratio: 16/9; background: {SURFACE_SUNK};
                         border-radius: 8px; display: flex;
                         align-items: center; justify-content: center;
-                        color: {STONE_600}; font-size: 12px;">
+                        color: {INK_MUTED}; font-size: 12px;">
                 Video file not available for playback
             </div>
             """,

@@ -1,9 +1,13 @@
 [theme]
-# Lab v2 — teal palette inspired by Hugging Face Spaces
-primaryColor = "#0F766E"
-backgroundColor = "#FAFAF9"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1C1917"
+# One blue family. These four feed Streamlit's own widget rendering, the
+# parts CSS cannot reach cleanly: checkbox ticks, radio dots, focus
+# rings, the spinner, and form submit buttons. They must stay in step
+# with the tokens at the top of app.py or the app shows two palettes at
+# once, which is exactly how the old teal survived a full restyle.
+primaryColor = "#2563EB"              # ACCENT
+backgroundColor = "#F4F7FB"           # PAGE_BG
+secondaryBackgroundColor = "#FFFFFF"  # SURFACE
+textColor = "#0C2440"                 # INK
 font = "sans serif"
 
 [server]
