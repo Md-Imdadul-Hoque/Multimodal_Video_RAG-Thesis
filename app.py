@@ -684,16 +684,22 @@ section.main > div.block-container,
 .lab-header .lab-logo {{transition: transform .25s var(--ease);}}
 .lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
 .lab-header .lab-logo {{
-    width: 38px; height: 38px;
-    margin: 0 auto 11px;
-    border-radius: var(--r-md);
+    /* A wordmark, so it sizes to its letters instead of being locked to
+       a 38px square. Inline-flex rather than flex because the masthead
+       centres its children with text-align, which has nothing to centre
+       when the child is a full width block. */
+    display: inline-flex;
+    height: 34px;
+    padding: 0 13px;
+    margin: 0 0 11px;
+    border-radius: var(--r-sm);
     background: {ACCENT};
     color: {ON_BRAND};
-    display: flex;
     align-items: center;
     justify-content: center;
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
     font-weight: 800;
+    letter-spacing: .09em;
 }}
 .lab-header h1.lab-title {{
     /* Streamlit pads h1 inside markdown by about 1.25rem top and 1rem
@@ -724,13 +730,6 @@ section.main > div.block-container,
 }}
 .lab-header-left {{
     display: flex; align-items: center; gap: 12px;
-}}
-.lab-logo {{
-    width: 30px; height: 30px;
-    background: {ACCENT};
-    border-radius: var(--r-sm);
-    display: flex; align-items: center; justify-content: center;
-    color: #FFFFFF; font-weight: 600; font-size: var(--fs-base);
 }}
 .lab-title {{
     font-size: var(--fs-base); font-weight: 500; color: {INK};
@@ -1356,8 +1355,10 @@ summary:focus-visible {{
     opacity: .9;
 }}
 .lab-footer-mark {{
-    width: 26px; height: 26px;
-    flex: 0 0 26px;
+    height: 24px;
+    padding: 0 9px;
+    flex: 0 0 auto;
+    letter-spacing: .09em;
     border-radius: var(--r-sm);
     background: {BRAND};
     color: {ON_BRAND};
@@ -1967,7 +1968,7 @@ def _render_header():
         """
         <div class="lab-header">
             <div class="lab-brand">
-                <div class="lab-logo">M</div>
+                <div class="lab-logo">MRAG</div>
                 <h1 class="lab-title">What&#39;s in That Frame</h1>
                 <div class="lab-subtitle">
                     Multimodal video question answering
@@ -3599,7 +3600,7 @@ def _render_footer():
           <div class="lab-footer-rule">
             <span>Research prototype under evaluation. Answers are generated
                   and can be wrong, so check the frames.</span>
-            <span class="lab-footer-mark">M</span>
+            <span class="lab-footer-mark">MRAG</span>
           </div>
         </div>
         """,
