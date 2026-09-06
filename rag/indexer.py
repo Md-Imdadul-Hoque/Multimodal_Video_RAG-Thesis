@@ -275,6 +275,20 @@ def create_multimodal_index(
         return None, None
 
 
+def _cache_resource(**kwargs):
+    """st.cache_resource when Streamlit is real, a pass through otherwise.
+
+    reindex.py and prepare_demo.py replace the streamlit module with a stub
+    so this module's st.* calls become no-ops in a plain script, and a stub
+    has no cache_resource. Reaching for it unguarded made the module fail to
+    import there, which is the exact case the stub exists to support.
+    """
+    real = getattr(st, "cache_resource", None)
+    if real is None:
+        return lambda fn: fn
+    return real(**kwargs)
+
+
 # Deserialising one saved index costs seconds, not milliseconds, and the
 # cost is almost entirely one file. Measured on School Math, 411 frames:
 #
@@ -297,7 +311,7 @@ def create_multimodal_index(
 # Keyed on the directory alone. top_k belongs to the retriever, which is
 # rebuilt per call below and costs nothing, so a settings change must not
 # throw away a loaded index.
-@st.cache_resource(show_spinner=False, max_entries=6)
+@_cache_resource(show_spinner=False, max_entries=6)
 def _load_index_cached(persist_dir: str):
     """Deserialise one saved index. Returns the index, or None."""
     chroma_path = os.path.join(persist_dir, "chroma_db")
