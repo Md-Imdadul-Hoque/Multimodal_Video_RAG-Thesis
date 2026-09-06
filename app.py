@@ -900,39 +900,39 @@ div[class*="st-key-srcplay_"] button:hover {{
    is what the study needs, because how people phrase a question
    unprompted is part of what RQ3 asks.
 
-   Keyed on the widget rather than on stTextInput, so the participant
-   code and the field of study on the login page keep their normal
-   height. The key carries a nonce that Clear increments, so the match is
-   on the prefix. */
-[class*="st-key-watch_query_input"] [data-baseweb="base-input"],
-[class*="st-key-watch_query_input"] [data-baseweb="input"] {{
-    min-height: 58px;
+   Keyed on the widget rather than on stTextArea, so nothing else on the
+   page changes height. The key carries a nonce that Clear increments, so
+   the match is on the prefix. */
+[class*="st-key-watch_query_input"] textarea {{
+    min-height: 88px;
+    padding: 14px !important;
+    font-size: var(--fs-base) !important;
+    line-height: 1.5;
+    resize: vertical;
 }}
-/* And a visible edge. Streamlit gives the box a white border on a white
-   fill, which at the old height still read as a field because it was
-   small and sat under a label. Taller, an edgeless white rectangle on a
-   near-white card reads as blank space with a placeholder floating in
-   it. */
-[class*="st-key-watch_query_input"] [data-baseweb="input"] {{
+/* Streamlit gives the box a white border on a white fill, which passed
+   while it was small and sat under its own label. Taller, an edgeless
+   white rectangle on a near-white card reads as blank space with a
+   placeholder floating in it. */
+[class*="st-key-watch_query_input"] [data-baseweb="textarea"],
+[class*="st-key-watch_query_input"] [data-baseweb="base-input"] {{
     background: {SURFACE} !important;
     border: 1px solid {LINE} !important;
     border-radius: var(--r-sm) !important;
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
 }}
-[class*="st-key-watch_query_input"] [data-baseweb="input"]:hover {{
+[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:hover {{
     border-color: {LINE_STRONG} !important;
 }}
-[class*="st-key-watch_query_input"] [data-baseweb="input"]:focus-within {{
+[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:focus-within {{
     border-color: {ACCENT} !important;
     box-shadow: 0 0 0 3px {ACCENT_TINT} !important;
 }}
-[class*="st-key-watch_query_input"] input {{
-    min-height: 58px;
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-    padding-left: 14px !important;
-    font-size: var(--fs-base) !important;
-    line-height: 58px;
+/* Streamlit's own hint under a text area says Ctrl+Enter, which is still
+   true but is not the instruction this box gives. The placeholder names
+   both keys, so a second, different answer underneath only competes. */
+[class*="st-key-watch_query_input"] [data-testid="InputInstructions"] {{
+    display: none !important;
 }}
 
 /* ─── Dropdowns are dropdowns, not text fields ─────────────── */
@@ -2407,6 +2407,55 @@ def _clear_question_box():
     st.session_state.query_nonce = st.session_state.get("query_nonce", 0) + 1
 
 
+def _install_enter_to_submit():
+    """Make Enter submit the question box and Shift+Enter open a new line.
+
+    A text area treats Enter as a newline, which is right for Shift+Enter
+    and wrong for Enter on a box whose whole purpose is one question. There
+    is no Streamlit option for this, so the key is caught in the browser.
+
+    Enter is turned into Ctrl+Enter, which Streamlit already treats as
+    "apply" on a text area. Blur was the obvious alternative and it does not
+    work: the box loses focus and the value is not committed, so the
+    on_change callback never fires and the question is silently dropped.
+    Measured both ways before choosing.
+
+    The listener is delegated from the document and installed once per page
+    load rather than once per run. Streamlit rebuilds the textarea on every
+    rerun, so a listener bound to the element itself would be lost, and one
+    added per run would stack up.
+    """
+    components.html(
+        """
+        <script>
+          (function () {
+            const doc = window.parent.document;
+            if (doc.__mrag_enter_submit) { return; }
+            doc.__mrag_enter_submit = true;
+            doc.addEventListener("keydown", function (e) {
+              // Shift+Enter is a new line, and is left alone. The ctrl and
+              // meta guard also stops the synthetic event below from
+              // coming back round and recursing.
+              if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey) {
+                return;
+              }
+              const el = e.target;
+              if (!el || el.tagName !== "TEXTAREA") { return; }
+              if (!el.closest('[class*="st-key-watch_query_input"]')) { return; }
+              e.preventDefault();
+              e.stopPropagation();
+              el.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "Enter", code: "Enter", keyCode: 13, which: 13,
+                ctrlKey: true, bubbles: true, cancelable: true
+              }));
+            }, true);
+          })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def _question_submitted():
     """Fired when the question box is committed, which Enter does.
 
@@ -2476,21 +2525,26 @@ def _render_ask_column():
         unsafe_allow_html=True,
     )
 
-    # Form so that Enter submits. A single-line input is used rather than a
-    # text area because Enter inserts a newline in a text area, which is the
-    # behaviour the review asked to change.
-    # Enter submits through the on_change callback rather than through a
-    # form. A form looked like the natural choice, but its submit button
-    # did not fire on Enter in testing, whereas on_change does. The callback
-    # only raises a flag, because it runs before the rest of the script and
-    # so cannot draw the progress UI that answering needs.
-    query = st.text_input(
+    # A text area, so a long question can wrap and Shift+Enter can open a
+    # new line. A single-line input was used before, which meant Shift+Enter
+    # had nowhere to put a newline and fell through to submitting, and a
+    # question longer than the box scrolled sideways out of sight.
+    #
+    # Enter on its own still submits. Nothing in Streamlit does that for a
+    # text area, so _install_enter_to_submit below intercepts the key in the
+    # browser. Commit happens through the on_change callback, which fires on
+    # blur. The callback only raises a flag, because widget callbacks run
+    # before the script body and so cannot draw the progress UI that
+    # answering needs.
+    query = st.text_area(
         "Your question",
         key=_query_key(),
-        placeholder="Type a question and press Enter",
+        height=88,
+        placeholder="Type a question and press Enter. Shift and Enter for a new line.",
         label_visibility="collapsed",
         on_change=_question_submitted,
     )
+    _install_enter_to_submit()
 
     # The button is never disabled. Streamlit only learns the typed text
     # when the box commits, so a button disabled on the previous run's value
