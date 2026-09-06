@@ -68,3 +68,7 @@ httpx==0.28.1
 yt-dlp
 IPython
 openpyxl
+
+# Documentation only. docs/make_pdf.py turns the guides in docs/ into PDFs,
+# and there is no LaTeX engine on this machine so pandoc cannot do it.
+reportlab>=4.0

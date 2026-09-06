@@ -13,20 +13,26 @@ survives a database that will not open. `analyze_study.py` rebuilds the
 database from the text file when the database is missing, so **a delete has to
 touch both** or the deleted rows come back. `study_data.py` always does both.
 
+Everything below assumes you are in the project folder, `D:\RAG_openai_gemini`.
+
 ---
 
-## Three ways to look at it
+# SHOW
 
-### 1. Quickest — what is in there right now
+## The fastest look
 
 ```bash
 venv/Scripts/python.exe study_data.py
 ```
 
-Row counts per table. Add `--show` for every answer with its ratings, or
-`--show P01` for one participant.
+Row counts per table, then one line per participant. Two more forms:
 
-### 2. The tables the thesis needs
+```bash
+venv/Scripts/python.exe study_data.py --show        # every answer with its ratings
+venv/Scripts/python.exe study_data.py --show P01    # just one participant
+```
+
+## The tables the thesis needs
 
 ```bash
 venv/Scripts/python.exe analyze_study.py
@@ -34,14 +40,14 @@ venv/Scripts/python.exe analyze_study.py
 
 Prints the three ratings overall and per category, abstention behaviour,
 playback usage, a per participant breakdown, and the background
-questionnaire. It also writes:
+questionnaire. It also writes two files you can open in anything:
 
 - `study_logs/study_data.csv` — one row per answer, opens in Excel, R or SPSS
 - `study_logs/study_data.xlsx` — one sheet per table, only when pandas is installed
 
 Add `--exclude-dev` to drop your own testing sessions from the report.
 
-### 3. Clicking around — DB Browser for SQLite
+## Clicking around — DB Browser for SQLite
 
 Install once from **https://sqlitebrowser.org** (Windows, the standard
 installer). Then:
@@ -69,7 +75,122 @@ ORDER BY mean_correctness DESC;
 
 ---
 
-## What each view answers
+# UPDATE
+
+Most of the time you should not. The database is a record of what happened,
+and the honest fix for a mistake is usually a note in your session log rather
+than an edit. But two cases are legitimate: a participant code typed wrongly
+at login, and a rating you watched the participant enter against the wrong
+answer.
+
+## In DB Browser, one value at a time
+
+1. **Browse Data** tab
+2. **Table** dropdown → `interactions` or `participants` — a real table, not a
+   `v_` view. **Views cannot be edited.** They are read only by design.
+3. Click the cell, type the new value
+4. **Write Changes** in the toolbar, or `Ctrl+S`
+
+> **Nothing is saved until you press Write Changes.** Closing DB Browser
+> without it silently throws the edit away, and this is the single most common
+> way people think they have fixed something and have not.
+
+## In DB Browser, with SQL
+
+**Execute SQL** tab, run it, then **Write Changes**:
+
+```sql
+-- fix a participant code typed wrongly at login
+UPDATE participants  SET participant_id = 'P07' WHERE participant_id = 'P7';
+UPDATE interactions  SET participant_id = 'P07' WHERE participant_id = 'P7';
+UPDATE playbacks     SET participant_id = 'P07' WHERE participant_id = 'P7';
+UPDATE background_answers SET participant_id = 'P07' WHERE participant_id = 'P7';
+```
+
+A participant code appears in four tables. Changing it in one leaves the
+others pointing at a person who no longer exists, and `v_participants` will
+then show two half participants instead of one.
+
+Check before and after with:
+
+```sql
+SELECT participant_id, count(*) FROM interactions GROUP BY participant_id;
+```
+
+## Marking a session finished
+
+If someone forgot to press **End session**:
+
+```sql
+UPDATE participants
+SET finished_at = '2026-11-14T15:40:00+00:00'
+WHERE participant_id = 'P07';
+```
+
+## Two things to know before you edit
+
+**Take a backup first.** One command, and it changes nothing:
+
+```bash
+venv/Scripts/python.exe study_data.py --backup
+```
+
+**An edit touches the database only, not `study_events.jsonl`.** The two are
+then out of step. That does not matter while the database exists, because
+nothing reads the mirror. It matters if the database is ever lost and rebuilt
+from the mirror, because your edit is not in there. So after any edit that
+matters, take a fresh backup, and treat that backup rather than the mirror as
+the copy of record.
+
+---
+
+# DELETE
+
+Always before a real session, so your own testing never reaches the results.
+
+```bash
+venv/Scripts/python.exe study_data.py --delete P01     # one participant
+venv/Scripts/python.exe study_data.py --reset --yes    # everything
+```
+
+Both write a timestamped copy into `study_logs/backups/` first, and both touch
+the database **and** the text mirror, so nothing comes back.
+
+Use these rather than deleting rows by hand in DB Browser. A hand delete
+removes the rows from the database and leaves them in the mirror, so if the
+database is ever rebuilt the deleted participant reappears.
+
+## After `--reset` the file is gone, not empty
+
+`--reset` deletes the database file rather than emptying it, so straight
+afterwards there is nothing for DB Browser to open. The app rebuilds the
+tables and views the first time it writes anything, so just start a session.
+To get the empty structure back without running the app:
+
+```bash
+venv/Scripts/python.exe -c "from utils import study_db; study_db.connect().close()"
+```
+
+## If a participant withdraws
+
+They are entitled to have their data removed, and the script is the whole
+procedure:
+
+```bash
+venv/Scripts/python.exe study_data.py --delete P07
+```
+
+Then delete the backup that still contains them, which the delete itself
+wrote, otherwise the data is still on disk:
+
+```
+study_logs/backups/<timestamp>-before-delete-P07.db
+study_logs/backups/<timestamp>-before-delete-P07.jsonl
+```
+
+---
+
+# What each view answers
 
 | view | the question it answers |
 |---|---|
@@ -79,61 +200,47 @@ ORDER BY mean_correctness DESC;
 | `v_frames` | Which frames were shown as evidence, at what second, and did the participant play them? |
 | `v_background` | The five intake questions, one row per person. |
 
-### `v_answers`, column by column
+## `v_answers`, column by column
 
 | column | meaning |
 |---|---|
 | `asked_at` | when the question was asked, UTC |
 | `participant` | participant code, never a name |
-| `condition` | which study condition this session ran under |
+| `condition` | always `full`. Kept for a later study that runs more than one |
 | `category`, `video` | which video was open |
 | `question` | what the participant typed or clicked |
 | `answer` | the generated answer, stored in full |
-| `abstained` | 1 when the system deliberately showed no frames |
+| `abstained` | `yes` when the system deliberately showed no frames |
 | `frames_shown` | how many frames were offered as evidence |
 | `moments_played` | how many times they clicked play on one |
 | `correctness`, `trust`, `helpfulness` | the three ratings, 1 to 5, empty when not rated |
 | `seconds` | how long the answer took |
 | `model` | which model produced it |
+| `error` | set only when the question failed and no answer came back |
 | `query_id` | joins to `v_frames` |
 
-Ratings are empty rather than zero when a participant did not rate an answer.
-That distinction matters: **do not** treat a blank as a low score.
+Two distinctions that matter when you analyse this:
+
+**Ratings are empty rather than zero** when a participant did not rate an
+answer. Do not treat a blank as a low score.
+
+**A refusal and a failure are different rows.** `abstained = yes` means the
+system decided the video does not cover the question, which is correct
+behaviour. A filled `error` means it broke. Counting them together would
+overstate how often the system correctly refuses.
 
 ---
 
-## Clearing test data
+# Checking the database is sound
 
-Always before a real session, so your own testing never reaches the results.
-
-```bash
-venv/Scripts/python.exe study_data.py --delete P01     # one participant
-venv/Scripts/python.exe study_data.py --reset --yes    # everything
-```
-
-Both write a timestamped copy into `study_logs/backups/` first, and both
-touch the database and the text mirror, so nothing comes back.
-
-`--reset` deletes the database file outright rather than emptying it, so
-straight after a reset there is nothing for DB Browser to open. The app
-rebuilds the tables and views the first time it writes anything, so just start
-a session. To get the empty structure back without running the app:
+Before a study day, or after a session that ended badly:
 
 ```bash
-venv/Scripts/python.exe -c "from utils import study_db; study_db.connect().close()"
+venv/Scripts/python.exe preflight.py
 ```
 
-To take a backup without changing anything:
-
-```bash
-venv/Scripts/python.exe study_data.py --backup
-```
-
----
-
-## Checking the database is sound
-
-If a session ever ends badly, or before a study day:
+That checks the corpus, the database, disk space and both APIs. For the
+database alone:
 
 ```bash
 venv/Scripts/python.exe -c "import sqlite3; c=sqlite3.connect('study_logs/study.db'); print(c.execute('PRAGMA integrity_check').fetchone()[0]); print(c.execute('PRAGMA foreign_key_check').fetchall() or 'foreign keys clean')"
@@ -142,6 +249,6 @@ venv/Scripts/python.exe -c "import sqlite3; c=sqlite3.connect('study_logs/study.
 `ok` and `foreign keys clean` means the file is fine. Anything else, restore
 the newest file from `study_logs/backups/`.
 
-Schema version lives in `PRAGMA user_version` and is currently **2**. The app
-migrates an older file forward on startup, so an old backup can be restored
-without editing anything.
+Schema version lives in `PRAGMA user_version` and is currently **3**. The app
+migrates an older file forward when it opens it, so a backup from an earlier
+version can be restored without editing anything.
