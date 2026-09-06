@@ -893,6 +893,48 @@ div[class*="st-key-srcplay_"] button:hover {{
     border-color: {ACCENT} !important;
 }}
 
+/* ─── The question box ─────────────────────────────────────── */
+/* The one control on the page a participant is actually asked to use,
+   and it was the same height as a settings field. Given room it reads as
+   an invitation to write a sentence rather than a slot to fill in, which
+   is what the study needs, because how people phrase a question
+   unprompted is part of what RQ3 asks.
+
+   Keyed on the widget rather than on stTextInput, so the participant
+   code and the field of study on the login page keep their normal
+   height. The key carries a nonce that Clear increments, so the match is
+   on the prefix. */
+[class*="st-key-watch_query_input"] [data-baseweb="base-input"],
+[class*="st-key-watch_query_input"] [data-baseweb="input"] {{
+    min-height: 58px;
+}}
+/* And a visible edge. Streamlit gives the box a white border on a white
+   fill, which at the old height still read as a field because it was
+   small and sat under a label. Taller, an edgeless white rectangle on a
+   near-white card reads as blank space with a placeholder floating in
+   it. */
+[class*="st-key-watch_query_input"] [data-baseweb="input"] {{
+    background: {SURFACE} !important;
+    border: 1px solid {LINE} !important;
+    border-radius: var(--r-sm) !important;
+    transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+}}
+[class*="st-key-watch_query_input"] [data-baseweb="input"]:hover {{
+    border-color: {LINE_STRONG} !important;
+}}
+[class*="st-key-watch_query_input"] [data-baseweb="input"]:focus-within {{
+    border-color: {ACCENT} !important;
+    box-shadow: 0 0 0 3px {ACCENT_TINT} !important;
+}}
+[class*="st-key-watch_query_input"] input {{
+    min-height: 58px;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-left: 14px !important;
+    font-size: var(--fs-base) !important;
+    line-height: 58px;
+}}
+
 /* ─── Dropdowns are dropdowns, not text fields ─────────────── */
 /* Streamlit builds every selectbox on a BaseWeb combobox, which means a
    real text input sits inside it so the list can be filtered by typing.
