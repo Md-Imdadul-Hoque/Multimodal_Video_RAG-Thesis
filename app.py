@@ -1832,8 +1832,15 @@ def _render_login_page():
                     age = st.number_input("Age", min_value=16, max_value=99,
                                           value=None, step=1, placeholder="e.g. 27")
                 with c2:
-                    gender = st.selectbox("Gender", GENDER_OPTIONS,
-                                          index=None, placeholder="Select")
+                    # Radio rather than selectbox. Streamlit builds a
+                    # selectbox as a filterable combobox, so it carries a
+                    # text input you can type into, and a participant faced
+                    # with a caret in a Gender field reasonably wonders what
+                    # they are meant to write. Two options do not need
+                    # searching. index=None keeps it genuinely optional, so
+                    # nobody is assigned a default they did not choose.
+                    gender = st.radio("Gender", GENDER_OPTIONS,
+                                      index=None, horizontal=True)
                 c3, c4 = st.columns(2)
                 with c3:
                     education = st.selectbox("Highest completed education",
