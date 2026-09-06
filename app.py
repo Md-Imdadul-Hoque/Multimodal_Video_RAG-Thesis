@@ -907,6 +907,13 @@ div[class*="st-key-srcplay_"] button:hover {{
 [data-testid="stSelectbox"] [data-baseweb="select"] input,
 [data-testid="stMultiSelect"] [data-baseweb="select"] input {{
     caret-color: transparent !important;
+    /* And no focus ring on it either. The input is two pixels wide, so a
+       two pixel outline around it draws a short vertical bar in exactly
+       the place a caret would be, which is the last thing that still
+       looked like a cursor after the caret itself was hidden. Focus is
+       still shown, on the field the participant can actually see: the
+       parent gets the accent border through :focus-within. */
+    outline: none !important;
 }}
 /* The placeholder sits beside a caret-sized gap, so it reads as
    deliberate rather than as text that has been pushed aside. */
@@ -1861,13 +1868,23 @@ def _render_login_page():
                     age = st.number_input("Age", min_value=16, max_value=99,
                                           value=None, step=1, placeholder="e.g. 27")
                 with c2:
+                    # filter_mode=None turns off the type-to-filter box that
+                    # every Streamlit selectbox otherwise carries. Without it
+                    # the control has a real text input inside, so it shows a
+                    # caret and accepts typing, and a participant offered two
+                    # choices was being invited to write something instead.
+                    # The typed text was only ever a filter, never a value,
+                    # but a field that looks writable and is not is worse
+                    # than either.
                     gender = st.selectbox("Gender", GENDER_OPTIONS,
-                                          index=None, placeholder="Select")
+                                          index=None, placeholder="Select",
+                                          filter_mode=None)
                 c3, c4 = st.columns(2)
                 with c3:
                     education = st.selectbox("Highest completed education",
                                              EDUCATION_OPTIONS,
-                                             index=None, placeholder="Select")
+                                             index=None, placeholder="Select",
+                                             filter_mode=None)
                 with c4:
                     field = st.text_input("Field of study or work",
                                           placeholder="e.g. Biology, Nursing")
