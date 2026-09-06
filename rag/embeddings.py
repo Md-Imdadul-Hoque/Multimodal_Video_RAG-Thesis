@@ -157,11 +157,24 @@ def _build_jinaclip_embedding(
 
     Lazy imports keep heavy ML dependencies out of the import path
     when running in GWDG-only mode.
+
+    transformers, einops and timm are optional extras and are not in the
+    venv. That is deliberate, not an oversight: this branch only runs when
+    USE_LOCAL_EMBEDDINGS is true, the only caller wraps it in an
+    ImportError handler that reports what to install and falls back, and
+    the corpus is indexed at 3072 dimensions by Gemini Embedding 2 while
+    JinaCLIP-v2 produces 1024, so switching to it means running reindex.py
+    over every video first. Installing the packages without doing that
+    would buy a fallback that cannot read the indexes it would fall back
+    to.
+
+    A type checker cannot see any of that and flags the import as
+    unresolved, so it is marked here rather than silenced project wide.
     """
     from llama_index.core.embeddings import MultiModalEmbedding
     from pydantic import PrivateAttr
     import torch
-    from transformers import AutoModel
+    from transformers import AutoModel  # type: ignore[import-not-found]
     from PIL import Image as _PILImage
 
     # Auto-detect device. CUDA if NVIDIA GPU is available; otherwise CPU.
