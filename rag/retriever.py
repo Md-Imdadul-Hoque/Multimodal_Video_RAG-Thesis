@@ -20,7 +20,6 @@ embedding represent the *moment* — so a match returns the frame that
 was on screen when that content appeared, not a visual lookalike.
 """
 
-import base64
 import json
 import os
 import re
@@ -28,6 +27,8 @@ from typing import List, Tuple
 
 import streamlit as st
 from llama_index.core.schema import ImageNode
+
+from rag.image_payload import image_data_url
 
 STOP_WORDS = {
     "the", "a", "an", "is", "are", "was", "were", "what", "how",
@@ -780,13 +781,6 @@ def _rerank_frames_with_llm(
 # Sends actual frame IMAGES to a vision model to judge relevance.
 # This is the layer the previous code was missing.
 # ═══════════════════════════════════════════════════════════════
-def _encode_image_b64(path: str) -> str:
-    """Read an image and return base64-encoded PNG content."""
-    try:
-        with open(path, "rb") as f:
-            return base64.b64encode(f.read()).decode("utf-8")
-    except Exception:
-        return ""
 
 
 def _rerank_frames_with_vision(
@@ -852,11 +846,11 @@ def _rerank_frames_with_vision(
                         img_path = meta.get("file_path", "")
                         break
             if img_path and os.path.exists(img_path):
-                b64 = _encode_image_b64(img_path)
-                if b64:
+                url = image_data_url(img_path)
+                if url:
                     content.append({
                         "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{b64}"},
+                        "image_url": {"url": url},
                     })
                     valid_indices.append(i)
 

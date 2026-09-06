@@ -275,6 +275,60 @@ def create_multimodal_index(
         return None, None
 
 
+# Deserialising one saved index costs seconds, not milliseconds, and the
+# cost is almost entirely one file. Measured on School Math, 411 frames:
+#
+#     docstore.json               0.1 MB    0.00 s
+#     image__vector_store.json   17.6 MB    7.65 s
+#
+# Text vectors live in Chroma, which memory maps and opens in under a
+# second, but image vectors were persisted to LlamaIndex's plain JSON
+# store, so every image embedding is parsed out of text and rebuilt as
+# Python floats on each load. The largest video in the corpus carries a
+# 31 MB store and takes about thirteen seconds, which is the whole of the
+# "Load this video" wait.
+#
+# Caching does not make the first load of a video faster. It makes every
+# load after the first one free, which is what a participant who moves
+# between videos and comes back actually experiences. Fixing the first
+# load means moving image vectors into Chroma, which needs the corpus
+# reindexed.
+#
+# Keyed on the directory alone. top_k belongs to the retriever, which is
+# rebuilt per call below and costs nothing, so a settings change must not
+# throw away a loaded index.
+@st.cache_resource(show_spinner=False, max_entries=6)
+def _load_index_cached(persist_dir: str):
+    """Deserialise one saved index. Returns the index, or None."""
+    chroma_path = os.path.join(persist_dir, "chroma_db")
+    index_store_path = os.path.join(persist_dir, "index_store")
+
+    if not os.path.exists(index_store_path):
+        return None
+
+    if CHROMA_AVAILABLE and os.path.exists(chroma_path):
+        client = chromadb.PersistentClient(path=chroma_path)
+        collection = client.get_or_create_collection(name="video_frames")
+        vs = ChromaVectorStore(chroma_collection=collection)
+        storage_ctx = StorageContext.from_defaults(
+            vector_store=vs, persist_dir=index_store_path,
+        )
+    else:
+        storage_ctx = StorageContext.from_defaults(persist_dir=index_store_path)
+
+    index = load_index_from_storage(storage_context=storage_ctx)
+
+    # Critical for multimodal mode: a persisted MultiModalVectorStoreIndex
+    # does not preserve its image_embed_model. Without re-attaching it,
+    # image queries fall back to LlamaIndex's default CLIP — which would
+    # silently undo the local JinaCLIP-v2 setup. So we set it explicitly.
+    image_embed_model = _get_image_embed_model()
+    if image_embed_model is not None and hasattr(index, "_image_embed_model"):
+        index._image_embed_model = image_embed_model
+
+    return index
+
+
 def load_persisted_index(
     persist_dir: str,
     text_top_k: int = 5,
@@ -285,31 +339,9 @@ def load_persisted_index(
     Returns (index, retriever) or (None, None) on failure.
     """
     try:
-        chroma_path = os.path.join(persist_dir, "chroma_db")
-        index_store_path = os.path.join(persist_dir, "index_store")
-
-        if not os.path.exists(index_store_path):
+        index = _load_index_cached(persist_dir)
+        if index is None:
             return None, None
-
-        if CHROMA_AVAILABLE and os.path.exists(chroma_path):
-            client = chromadb.PersistentClient(path=chroma_path)
-            collection = client.get_or_create_collection(name="video_frames")
-            vs = ChromaVectorStore(chroma_collection=collection)
-            storage_ctx = StorageContext.from_defaults(
-                vector_store=vs, persist_dir=index_store_path,
-            )
-        else:
-            storage_ctx = StorageContext.from_defaults(persist_dir=index_store_path)
-
-        index = load_index_from_storage(storage_context=storage_ctx)
-
-        # Critical for multimodal mode: a persisted MultiModalVectorStoreIndex
-        # does not preserve its image_embed_model. Without re-attaching it,
-        # image queries fall back to LlamaIndex's default CLIP — which would
-        # silently undo the local JinaCLIP-v2 setup. So we set it explicitly.
-        image_embed_model = _get_image_embed_model()
-        if image_embed_model is not None and hasattr(index, "_image_embed_model"):
-            index._image_embed_model = image_embed_model
 
         retriever = index.as_retriever(
             similarity_top_k=text_top_k,

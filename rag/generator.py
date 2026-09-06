@@ -6,7 +6,6 @@ correct LLM backend (GWDG SAIA, Gemini, or Mistral) and returns
 the generated answer.
 """
 
-import base64
 import json
 import os
 from typing import List
@@ -14,6 +13,7 @@ from typing import List
 import streamlit as st
 from PIL import Image
 
+from rag.image_payload import VISION_MAX_SIDE, image_data_url
 from utils.rate_limiter import APIRateLimiter
 
 
@@ -89,11 +89,12 @@ class ResponseGenerator:
 
             for img_path in img_paths[:5]:
                 if os.path.exists(img_path):
-                    with open(img_path, "rb") as f:
-                        b64 = base64.b64encode(f.read()).decode("utf-8")
+                    url = image_data_url(img_path)
+                    if not url:
+                        continue
                     content.append({
                         "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{b64}"},
+                        "image_url": {"url": url},
                     })
                     has_images = True
 
@@ -158,11 +159,12 @@ class ResponseGenerator:
             has_images = False
             for img_path in img_paths[:5]:
                 if os.path.exists(img_path):
-                    with open(img_path, "rb") as f:
-                        b64 = base64.b64encode(f.read()).decode("utf-8")
+                    url = image_data_url(img_path)
+                    if not url:
+                        continue
                     content.append({
                         "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{b64}"},
+                        "image_url": {"url": url},
                     })
                     has_images = True
 
@@ -223,7 +225,13 @@ class ResponseGenerator:
             content = [prompt]
             for img_path in img_paths[:5]:
                 if os.path.exists(img_path):
-                    content.append(Image.open(img_path))
+                    # Gemini takes a PIL image directly, so it is downscaled
+                    # here rather than through the shared data URL encoder.
+                    with Image.open(img_path) as im:
+                        im = im.convert("RGB")
+                        im.thumbnail((VISION_MAX_SIDE, VISION_MAX_SIDE),
+                                     Image.LANCZOS)
+                        content.append(im.copy())
 
             def make_request():
                 return model.generate_content(content).text
@@ -245,9 +253,9 @@ class ResponseGenerator:
             blocks = [TextBlock(text=prompt)]
             for img_path in img_paths[:5]:
                 if os.path.exists(img_path):
-                    with open(img_path, "rb") as f:
-                        b64 = base64.b64encode(f.read()).decode("utf-8")
-                    blocks.append(ImageBlock(url=f"data:image/png;base64,{b64}"))
+                    url = image_data_url(img_path)
+                    if url:
+                        blocks.append(ImageBlock(url=url))
 
             message = ChatMessage(role=MessageRole.USER, blocks=blocks)
 
