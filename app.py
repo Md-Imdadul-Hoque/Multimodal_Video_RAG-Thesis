@@ -16,6 +16,7 @@ All backend function calls and session-state names are preserved.
 """
 
 import base64
+import html
 import os
 import re
 import tempfile
@@ -1031,6 +1032,31 @@ div[class*="st-key-srcplay_"] button:hover {{
     color: {INK_MUTED};
     line-height: 1.45;
     margin: 0 0 8px 0;
+}}
+
+/* ─── The video's name, under the video ────────────────────── */
+.video-title-block {{
+    margin: 12px 0 0;
+}}
+.video-title-cat {{
+    display: inline-block;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--r-pill);
+    border: 1px solid transparent;
+    margin-bottom: 6px;
+}}
+h3.video-title {{
+    /* Streamlit pads headings inside markdown, which would open a gap
+       between the video and its own caption. */
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: var(--fs-md);
+    font-weight: 700;
+    letter-spacing: -.015em;
+    line-height: 1.3;
+    color: {INK};
 }}
 
 /* ─── Video metadata chips strip ───────────────────────────── */
@@ -2275,6 +2301,23 @@ def _render_video_player_column():
             unsafe_allow_html=True,
         )
 
+    # The video's name, directly under the video. Full length rather than
+    # truncated, because down here it has the width of the column and a
+    # participant reading it should not have to guess at an ellipsis.
+    cat = st.session_state.get("demo_category", "")
+    cat_style = category_style(cat)
+    title = st.session_state.get("demo_video_name", "")
+    if title:
+        st.markdown(
+            f'<div class="video-title-block">'
+            f'<span class="video-title-cat" style="background:{cat_style["bg"]};'
+            f'color:{cat_style["fg"]};border-color:{cat_style["line"]};">'
+            f'{cat_style["icon"]} {cat_style["label"]}</span>'
+            f'<h3 class="video-title">{html.escape(title)}</h3>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
     # Metadata chips below player
     meta = st.session_state.demo_video_metadata
     fm = st.session_state.demo_frame_metadata
@@ -2838,9 +2881,11 @@ def _render_session_view(catalog: dict, cat_options: list):
                 st.session_state.selected_category = option
                 st.rerun()
 
-    shown_title = title if len(title) <= 58 else title[:55] + "…"
+    # The video's name used to sit in the top right of this header, far
+    # from the video and truncated to fit the corner. It now sits under the
+    # player, where it labels the thing it names and can be read in full.
     st.markdown(
-        f"""
+        """
         <div class="section-head">
           <div class="section-lead">
             <span class="section-step">Step 2</span>
@@ -2849,7 +2894,6 @@ def _render_session_view(catalog: dict, cat_options: list):
               <p class="section-guide">Watch the video, then ask a question about it in your own words.</p>
             </div>
           </div>
-          <span class="section-meta">{cat_label} · {shown_title}</span>
         </div>
         """,
         unsafe_allow_html=True,
