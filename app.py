@@ -892,6 +892,28 @@ div[class*="st-key-srcplay_"] button:hover {{
     border-color: {ACCENT} !important;
 }}
 
+/* ─── Dropdowns are dropdowns, not text fields ─────────────── */
+/* Streamlit builds every selectbox on a BaseWeb combobox, which means a
+   real text input sits inside it so the list can be filtered by typing.
+   The input is two pixels wide, so nothing about it reads as a field
+   except the one thing that does: a full height blinking caret parked
+   against the placeholder. On a login form that is asking a participant
+   to type something, next to a label that offers a list.
+
+   The caret goes and the input stays. Clicking still opens the list, the
+   arrow still says what the control is, and someone navigating by
+   keyboard can still type to filter, which is worth keeping. Only the
+   thing that lied about the control being typable is removed. */
+[data-testid="stSelectbox"] [data-baseweb="select"] input,
+[data-testid="stMultiSelect"] [data-baseweb="select"] input {{
+    caret-color: transparent !important;
+}}
+/* The placeholder sits beside a caret-sized gap, so it reads as
+   deliberate rather than as text that has been pushed aside. */
+[data-testid="stSelectbox"] [data-baseweb="select"] [aria-hidden="true"] {{
+    user-select: none;
+}}
+
 /* ─── Containers (borders look softer) ─────────────────────── */
 [data-testid="stVerticalBlockBorderWrapper"] {{
     border-color: {LINE} !important;
@@ -1429,7 +1451,14 @@ summary:focus-visible {{
 .st-key-signincard [data-testid="stExpander"] {{margin: 0 34px 22px;}}
 
 /* Fields read as places to type rather than as gaps in the card. */
-.st-key-signincard input,
+/* :not([role="combobox"]) matters more than it looks. A Streamlit
+   selectbox contains a real text input, four pixels wide, sitting on top
+   of the placeholder so the list can be filtered by typing. Styling it
+   as a field painted a four pixel white box with its own border across
+   the first letter, which is what turned "Select" into "$elect" in both
+   dropdowns. The visible part of a selectbox is the div below, not the
+   input, so the input is left alone. */
+.st-key-signincard input:not([role="combobox"]),
 .st-key-signincard [data-baseweb="select"] > div:first-child {{
     background: {SURFACE_SOFT} !important;
     border: 1px solid {LINE} !important;
@@ -1437,11 +1466,11 @@ summary:focus-visible {{
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
                 background .15s var(--ease);
 }}
-.st-key-signincard input:hover,
+.st-key-signincard input:not([role="combobox"]):hover,
 .st-key-signincard [data-baseweb="select"] > div:first-child:hover {{
     border-color: {LINE_STRONG} !important;
 }}
-.st-key-signincard input:focus,
+.st-key-signincard input:not([role="combobox"]):focus,
 .st-key-signincard [data-baseweb="select"] > div:first-child:focus-within {{
     background: #FFFFFF !important;
     border-color: {ACCENT} !important;
@@ -1832,15 +1861,8 @@ def _render_login_page():
                     age = st.number_input("Age", min_value=16, max_value=99,
                                           value=None, step=1, placeholder="e.g. 27")
                 with c2:
-                    # Radio rather than selectbox. Streamlit builds a
-                    # selectbox as a filterable combobox, so it carries a
-                    # text input you can type into, and a participant faced
-                    # with a caret in a Gender field reasonably wonders what
-                    # they are meant to write. Two options do not need
-                    # searching. index=None keeps it genuinely optional, so
-                    # nobody is assigned a default they did not choose.
-                    gender = st.radio("Gender", GENDER_OPTIONS,
-                                      index=None, horizontal=True)
+                    gender = st.selectbox("Gender", GENDER_OPTIONS,
+                                          index=None, placeholder="Select")
                 c3, c4 = st.columns(2)
                 with c3:
                     education = st.selectbox("Highest completed education",
