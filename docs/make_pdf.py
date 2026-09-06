@@ -281,7 +281,16 @@ def main():
                   leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([PageTemplate(id="page", frames=[frame],
                                        onPage=furniture)])
-    doc.build(convert(md, st, width))
+    try:
+        doc.build(convert(md, st, width))
+    except PermissionError:
+        # Windows locks an open PDF, and the traceback for that is four
+        # frames of reportlab internals that say nothing about the cause.
+        print("Cannot write %s because it is open in another program."
+              % out)
+        print("Close the PDF viewer and run this again, or pass --out with "
+              "a different name.")
+        return 1
     print("wrote %s (%.0f KB)" % (out, os.path.getsize(out) / 1024))
 
 

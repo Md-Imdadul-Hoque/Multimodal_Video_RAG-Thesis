@@ -32,6 +32,28 @@ venv/Scripts/python.exe study_data.py --show        # every answer with its rati
 venv/Scripts/python.exe study_data.py --show P01    # just one participant
 ```
 
+## Watching it live, on a page
+
+```bash
+venv/Scripts/python.exe -m streamlit run dashboard.py --server.port 8600
+```
+
+Then open **http://localhost:8600** and leave it there. It re-reads the
+database every five seconds, so a session in progress fills it in as it
+happens and nothing has to be re-run. Best on a second screen while a
+participant works.
+
+It shows progress against the twelve participants the counterbalancing plans
+for, the three ratings and their distributions, response times, a per
+category table with a note saying which genres nobody has seen yet, the
+abstention split, and every answer newest first.
+
+**Safe to leave open during a session.** The connection is opened
+`query_only` and closed after every read, and SQLite's WAL mode lets a reader
+and the writing app share the file. Verified while it was polling: three
+writes to the same database succeeded in 5 to 11 milliseconds each. This is
+the difference between it and DB Browser, which takes a write lock.
+
 ## The tables the thesis needs
 
 ```bash
