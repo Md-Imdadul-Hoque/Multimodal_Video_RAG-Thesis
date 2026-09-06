@@ -36,3 +36,7 @@ Project Image/
 # ── OS noise ─────────────────────────────────────────────────
 Thumbs.db
 .DS_Store
+
+# Model comparison runs. Reports are working notes for choosing the
+# study's model, not source, and each run carries every answer in full.
+model_comparison/
