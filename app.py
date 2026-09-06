@@ -2008,7 +2008,10 @@ def _render_sidebar():
             st.caption(f"{fc} frames indexed")
         else:
             st.caption("No video loaded.")
-            st.caption("Pick one in **Watch & Ask**.")
+            # A participant has no tabs to name, so the pointer would
+            # send them looking for something that is not there.
+            st.caption("Pick one in **Watch & Ask**." if _is_facilitator()
+                       else "Pick one from the list.")
 
         st.markdown("---")
         st.markdown("### Session")

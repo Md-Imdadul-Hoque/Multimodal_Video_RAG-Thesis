@@ -50,7 +50,12 @@ import types
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+# reconfigure rather than rewrap. Building a new TextIOWrapper around
+# sys.stdout.buffer orphans the previous wrapper, and when that one is
+# collected it closes the buffer underneath the new one, so the second
+# module in a process to do this kills stdout for both. reconfigure
+# mutates in place and is safe to call any number of times.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Streamlit is replaced before anything imports it, the same way reindex.py
 # does it, so the pipeline's st.* progress calls become no-ops here.

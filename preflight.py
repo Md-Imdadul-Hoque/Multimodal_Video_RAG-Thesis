@@ -28,7 +28,12 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+# reconfigure rather than rewrap. Building a new TextIOWrapper around
+# sys.stdout.buffer orphans the previous wrapper, and when that one is
+# collected it closes the buffer underneath the new one, so the second
+# module in a process to do this kills stdout for both. reconfigure
+# mutates in place and is safe to call any number of times.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from dotenv import load_dotenv
 load_dotenv()

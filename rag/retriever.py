@@ -53,27 +53,63 @@ STOP_WORDS = {
 # otherwise. So we let the re-rankers, which already score relevance
 # 0-10, decide whether ANY frame is worth displaying.
 #
-# SAFETY DESIGN — abstention must never drop a genuinely relevant frame:
-#   1. The bar is deliberately LOW. The re-rank prompts define 0-3 as
-#      "a DIFFERENT subject"; only when the BEST frame lands in that band
-#      do we abstain. Anything the judge calls even loosely related (>=4)
-#      is still shown, exactly as before.
-#   2. Judges must be UNANIMOUS. The text judge reads OCR/speech, the
-#      vision judge looks at the images. A purely visual question scores
-#      low on text but high on vision, so requiring every judge that ran
-#      to agree keeps such questions working.
-#   3. No judgement, no abstention. If re-ranking is off or an LLM call
-#      fails, we never abstain — behaviour is identical to before.
-# The ranking itself is untouched; this only decides show-or-not at the end.
-ABSTAIN_MAX_RELEVANCE = 3
+# SAFETY DESIGN — abstention must never drop a genuinely relevant frame.
+# The cost of the two errors is not symmetric. Missing an abstention shows a
+# participant some frames and lets them judge; a wrong abstention refuses a
+# question the video answers, which reads as the system being broken and
+# also corrupts the measure in the other direction. So the rule is tuned to
+# keep wrong abstentions at zero and take what correct ones it can.
+#
+# MEASURED on the 75 question bank, 60 answerable and 15 written to be
+# unanswerable, one question per row, scores from the two judges:
+#
+#   text judge    answerable   minimum 7, median 10, never below 7
+#                 unanswerable 13 of 15 at or below 3, then 5, 6, 7
+#
+#   vision judge  answerable   spread across the whole range, 1 to 10,
+#                              with nine answerable questions at 3 or less
+#                 unanswerable 0 to 9
+#
+# The text judge separates the two classes almost perfectly. The vision
+# judge does not separate them at all: it gave 1 to "why does he say
+# comparing yourself to a French child", which the video answers at length,
+# and 9 to "how many calories are in one serving", which the video never
+# mentions. Nothing about this decision can be inferred from it.
+#
+# That is why unanimity is gone. Requiring every judge to agree was meant to
+# protect a purely visual question, low on text and high on vision, from
+# being refused. No such question exists in the bank, every answerable one
+# scores 7 or more on text, and in exchange the rule was letting four
+# unanswerable questions through because vision happened to score them high.
+#
+#   every judge <= 3   the old rule       10 of 15 correct, 0 of 60 wrong
+#   text <= 5          this rule          13 of 15 correct, 0 of 60 wrong
+#   text <= 6                             14 of 15 correct, 0 of 60 wrong
+#
+# Five rather than six because the answerable minimum is seven and the
+# judges wobble between runs: the old rule measured 8 of 15 on one pass and
+# 10 on another with nothing changed. A threshold one point below the
+# answerable minimum would flip on that noise. Five leaves two points.
+#
+# This threshold is fitted to this bank, and participants will phrase
+# questions differently, so the margin is the point rather than the score.
+# If a genuine question is ever refused during a session, that is the
+# number to lower, and it is one line.
+ABSTAIN_MAX_TEXT_RELEVANCE = 5
 
 
 def _should_abstain(relevance_report: dict) -> bool:
-    """True when every re-ranker that ran judged its best frame irrelevant."""
-    judged = [v for v in relevance_report.values() if v is not None]
-    if not judged:
-        return False  # nobody judged → never abstain
-    return all(v <= ABSTAIN_MAX_RELEVANCE for v in judged)
+    """True when the text judge found nothing in the video worth showing.
+
+    Only the text judge decides, and only when it actually ran. No
+    judgement means no abstention, so re-ranking being switched off or an
+    LLM call failing leaves behaviour exactly as it was before the gate
+    existed.
+    """
+    score = relevance_report.get("text")
+    if score is None:
+        return False
+    return score <= ABSTAIN_MAX_TEXT_RELEVANCE
 
 
 def _extract_keywords(text: str) -> list:

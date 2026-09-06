@@ -12,7 +12,12 @@ import json
 import os
 import sys
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+# reconfigure rather than rewrap. Building a new TextIOWrapper around
+# sys.stdout.buffer orphans the previous wrapper, and when that one is
+# collected it closes the buffer underneath the new one, so the second
+# module in a process to do this kills stdout for both. reconfigure
+# mutates in place and is safe to call any number of times.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 SUGGESTIONS = {
     "easy_taco_soup_recipe": [
