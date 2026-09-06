@@ -2424,40 +2424,62 @@ def _install_enter_to_submit():
     is no Streamlit option for this, so the key is caught in the browser.
 
     Enter is turned into Ctrl+Enter, which Streamlit already treats as
-    "apply" on a text area. Blur was the obvious alternative and it does not
-    work: the box loses focus and the value is not committed, so the
-    on_change callback never fires and the question is silently dropped.
-    Measured both ways before choosing.
+    "apply" on a text area. Blur was the obvious alternative and it does
+    not work: the box loses focus and the value is never committed, so
+    on_change never fires and the question is silently dropped.
 
-    The listener is delegated from the document and installed once per page
-    load rather than once per run. Streamlit rebuilds the textarea on every
-    rerun, so a listener bound to the element itself would be lost, and one
-    added per run would stack up.
+    Two things make this survive, and both were learned by getting them
+    wrong.
+
+    The handler is written into the parent page as a script element rather
+    than registered from in here, so the function belongs to the page. A
+    listener registered directly from this component would belong to its
+    iframe, and Streamlit rebuilds that iframe, leaving a dead listener
+    behind.
+
+    And it reinstalls on every run instead of once behind a flag,
+    replacing whatever it installed last time. A flag is what turns a
+    single dead listener into a permanent one, because the flag survives on
+    the parent document and stops anything live ever being put back.
+    Reinstalling costs nothing and cannot get stuck.
     """
     components.html(
         """
         <script>
           (function () {
             const doc = window.parent.document;
-            if (doc.__mrag_enter_submit) { return; }
-            doc.__mrag_enter_submit = true;
-            doc.addEventListener("keydown", function (e) {
-              // Shift+Enter is a new line, and is left alone. The ctrl and
-              // meta guard also stops the synthetic event below from
-              // coming back round and recursing.
-              if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey) {
-                return;
+            const old = doc.getElementById("mrag-enter-submit");
+            if (old) { old.remove(); }
+            const s = doc.createElement("script");
+            s.id = "mrag-enter-submit";
+            s.textContent = `
+              if (window.__mragEnterHandler) {
+                document.removeEventListener(
+                  "keydown", window.__mragEnterHandler, true);
               }
-              const el = e.target;
-              if (!el || el.tagName !== "TEXTAREA") { return; }
-              if (!el.closest('[class*="st-key-watch_query_input"]')) { return; }
-              e.preventDefault();
-              e.stopPropagation();
-              el.dispatchEvent(new KeyboardEvent("keydown", {
-                key: "Enter", code: "Enter", keyCode: 13, which: 13,
-                ctrlKey: true, bubbles: true, cancelable: true
-              }));
-            }, true);
+              window.__mragEnterHandler = function (e) {
+                // Shift+Enter is a new line and is left alone. The ctrl
+                // and meta guard also stops the synthetic event below
+                // coming back round and recursing.
+                if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey) {
+                  return;
+                }
+                const el = e.target;
+                if (!el || el.tagName !== "TEXTAREA") { return; }
+                if (!el.closest('[class*="st-key-watch_query_input"]')) {
+                  return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                el.dispatchEvent(new KeyboardEvent("keydown", {
+                  key: "Enter", code: "Enter", keyCode: 13, which: 13,
+                  ctrlKey: true, bubbles: true, cancelable: true
+                }));
+              };
+              document.addEventListener(
+                "keydown", window.__mragEnterHandler, true);
+            `;
+            doc.head.appendChild(s);
           })();
         </script>
         """,
