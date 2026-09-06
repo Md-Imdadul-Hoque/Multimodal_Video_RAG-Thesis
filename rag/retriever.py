@@ -83,19 +83,34 @@ STOP_WORDS = {
 # unanswerable questions through because vision happened to score them high.
 #
 #   every judge <= 3   the old rule       10 of 15 correct, 0 of 60 wrong
-#   text <= 5          this rule          13 of 15 correct, 0 of 60 wrong
+#   text <= 4          this rule          12 of 15 correct, 0 of 60 wrong
+#   text <= 5                             13 of 15 correct, 0 of 60 wrong
 #   text <= 6                             14 of 15 correct, 0 of 60 wrong
 #
-# Five rather than six because the answerable minimum is seven and the
-# judges wobble between runs: the old rule measured 8 of 15 on one pass and
-# 10 on another with nothing changed. A threshold one point below the
-# answerable minimum would flip on that noise. Five leaves two points.
+# Those are the captured scores replayed offline. Running the bank again
+# for real with text <= 4 gave 13 of 15 and 0 of 60, one better than the
+# replay predicted, which is the same wobble described below pointing the
+# other way. Treat any single figure here as plus or minus one.
 #
-# This threshold is fitted to this bank, and participants will phrase
-# questions differently, so the margin is the point rather than the score.
-# If a genuine question is ever refused during a session, that is the
-# number to lower, and it is one line.
-ABSTAIN_MAX_TEXT_RELEVANCE = 5
+# Four, not five, and the reason is worth keeping. Five was tried first,
+# because the answerable minimum is seven and two points looked like enough
+# margin. Re-running the bank refused "which four astronauts appear in the
+# name cards", which the video answers and which had scored 7 on text
+# minutes earlier. The same question, the same model, the same seed, at
+# least two points apart on two runs.
+#
+# So the judges are noisier than a two point margin absorbs, and the margin
+# matters more than the extra question a higher threshold catches. Four
+# leaves three points, and it is the only threshold that sits in an empty
+# band: no question in the bank, answerable or not, scored 4 on text, so a
+# small wobble does not cross it. It catches exactly as many as three does
+# while sitting in the gap rather than on top of the unanswerable cluster.
+#
+# This is fitted to this bank and participants will phrase questions
+# differently, so the margin is the point rather than the score. If a
+# genuine question is ever refused during a session, this is the number to
+# lower, and it is one line.
+ABSTAIN_MAX_TEXT_RELEVANCE = 4
 
 
 def _should_abstain(relevance_report: dict) -> bool:
