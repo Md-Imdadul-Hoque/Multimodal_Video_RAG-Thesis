@@ -142,6 +142,7 @@ def log_answer(
     provider: str,
     model: str,
     settings: dict,
+    error: str = "",
 ) -> bool:
     """Record a generated answer.
 
@@ -153,6 +154,11 @@ def log_answer(
     correct behaviour for a question the video does not cover. It is stored
     explicitly rather than inferred from ``n_frames == 0`` so that the
     analysis can distinguish a deliberate refusal from a retrieval failure.
+
+    ``error`` is set only when the question failed and no answer was
+    produced. Such a question used to be dropped entirely, so a question the
+    participant asked and waited for left nothing behind and the gap could
+    not be seen in the data afterwards.
     """
     ok_db = study_db.record_answer(
         query_id=query_id,
@@ -170,6 +176,7 @@ def log_answer(
         provider=provider,
         model=model,
         settings=settings,
+        error=error,
     )
     ok_file = _write({
         "event": "answer",
@@ -188,6 +195,7 @@ def log_answer(
         "provider": provider,
         "model": model,
         "settings": settings,
+        "error": error,
     })
     return ok_db and ok_file
 
@@ -359,7 +367,7 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
                 abstained=e.get("abstained", False),
                 latency_s=e.get("latency_s", 0.0), frames=e.get("frames", []),
                 provider=e.get("provider", ""), model=e.get("model", ""),
-                settings=e.get("settings", {}),
+                settings=e.get("settings", {}), error=e.get("error", ""),
             ):
                 stats["answers"] += 1
         elif kind == "rating":

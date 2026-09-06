@@ -50,7 +50,7 @@ DB_FILE = "study.db"
 
 # Bumped whenever the table shapes change. ``_migrate`` brings an older file
 # up to this without losing what is already in it.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -98,7 +98,12 @@ CREATE TABLE IF NOT EXISTS interactions (
     rating_scale_max   INTEGER,
     rated_at           TEXT,
     play_count         INTEGER NOT NULL DEFAULT 0,
-    asked_at           TEXT
+    asked_at           TEXT,
+    -- Set only when the question failed. A question that errors is still a
+    -- question the participant asked, and it used to leave no row at all, so
+    -- the gap was invisible afterwards and only the facilitator's notes could
+    -- say a question had gone missing.
+    error              TEXT
 );
 
 CREATE TABLE IF NOT EXISTS retrieved_frames (
@@ -155,6 +160,7 @@ SELECT
     i.rating_helpfulness    AS helpfulness,
     ROUND(i.latency_s, 1)   AS seconds,
     i.model                 AS model,
+    i.error                 AS error,
     i.query_id              AS query_id
 FROM interactions i;
 
@@ -247,6 +253,8 @@ def _migrate(conn):
     keep the answer text at all. Version 2 adds the answer and expands the
     blob into ``retrieved_frames``, so a study that already collected data
     keeps it and gains rows for the frames rather than starting over.
+    Version 3 adds ``error``, so a question that failed leaves a row instead
+    of leaving nothing.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
@@ -255,6 +263,9 @@ def _migrate(conn):
     existing = _columns(conn, "interactions")
     if existing and "answer" not in existing:
         conn.execute("ALTER TABLE interactions ADD COLUMN answer TEXT")
+
+    if existing and "error" not in existing:
+        conn.execute("ALTER TABLE interactions ADD COLUMN error TEXT")
 
     if existing and "frames_json" in existing:
         rows = conn.execute(
@@ -418,6 +429,7 @@ def record_answer(
     provider: str,
     model: str,
     settings: dict,
+    error: str = "",
 ) -> bool:
     """Record one generated answer and the frames shown with it.
 
@@ -429,6 +441,10 @@ def record_answer(
     ``abstained`` is stored explicitly rather than inferred from
     ``n_frames == 0`` so the analysis can tell a deliberate refusal apart
     from a retrieval failure.
+
+    ``error`` is set only when the question failed. A failed question is
+    still a question the participant asked, and recording it is the only way
+    the gap is visible when the data is read months later.
 
     The upsert names the answer columns explicitly instead of using
     INSERT OR REPLACE. Replacing a row rewrites every column, so a second
@@ -442,8 +458,9 @@ def record_answer(
                 INSERT INTO interactions
                     (query_id, session_id, participant_id, condition,
                      question, answer, video, category, n_frames, abstained,
-                     latency_s, provider, model, settings_json, asked_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     latency_s, provider, model, settings_json, asked_at,
+                     error)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(query_id) DO UPDATE SET
                     session_id     = excluded.session_id,
                     participant_id = excluded.participant_id,
@@ -458,13 +475,14 @@ def record_answer(
                     provider       = excluded.provider,
                     model          = excluded.model,
                     settings_json  = excluded.settings_json,
-                    asked_at       = excluded.asked_at
+                    asked_at       = excluded.asked_at,
+                    error          = excluded.error
                 """,
                 (query_id, session_id, participant_id, condition,
                  question, answer, video, category, int(n_frames),
                  int(bool(abstained)), round(float(latency_s), 2),
                  provider, model, json.dumps(settings, ensure_ascii=False),
-                 _now()),
+                 _now(), error or None),
             )
             for rank, frame in enumerate(frames or [], start=1):
                 conn.execute(

@@ -1678,14 +1678,23 @@ def _init_state():
 
     st.session_state.study_session_id = study_logger.new_session_id()
     # The participant code can be preset from the URL, for example
-    # http://localhost:8501/?pid=P07&cond=no_dedup
+    # http://localhost:8501/?pid=P07
     # This is the reliable way to run a session, because the facilitator can
     # open a per-participant link and cannot forget to set the field. The
     # sidebar input below still works and overrides it.
     _params = st.query_params
     st.session_state.study_participant = (_params.get("pid") or "").strip()
-    _cond = (_params.get("cond") or "full").strip()
-    st.session_state.study_condition = _cond if _cond in ("full", "no_dedup") else "full"
+    # Every session runs the same system. The column is kept because the
+    # schema and the analysis are written for more than one condition and a
+    # later study may add one, but nothing selects a condition any more.
+    #
+    # There used to be a "no_dedup" option in the facilitator panel and a
+    # ?cond= parameter, and neither did anything: no code outside this file
+    # ever read the value, so choosing it recorded a different label against
+    # an identical system. The study script counterbalances categories, not
+    # conditions, so an option that only mislabels data had no reason to
+    # exist. Reinstating it means implementing it first.
+    st.session_state.study_condition = "full"
     st.session_state.last_query_id = ""
     # query_ids whose rating is already stored, so a Streamlit rerun
     # cannot write the same rating twice.
@@ -1871,15 +1880,9 @@ def _render_login_page():
 
             with st.expander("Facilitator"):
                 st.caption(
-                    "Set the condition before the participant starts. Skipping "
-                    "the intake is for development only, and logs the session "
-                    "under the code `dev` so it can be excluded from analysis."
-                )
-                st.session_state.study_condition = st.selectbox(
-                    "Condition",
-                    options=["full", "no_dedup"],
-                    index=0 if st.session_state.get("study_condition", "full") == "full" else 1,
-                    key="login_condition",
+                    "Skipping the intake is for development only, and logs "
+                    "the session under the code `dev`, which excludes it from "
+                    "analysis and keeps the Upload and Settings tabs visible."
                 )
                 if st.button("Skip intake (development)", use_container_width=True):
                     st.session_state.study_participant = "dev"
@@ -1958,6 +1961,17 @@ def _render_header():
 # ═══════════════════════════════════════════════════════════════
 # Slim sidebar
 # ═══════════════════════════════════════════════════════════════
+def _is_facilitator() -> bool:
+    """True when this session is the facilitator's own, not a participant's.
+
+    The development skip button logs in as `dev`, and so does the pre-session
+    check in the study script, so that code is the natural marker. Anything
+    else is a real participant code and gets the participant's view.
+    """
+    return (st.session_state.get("study_participant", "").strip().lower()
+            in ("", "dev"))
+
+
 def _render_sidebar():
     with st.sidebar:
         st.markdown("### Status")
@@ -2034,8 +2048,10 @@ def _render_sidebar():
             )
             st.success("Session closed. Thank you.")
 
-        st.markdown("---")
-        st.caption("Need to tune models or retrieval? Open the **Settings** tab.")
+        if _is_facilitator():
+            st.markdown("---")
+            st.caption("Need to tune models or retrieval? Open the "
+                       "**Settings** tab.")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -2888,8 +2904,45 @@ def _run_query(query: str):
                 expanded=False,
             )
         except Exception as e:
+            # A failed question is still a question the participant asked and
+            # waited for. It used to return here and leave no row at all, so
+            # the gap was invisible when the data was read afterwards and only
+            # the facilitator's handwritten note could say one had gone
+            # missing. The most likely cause is the paid embedding or
+            # generation API, which is exactly the failure worth counting.
+            elapsed = time.time() - start
             status.update(label="Failed", state="error")
-            st.error(f"Error: {e}")
+            st.error(
+                "Something went wrong answering that question. Tell the "
+                "facilitator, then try again."
+            )
+            st.caption(f"`{type(e).__name__}: {e}`")
+            st.session_state.session_query_count += 1
+            study_logger.log_answer(
+                session_id=st.session_state.study_session_id,
+                query_id=study_logger.make_query_id(
+                    st.session_state.study_session_id,
+                    st.session_state.session_query_count),
+                participant=st.session_state.get(
+                    "study_participant", "").strip() or "anonymous",
+                condition=st.session_state.get("study_condition", "full"),
+                question=query,
+                answer="",
+                video_name=st.session_state.get("demo_video_name") or "",
+                category=st.session_state.get("demo_category") or "",
+                n_frames=0,
+                # Not an abstention. The system did not decline, it broke,
+                # and counting the two together would overstate how often it
+                # correctly refuses.
+                abstained=False,
+                latency_s=elapsed,
+                frames=[],
+                provider="openai" if st.session_state.get(
+                    "llm_provider") == "openai" else "gwdg",
+                model=st.session_state.get("openai_vision_model", "gpt-5.4"),
+                settings={},
+                error=f"{type(e).__name__}: {e}",
+            )
             return
 
     st.session_state.session_query_count += 1
@@ -3604,18 +3657,30 @@ def main():
     _render_header()
     _render_sidebar()
 
-    watch_tab, upload_tab, settings_tab = st.tabs([
-        "🎬 Watch & Ask",
-        "📤 Upload new video",
-        "⚙️ Settings",
-    ])
-
-    with watch_tab:
+    # A participant sees one tab. Upload and Settings are facilitator tools,
+    # and Settings can change the model, the top_k values and the abstention
+    # gate, so a curious participant clicking through it changes their own
+    # condition halfway through a session. Every answer records the settings
+    # it ran under, so it would be detectable afterwards, but detecting it
+    # after twelve sessions is not a repair.
+    #
+    # They stay visible under the code `dev`, which is what the development
+    # skip button and the pre-session checklist both use, so nothing the
+    # facilitator needs is harder to reach.
+    if _is_facilitator():
+        watch_tab, upload_tab, settings_tab = st.tabs([
+            "🎬 Watch & Ask",
+            "📤 Upload new video",
+            "⚙️ Settings",
+        ])
+        with watch_tab:
+            _render_watch_and_ask()
+        with upload_tab:
+            _render_upload_tab()
+        with settings_tab:
+            _render_settings_tab()
+    else:
         _render_watch_and_ask()
-    with upload_tab:
-        _render_upload_tab()
-    with settings_tab:
-        _render_settings_tab()
 
     _render_footer()
 
