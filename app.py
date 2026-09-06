@@ -975,13 +975,20 @@ div[class*="st-key-srcplay_"] button:hover {{
     display: flex; gap: 10px; align-items: flex-start;
 }}
 .answer-avatar {{
-    width: 28px; height: 28px;
+    /* The mark reads MRAG, so it is a wordmark rather than a circle with
+       one letter in it. Both marks in this exchange are pinned to the same
+       width, because the question and the answer sit in a column each and
+       a wider mark on one of them would step their text out of line. */
+    width: 46px; height: 24px;
     background: {ACCENT_TINT};
-    border-radius: 50%;
+    border-radius: var(--r-pill);
     display: flex; align-items: center; justify-content: center;
     color: {ACCENT};
-    font-weight: 600; font-size: var(--fs-sm);
+    font-weight: 700;
+    font-size: var(--fs-xs);
+    letter-spacing: .07em;
     flex-shrink: 0;
+    margin-top: 2px;
 }}
 .answer-content {{ flex: 1; }}
 .answer-meta-row {{
@@ -1010,12 +1017,14 @@ div[class*="st-key-srcplay_"] button:hover {{
     border-bottom: 0.5px solid {LINE};
 }}
 .user-avatar {{
-    width: 28px; height: 28px;
+    /* Same width as the model's mark opposite it, see .answer-avatar. */
+    width: 46px; height: 24px;
     background: {SURFACE_SUNK};
-    border-radius: 50%;
+    border-radius: var(--r-pill);
     display: flex; align-items: center; justify-content: center;
     font-size: var(--fs-sm);
     flex-shrink: 0;
+    margin-top: 2px;
 }}
 .user-content {{ flex: 1; }}
 .user-text {{
@@ -2619,7 +2628,7 @@ def _render_answer_section():
         st.markdown(
             f"""
             <div class="answer-bubble">
-                <div class="answer-avatar">M</div>
+                <div class="answer-avatar">MRAG</div>
                 <div class="answer-content">
                     <div class="answer-meta-row">
                         <span class="answer-label">Model</span>
