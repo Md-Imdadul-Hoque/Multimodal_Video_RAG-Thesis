@@ -1036,27 +1036,36 @@ div[class*="st-key-srcplay_"] button:hover {{
 
 /* ─── The video's name, under the video ────────────────────── */
 .video-title-block {{
-    margin: 12px 0 0;
+    margin: 14px 0 0;
+}}
+h3.video-title {{
+    /* The name first and the genre under it. The genre is a label on the
+       name, so it reads as one when it follows, and led as a badge it was
+       announcing itself ahead of the thing it describes.
+
+       Sized to the video it sits under rather than to the chips below it.
+       At 19px against a player some 780 pixels wide it read as a caption
+       on the metadata rather than as the title of what you are watching.
+       This is the same step as the section heading above, which is the
+       only other thing on the page competing to name where you are.
+
+       Streamlit pads headings inside markdown, so the padding is zeroed
+       or a gap opens between the video and its own title. */
+    padding: 0 !important;
+    margin: 0 0 7px !important;
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.25;
+    color: {INK};
 }}
 .video-title-cat {{
     display: inline-block;
     font-size: var(--fs-xs);
     font-weight: 600;
-    padding: 3px 9px;
+    padding: 3px 10px;
     border-radius: var(--r-pill);
     border: 1px solid transparent;
-    margin-bottom: 6px;
-}}
-h3.video-title {{
-    /* Streamlit pads headings inside markdown, which would open a gap
-       between the video and its own caption. */
-    padding: 0 !important;
-    margin: 0 !important;
-    font-size: var(--fs-md);
-    font-weight: 700;
-    letter-spacing: -.015em;
-    line-height: 1.3;
-    color: {INK};
 }}
 
 /* ─── Video metadata chips strip ───────────────────────────── */
@@ -2310,10 +2319,10 @@ def _render_video_player_column():
     if title:
         st.markdown(
             f'<div class="video-title-block">'
+            f'<h3 class="video-title">{html.escape(title)}</h3>'
             f'<span class="video-title-cat" style="background:{cat_style["bg"]};'
             f'color:{cat_style["fg"]};border-color:{cat_style["line"]};">'
             f'{cat_style["icon"]} {cat_style["label"]}</span>'
-            f'<h3 class="video-title">{html.escape(title)}</h3>'
             f'</div>',
             unsafe_allow_html=True,
         )
