@@ -50,7 +50,7 @@ DB_FILE = "study.db"
 
 # Bumped whenever the table shapes change. ``_migrate`` brings an older file
 # up to this without losing what is already in it.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -96,6 +96,12 @@ CREATE TABLE IF NOT EXISTS interactions (
     rating_trust       INTEGER,
     rating_helpfulness INTEGER,
     rating_scale_max   INTEGER,
+    -- Whether the participant judged the retrieved frames right for their
+    -- question. Text, not a number, because the answer is one of three
+    -- named states and averaging "partly correct" would invent a scale
+    -- nobody was offered. Null when the system abstained, since there was
+    -- no frame to judge.
+    rating_frames      TEXT,
     rated_at           TEXT,
     play_count         INTEGER NOT NULL DEFAULT 0,
     asked_at           TEXT,
@@ -158,6 +164,7 @@ SELECT
     i.rating_correctness    AS correctness,
     i.rating_trust          AS trust,
     i.rating_helpfulness    AS helpfulness,
+    i.rating_frames         AS frames_right,
     ROUND(i.latency_s, 1)   AS seconds,
     i.model                 AS model,
     i.error                 AS error,
@@ -258,7 +265,8 @@ def _migrate(conn):
     blob into ``retrieved_frames``, so a study that already collected data
     keeps it and gains rows for the frames rather than starting over.
     Version 3 adds ``error``, so a question that failed leaves a row instead
-    of leaving nothing.
+    of leaving nothing. Version 4 adds ``rating_frames``, the fourth
+    rating, which judges the evidence rather than the answer.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
@@ -270,6 +278,9 @@ def _migrate(conn):
 
     if existing and "error" not in existing:
         conn.execute("ALTER TABLE interactions ADD COLUMN error TEXT")
+
+    if existing and "rating_frames" not in existing:
+        conn.execute("ALTER TABLE interactions ADD COLUMN rating_frames TEXT")
 
     if existing and "frames_json" in existing:
         rows = conn.execute(
@@ -519,11 +530,16 @@ def record_ratings(
     trust: Optional[int],
     helpfulness: Optional[int],
     scale_max: int,
+    frames_right: Optional[str] = None,
 ) -> bool:
-    """Attach the three ratings to an answer already recorded.
+    """Attach the ratings to an answer already recorded.
 
     An UPDATE rather than an INSERT, so a rating can never create a row for
     an answer that was never generated.
+
+    ``frames_right`` is None when the system abstained. There were no
+    frames, so the question was never put, and a null says that rather than
+    a "No" that would read as retrieval having failed.
     """
     return _run(
         """
@@ -532,10 +548,12 @@ def record_ratings(
                rating_trust       = ?,
                rating_helpfulness = ?,
                rating_scale_max   = ?,
+               rating_frames      = ?,
                rated_at           = ?
          WHERE query_id = ?
         """,
-        (correctness, trust, helpfulness, int(scale_max), _now(), query_id),
+        (correctness, trust, helpfulness, int(scale_max), frames_right,
+         _now(), query_id),
     )
 
 

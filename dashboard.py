@@ -227,6 +227,29 @@ def dashboard():
         "score there means the refusal was worded badly, or was wrong."
     )
 
+    # ── Were the frames the right ones ───────────────────────────
+    st.subheader("Were the retrieved frames right?")
+    if "frames_right" in answers:
+        asked = answers["frames_right"].dropna()
+        if len(asked):
+            counts = asked.value_counts()
+            f1, f2, f3 = st.columns(3)
+            for col, label in ((f1, "Yes"), (f2, "Partly correct"), (f3, "No")):
+                n = int(counts.get(label, 0))
+                col.metric(label, f"{n}",
+                           f"{100 * n / len(asked):.0f}%")
+            st.caption(
+                f"Asked on {len(asked)} of {len(answers)} answers. Counted "
+                "rather than averaged, because the three answers are named "
+                "states and a mean of \"partly correct\" would be a number "
+                "nobody gave. Abstentions are excluded: there was no frame "
+                "to judge, so a blank means not asked, not a failure."
+            )
+        else:
+            st.caption("Not rated yet.")
+    else:
+        st.caption("This database predates the question.")
+
     st.divider()
 
     # ── Who took part ────────────────────────────────────────────
@@ -247,7 +270,8 @@ def dashboard():
     cols = [c for c in ["asked_at", "participant", "category", "video",
                         "question", "answer", "abstained", "frames_shown",
                         "moments_played", "correctness", "trust",
-                        "helpfulness", "seconds", "error"] if c in show]
+                        "helpfulness", "frames_right", "seconds",
+                        "error"] if c in show]
     st.dataframe(show[cols], width="stretch", hide_index=True, height=420)
 
     st.caption(

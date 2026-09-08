@@ -223,6 +223,39 @@ def report_abstention(rows):
         print(f"\n  Frames shown when not abstaining: {spread}")
 
 
+def report_frame_rating(rows):
+    """Whether the frames shown were the right ones, as participants saw it.
+
+    Counted rather than averaged. The three answers are named states, not
+    points on a scale, and a mean of "partly correct" would be a number
+    nobody gave.
+
+    Answers where the system abstained are excluded, not counted as No.
+    There was no frame to judge and the question was never put, so a null
+    means "not asked" and treating it as a failure would make retrieval
+    look worse the better the abstention works.
+    """
+    rule("Were the retrieved frames right?")
+    asked = [r for r in rows if r.get("rating_frames")]
+    if not asked:
+        print("Not rated yet.")
+        return
+    counts = defaultdict(int)
+    for r in asked:
+        counts[r["rating_frames"]] += 1
+    total = len(asked)
+    for label in ("Yes", "Partly correct", "No"):
+        n = counts.get(label, 0)
+        print(f"   {label:<16} {n:>3}  ({100 * n / total:.0f}%)")
+    other = {k: v for k, v in counts.items()
+             if k not in ("Yes", "Partly correct", "No")}
+    for label, n in other.items():
+        print(f"   {label:<16} {n:>3}  ({100 * n / total:.0f}%)")
+    print()
+    print(f"  Asked on {total} of {len(rows)} answers. The rest abstained, "
+          f"so there was no frame to judge.")
+
+
 def report_playback(rows, plays):
     rule("Playback")
     if not rows:
@@ -337,6 +370,7 @@ def main():
     report_ratings(rows)
     report_by_category(rows)
     report_abstention(rows)
+    report_frame_rating(rows)
     report_playback(rows, plays)
     report_latency(rows)
 

@@ -235,13 +235,18 @@ def log_ratings(
     trust: Optional[int],
     helpfulness: Optional[int],
     scale_max: int,
+    frames_right: Optional[str] = None,
 ) -> bool:
-    """Record the three ratings a participant gave one answer.
+    """Record the ratings a participant gave one answer.
 
-    Three separate constructs rather than one overall score. An answer can
-    be correct and still unhelpful, and a participant can find an answer
-    helpful while not trusting it. Collapsing them into a single star loses
-    exactly the distinction the study is asking about.
+    Separate constructs rather than one overall score. An answer can be
+    correct and still unhelpful, and a participant can find an answer
+    helpful while not trusting it. Collapsing them into a single star
+    loses exactly the distinction the study is asking about.
+
+    ``frames_right`` judges the evidence rather than the answer, and is
+    None when the system abstained, because there were no frames to judge
+    and the question was never put.
     """
     if is_dev(participant):
         return True
@@ -251,6 +256,7 @@ def log_ratings(
         trust=trust,
         helpfulness=helpfulness,
         scale_max=scale_max,
+        frames_right=frames_right,
     )
     ok_file = _write({
         "event": "rating",
@@ -261,6 +267,7 @@ def log_ratings(
         "trust": trust,
         "helpfulness": helpfulness,
         "scale_max": int(scale_max),
+        "frames_right": frames_right,
     })
     return ok_db and ok_file
 
@@ -411,6 +418,7 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
                 trust=e.get("trust"),
                 helpfulness=e.get("helpfulness", legacy),
                 scale_max=e.get("scale_max", 5),
+                frames_right=e.get("frames_right"),
             ):
                 stats["ratings"] += 1
         elif kind == "play_moment":

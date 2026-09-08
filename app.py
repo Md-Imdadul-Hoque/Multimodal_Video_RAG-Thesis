@@ -257,6 +257,23 @@ RATING_SCALE_MAX = 5
 # correctness, which is the thing that governs whether they would act on the
 # answer. Ground truth correctness is measured separately against the
 # question bank, not by asking the participant.
+# The fourth rating, and the only one about the evidence rather than the
+# answer. Named states rather than a 1 to 5 scale, because "partly" is a
+# kind of answer and not a midpoint, and averaging it would invent a scale
+# nobody was offered.
+#
+# Ordered from wrong to right, the same direction the three scales run, so
+# a participant reading across the row is not asked to reverse halfway.
+#
+# Asked only when frames were shown. An abstention has no frame to judge,
+# and putting the question anyway would collect a "No" that reads in the
+# analysis as retrieval having failed.
+FRAME_RATING_KEY = "frames_right"
+FRAME_RATING_QUESTION = "Is the frame correctly retrieved?"
+FRAME_RATING_OPTIONS = ["No", "Partly correct", "Yes"]
+FRAME_RATING_HELP = ("Does the frame shown actually match what you asked "
+                     "about?")
+
 RATING_ITEMS = [
     ("correctness",
      "How correct is this answer, as far as you can tell?",
@@ -937,6 +954,14 @@ div[class*="st-key-srcplay_"] button:hover {{
    not repaint the card's border from a class added to a button inside
    it. Load this video is a primary button, so it darkens like the rest,
    which is the part that was actually needed. */
+
+/* A hairline between the three scales that judge the answer and the one
+   below that judges the evidence. They are different questions and the
+   rule says so without a heading. */
+.rate-split {{
+    border-top: 1px solid {LINE};
+    margin: 6px 0 12px;
+}}
 
 /* ─── The three rating scales, side by side ────────────────── */
 /* The correctness question is the longest and wraps to two lines, so
@@ -2951,6 +2976,15 @@ def _render_answer_section():
                 # are the measurement. Side by side they are one glance,
                 # and the three questions read as one task.
                 given = {}
+                frames_shown = bool(
+                    [p for p in images if p and os.path.exists(p)]
+                )
+                # Three across for the scales, and the frame question on
+                # its own row underneath. Four columns fitted on a wide
+                # monitor and broke "1 2 3 4 5" onto two lines on a
+                # laptop. It also reads better apart: the three above
+                # judge the answer, the one below judges the evidence,
+                # and they are different questions.
                 rate_cols = st.columns(3)
                 for (key, question, anchors), col in zip(RATING_ITEMS,
                                                          rate_cols):
@@ -2965,12 +2999,32 @@ def _render_answer_section():
                                 f"{st.session_state.session_query_count}",
                         )
                         st.caption(anchors)
+
+                frames_right = None
+                if frames_shown:
+                    st.markdown('<div class="rate-split"></div>',
+                                unsafe_allow_html=True)
+                    frames_right = st.radio(
+                        FRAME_RATING_QUESTION,
+                        options=FRAME_RATING_OPTIONS,
+                        index=None,
+                        horizontal=True,
+                        help=FRAME_RATING_HELP,
+                        key=f"rate_frames_"
+                            f"{st.session_state.session_query_count}",
+                    )
+                    st.caption(FRAME_RATING_HELP)
+
                 saved = st.form_submit_button("Save ratings", type="primary")
 
             if saved:
                 missing = [k for k, _, _ in RATING_ITEMS if given[k] is None]
+                if frames_shown and frames_right is None:
+                    missing.append(FRAME_RATING_KEY)
                 if missing:
-                    st.error("Please answer all three before saving.")
+                    st.error(f"Please answer all "
+                             f"{'four' if frames_shown else 'three'} "
+                             f"before saving.")
                 elif not query_id:
                     st.error("This answer has no id, so the ratings cannot "
                              "be attached. Tell the facilitator.")
@@ -2984,6 +3038,7 @@ def _render_answer_section():
                         trust=given["trust"],
                         helpfulness=given["helpfulness"],
                         scale_max=RATING_SCALE_MAX,
+                        frames_right=frames_right,
                     )
                     st.session_state.rated_query_ids.add(query_id)
                     st.toast(
