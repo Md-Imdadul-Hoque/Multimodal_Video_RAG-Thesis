@@ -1852,11 +1852,31 @@ def _init_state():
 #   english                  the corpus is English, so comfort with spoken
 #                            English is a confound worth being able to check
 
+# Five questions, asked in this order, each a key, the wording, the
+# options, and a line of help shown under it.
+#
+# Ordered habits, then the specific need, then attitudes. The two attitude
+# questions come last on purpose: asking what someone thinks of AI before
+# asking what they do colours the answer about what they do.
+#
+# Every scale is labelled at all five points rather than only at the ends
+# and the middle. An unlabelled 2 or 4 leaves each participant to decide
+# privately what it means, and with twelve people that variation is not
+# something the analysis can absorb.
 BACKGROUND_QUESTIONS = [
+    # "Educational or instructional" was the wording before, and it
+    # described about half the corpus. A recipe and a news report are
+    # neither, and both are categories a participant will be given.
     ("video_freq",
-     "How often do you watch educational or instructional videos?",
+     "How often do you watch videos to learn or find something out?",
      ["Almost every day", "A few times a week", "A few times a month",
-      "Rarely", "Never"]),
+      "Rarely", "Never"],
+     "Anything counts: a recipe, a news explainer, a lecture, a talk."),
+    ("ai_freq",
+     "How often do you use an AI assistant such as ChatGPT or Gemini?",
+     ["Almost every day", "A few times a week", "A few times a month",
+      "Rarely", "Never"],
+     ""),
     ("find_habit",
      "When you need one specific detail from a long video, what do you "
      "usually do first?",
@@ -1864,17 +1884,26 @@ BACKGROUND_QUESTIONS = [
       "Use chapters or a transcript",
       "Search for the answer somewhere else",
       "Watch the video again from the start",
-      "Give up on finding it"]),
-    ("ai_freq",
-     "How often do you use an AI assistant such as ChatGPT or Gemini?",
-     ["Almost every day", "A few times a week", "A few times a month",
-      "Rarely", "Never"]),
+      "Give up on finding it"],
+     "The thing you actually do, not the thing that would work best."),
     ("ai_trust",
      "In general, how much do you trust answers written by an AI assistant?",
-     ["1 — not at all", "2", "3 — neither", "4", "5 — completely"]),
-    ("english",
-     "How comfortable are you following spoken English in a video?",
-     ["1 — not comfortable", "2", "3 — moderately", "4", "5 — completely"]),
+     ["1 — not at all", "2 — slightly", "3 — moderately",
+      "4 — mostly", "5 — completely"],
+     ""),
+    # Replaces a question about following spoken English, which every
+    # participant recruited here answers the same way and which therefore
+    # measures nothing.
+    #
+    # This one pairs with something the system already records. Every
+    # playback click is logged, so a stated habit can be set against
+    # observed behaviour: whether the people who say they always check a
+    # source are the people who actually opened the frames.
+    ("verify_habit",
+     "When an AI assistant answers a question for you, how often do you "
+     "check the answer against the original source?",
+     ["Always", "Usually", "About half the time", "Rarely", "Never"],
+     "There is no right answer here. Most people say rarely."),
 ]
 
 # Two options, and the field is optional. A participant who does not want
@@ -2035,17 +2064,21 @@ def _render_background_page():
     with mid:
         with st.form("study_background", clear_on_submit=False):
             picked = {}
-            for key, question, options in BACKGROUND_QUESTIONS:
+            for key, question, options, hint in BACKGROUND_QUESTIONS:
                 picked[key] = st.radio(
                     question, options, index=None, key=f"bg_{key}",
+                    captions=None,
                 )
+                if hint:
+                    st.caption(hint)
                 st.markdown('<div style="height:2px;"></div>',
                             unsafe_allow_html=True)
             submitted = st.form_submit_button("Start", type="primary",
                                               use_container_width=True)
 
         if submitted:
-            missing = [q for k, q, _ in BACKGROUND_QUESTIONS if not picked[k]]
+            missing = [q for k, q, _, _ in BACKGROUND_QUESTIONS
+                       if not picked[k]]
             if missing:
                 st.error(f"Please answer all five questions. "
                          f"{len(missing)} still open.")
@@ -2054,7 +2087,7 @@ def _render_background_page():
                     session_id=st.session_state.study_session_id,
                     participant=st.session_state.study_participant,
                     answers=[(k, q, picked[k])
-                             for k, q, _ in BACKGROUND_QUESTIONS],
+                             for k, q, _, _ in BACKGROUND_QUESTIONS],
                 )
                 if not ok:
                     st.warning("Your answers could not be fully saved. "

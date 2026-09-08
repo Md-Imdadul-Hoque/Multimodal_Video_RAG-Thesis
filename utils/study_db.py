@@ -210,7 +210,11 @@ SELECT
     MAX(CASE WHEN question_key = 'find_habit' THEN answer END) AS find_habit,
     MAX(CASE WHEN question_key = 'ai_freq'    THEN answer END) AS ai_freq,
     MAX(CASE WHEN question_key = 'ai_trust'   THEN answer END) AS ai_trust,
-    MAX(CASE WHEN question_key = 'english'    THEN answer END) AS english
+    -- Replaced the 'english' question, which every participant recruited
+    -- here answered the same way. Rows written before the change keep
+    -- their old key in background_answers and simply stop appearing in
+    -- this view; nothing is deleted.
+    MAX(CASE WHEN question_key = 'verify_habit' THEN answer END) AS verify_habit
 FROM background_answers
 GROUP BY participant_id;
 
