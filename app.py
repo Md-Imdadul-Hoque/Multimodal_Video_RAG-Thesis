@@ -2587,6 +2587,38 @@ def _install_click_feedback():
                 document.removeEventListener(
                   "pointerdown", window.__mragClickHandler, true);
               }
+              // Scrolls to the progress panel when it appears, not when
+              // the button is pressed. Pressing it is too early: the click
+              // starts a rerun, and the rerun resets the scroll position a
+              // moment later, so a scroll at click time is visibly undone.
+              // The panel appearing is the first moment there is something
+              // to look at and the last thing that moves the page.
+              window.__mragScrollToStatus = function () {
+                const main = document.querySelector('[data-testid="stMain"]');
+                if (!main) { return; }
+                const panel = [...document.querySelectorAll(
+                  '[data-testid="stExpander"]')].find(function (e) {
+                    return e.innerText.indexOf("Searching the video") === 0
+                        || e.innerText.indexOf("Searching the video") === 1;
+                  });
+                if (!panel) { window.__mragScrolled = false; return; }
+                if (window.__mragScrolled) { return; }
+                window.__mragScrolled = true;
+                const band = document.querySelector(".lab-header");
+                const clear = (band ? band.getBoundingClientRect().height : 0)
+                              + 16;
+                const t = panel.getBoundingClientRect().top;
+                const m = main.getBoundingClientRect().top;
+                main.scrollTop += (t - m) - clear;
+              };
+              if (window.__mragStatusObserver) {
+                window.__mragStatusObserver.disconnect();
+              }
+              window.__mragStatusObserver = new MutationObserver(function () {
+                window.__mragScrollToStatus();
+              });
+              window.__mragStatusObserver.observe(document.body,
+                {childList: true, subtree: true, characterData: true});
               window.__mragClickHandler = function (e) {
                 const b = e.target && e.target.closest
                   ? e.target.closest("button") : null;
@@ -2601,35 +2633,6 @@ def _install_click_feedback():
                 "pointerdown", window.__mragClickHandler, true);
             `;
             doc.head.appendChild(s);
-          })();
-        </script>
-        """,
-        height=0,
-    )
-
-
-def _scroll_to_work():
-    """Move the view down to where the progress is about to appear.
-
-    Emitted before the retrieval call rather than after it. Streamlit sends
-    each element as it is created, so this reaches the browser while the
-    question is still being answered, which is the point: the participant
-    watches it work instead of looking at an unchanged page for eight
-    seconds and wondering whether the button did anything.
-    """
-    components.html(
-        """
-        <script>
-          (function () {
-            const doc = window.parent.document;
-            const main = doc.querySelector('[data-testid="stMain"]');
-            const btn = doc.querySelector('[class*="st-key-watch_ask_btn"]');
-            if (!main || !btn) { return; }
-            const band = doc.querySelector(".lab-header");
-            const clear = (band ? band.getBoundingClientRect().height : 0) + 16;
-            const t = btn.getBoundingClientRect().top;
-            const m = main.getBoundingClientRect().top;
-            main.scrollTop += (t - m) - clear;
           })();
         </script>
         """,
@@ -3246,8 +3249,6 @@ def _run_query(query: str):
     with st.status("Searching the video…", expanded=True) as status:
         try:
             status.write("🔍 Retrieving relevant moments…")
-            # Before the slow part, so the participant sees it happening.
-            _scroll_to_work()
             # When OpenAI is the active provider, run reranking through it too
             # (fast + strong judge). Otherwise rerank stays on free GWDG.
             rerank_client = None
