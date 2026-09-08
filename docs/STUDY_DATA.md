@@ -170,6 +170,12 @@ the copy of record.
 
 Always before a real session, so your own testing never reaches the results.
 
+Sessions run under the code `dev` are not recorded at all, so testing the
+system yourself leaves nothing behind. The cost of that is worth knowing:
+using the app as `dev` no longer exercises the writing path, so a fault in
+recording cannot be caught that way. Before a study day, check recording
+with a throwaway code and then delete it.
+
 ```bash
 venv/Scripts/python.exe study_data.py --delete P01     # one participant
 venv/Scripts/python.exe study_data.py --reset --yes    # everything

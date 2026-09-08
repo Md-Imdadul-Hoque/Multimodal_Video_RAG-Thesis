@@ -893,6 +893,40 @@ div[class*="st-key-srcplay_"] button:hover {{
     border-color: {ACCENT} !important;
 }}
 
+/* ─── A pressed button looks pressed ───────────────────────── */
+/* .mrag-busy is added on pointerdown by _install_click_feedback and
+   travels with the element until Streamlit replaces it, which is the
+   length of the work the click started. Loading a video takes seconds
+   and answering takes longer, and with no change at all in that window a
+   participant reasonably presses the button again.
+
+   Deliberately not a spinner. A colour change is read without being
+   looked at, and the status panel underneath already narrates what is
+   happening once the view has moved to it. */
+.stButton > button.mrag-busy,
+.stFormSubmitButton > button.mrag-busy {{
+    transform: translateY(1px);
+    transition: none;
+}}
+/* The blue call to action goes darker, so it still reads as the active
+   thing rather than as a disabled one. */
+.stButton > button[kind="primary"].mrag-busy {{
+    background: {ACCENT_DARK} !important;
+    box-shadow: inset 0 2px 6px rgba(12, 36, 64, .32) !important;
+}}
+/* Everything else, the video cards included, fills with the accent tint
+   and takes the accent border, which is a clear change from white. */
+.stButton > button[kind="secondary"].mrag-busy {{
+    background: {ACCENT_TINT} !important;
+    border-color: {ACCENT} !important;
+    color: {ACCENT} !important;
+}}
+/* Outlining the whole card as well was tried and removed. The :has()
+   selector matches, the rule carries !important, and Chrome still does
+   not repaint the card's border from a class added to a button inside
+   it. Load this video is a primary button, so it darkens like the rest,
+   which is the part that was actually needed. */
+
 /* ─── The question box ─────────────────────────────────────── */
 /* The one control on the page a participant is actually asked to use,
    and it was the same height as a settings field. Given room it reads as
@@ -1739,12 +1773,12 @@ def _init_state():
             st.session_state.generator.openai_client = OpenAIClient(api_key=openai_key)
         except Exception:
             st.session_state.openai_available = False
-    st.session_state.openai_vision_model = "gpt-5.4"
-    st.session_state.openai_chat_model = "gpt-5.4-mini"
+    st.session_state.openai_vision_model = "gpt-5.5"
+    st.session_state.openai_chat_model = "gpt-5.5"
     # Dedicated rerank models — default to the strong model for quality
-    # ("works better"). Switch to gpt-5.4-mini in Settings to cut cost.
-    st.session_state.openai_rerank_text_model = "gpt-5.4"
-    st.session_state.openai_rerank_vision_model = "gpt-5.4"
+    # ("works better"). A cheaper one can be set in Settings.
+    st.session_state.openai_rerank_text_model = "gpt-5.5"
+    st.session_state.openai_rerank_vision_model = "gpt-5.5"
 
     # This is the fully-OpenAI text-only project: default generation AND
     # reranking to OpenAI when the key is present (overrides the embedding
@@ -2197,8 +2231,8 @@ def _render_sidebar():
         who = st.session_state.get("study_participant", "").strip() or "anonymous"
         counts = study_logger.db_counts()
         if who == "dev":
-            st.caption("🛠 Development session, logged as `dev`. "
-                       "Exclude this code from the analysis.")
+            st.caption("🛠 Development session. Nothing you do here is "
+                       "recorded, so there is nothing to delete afterwards.")
         else:
             st.caption(f"Participant **{who}** · condition "
                        f"**{st.session_state.get('study_condition', 'full')}**")
@@ -2520,6 +2554,89 @@ def _install_enter_to_submit():
     )
 
 
+def _install_click_feedback():
+    """Colour a button the moment it is pressed, and keep it coloured while
+    the work it started is running.
+
+    Streamlit reruns the whole script on a click, so the button is redrawn
+    with no memory of having been pressed. Between the press and the redraw
+    there is nothing to say the click landed, and loading a video takes
+    seconds, which is long enough for someone to press it again.
+
+    A class is added on pointerdown, which is immediate, and it travels with
+    the element until Streamlit replaces it, which is exactly the length of
+    the work. Two things stop it sticking if Streamlit reuses the node
+    instead of replacing it: the next click clears every marker, and a
+    thirty second cap clears it anyway. It can flash off early, it cannot
+    stay on forever.
+
+    Injected into the parent page rather than registered from this iframe,
+    and reinstalled every run, for the same reasons as the Enter handler.
+    """
+    components.html(
+        """
+        <script>
+          (function () {
+            const doc = window.parent.document;
+            const old = doc.getElementById("mrag-click-feedback");
+            if (old) { old.remove(); }
+            const s = doc.createElement("script");
+            s.id = "mrag-click-feedback";
+            s.textContent = `
+              if (window.__mragClickHandler) {
+                document.removeEventListener(
+                  "pointerdown", window.__mragClickHandler, true);
+              }
+              window.__mragClickHandler = function (e) {
+                const b = e.target && e.target.closest
+                  ? e.target.closest("button") : null;
+                document.querySelectorAll(".mrag-busy")
+                  .forEach(function (x) { x.classList.remove("mrag-busy"); });
+                if (!b) { return; }
+                b.classList.add("mrag-busy");
+                setTimeout(function () { b.classList.remove("mrag-busy"); },
+                           30000);
+              };
+              document.addEventListener(
+                "pointerdown", window.__mragClickHandler, true);
+            `;
+            doc.head.appendChild(s);
+          })();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def _scroll_to_work():
+    """Move the view down to where the progress is about to appear.
+
+    Emitted before the retrieval call rather than after it. Streamlit sends
+    each element as it is created, so this reaches the browser while the
+    question is still being answered, which is the point: the participant
+    watches it work instead of looking at an unchanged page for eight
+    seconds and wondering whether the button did anything.
+    """
+    components.html(
+        """
+        <script>
+          (function () {
+            const doc = window.parent.document;
+            const main = doc.querySelector('[data-testid="stMain"]');
+            const btn = doc.querySelector('[class*="st-key-watch_ask_btn"]');
+            if (!main || !btn) { return; }
+            const band = doc.querySelector(".lab-header");
+            const clear = (band ? band.getBoundingClientRect().height : 0) + 16;
+            const t = btn.getBoundingClientRect().top;
+            const m = main.getBoundingClientRect().top;
+            main.scrollTop += (t - m) - clear;
+          })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def _question_submitted():
     """Fired when the question box is committed, which Enter does.
 
@@ -2649,7 +2766,7 @@ def _render_answer_section():
     fm = st.session_state.demo_frame_metadata
     # Show whichever model actually generated the answer.
     if st.session_state.get("llm_provider") == "openai":
-        model = st.session_state.get("openai_vision_model", "gpt-5.4")
+        model = st.session_state.get("openai_vision_model", "gpt-5.5")
     else:
         model = st.session_state.gwdg_vision_model
 
@@ -3129,6 +3246,8 @@ def _run_query(query: str):
     with st.status("Searching the video…", expanded=True) as status:
         try:
             status.write("🔍 Retrieving relevant moments…")
+            # Before the slow part, so the participant sees it happening.
+            _scroll_to_work()
             # When OpenAI is the active provider, run reranking through it too
             # (fast + strong judge). Otherwise rerank stays on free GWDG.
             rerank_client = None
@@ -3136,8 +3255,8 @@ def _run_query(query: str):
             rerank_vision_model = None
             if st.session_state.get("llm_provider") == "openai":
                 rerank_client = st.session_state.generator.openai_client
-                rerank_chat_model = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
-                rerank_vision_model = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+                rerank_chat_model = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
+                rerank_vision_model = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
 
             imgs, txts = retrieve_context(
                 retriever, query, frame_metadata,
@@ -3201,7 +3320,7 @@ def _run_query(query: str):
                 frames=[],
                 provider="openai" if st.session_state.get(
                     "llm_provider") == "openai" else "gwdg",
-                model=st.session_state.get("openai_vision_model", "gpt-5.4"),
+                model=st.session_state.get("openai_vision_model", "gpt-5.5"),
                 settings={},
                 error=f"{type(e).__name__}: {e}",
             )
@@ -3268,7 +3387,7 @@ def _run_query(query: str):
         latency_s=elapsed,
         frames=frames_detail,
         provider="openai" if is_openai else "gwdg",
-        model=(st.session_state.get("openai_vision_model", "gpt-5.4") if is_openai
+        model=(st.session_state.get("openai_vision_model", "gpt-5.5") if is_openai
                else st.session_state.gwdg_vision_model),
         settings={
             "text_top_k": st.session_state.text_top_k,
@@ -3598,13 +3717,14 @@ def _render_settings_tab():
         st.markdown("### OpenAI models")
         st.caption(
             "Paid API. The vision model is used when frames are attached to the "
-            "question; the chat model is used for text-only answers. gpt-5.4 is "
-            "OpenAI's recommended workhorse; gpt-5.5 is newest; mini/4o-mini are cheaper."
+            "question; the chat model is used for text-only answers. gpt-5.5 is "
+            "the model this study runs on. The gpt-5.6 line and gpt-6-astra are newer."
         )
         c1, c2 = st.columns(2)
         with c1:
             openai_vision_options = [
-                "gpt-5.4", "gpt-5.5", "gpt-5.4-mini", "gpt-4o", "gpt-4o-mini",
+                "gpt-5.5", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra",
+                "gpt-5.6-luna", "gpt-5.4", "gpt-5.4-mini",
             ]
             cv = st.session_state.openai_vision_model
             vidx = openai_vision_options.index(cv) if cv in openai_vision_options else 0
@@ -3617,7 +3737,8 @@ def _render_settings_tab():
             st.session_state.generator.openai_vision_model = st.session_state.openai_vision_model
         with c2:
             openai_chat_options = [
-                "gpt-5.4-mini", "gpt-5.4", "gpt-5.5", "gpt-4o-mini", "gpt-5.4-nano",
+                "gpt-5.5", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.4-mini",
+                "gpt-5.4", "gpt-5.4-nano",
             ]
             cc = st.session_state.openai_chat_model
             cidx = openai_chat_options.index(cc) if cc in openai_chat_options else 0
@@ -3708,13 +3829,14 @@ def _render_settings_tab():
     if st.session_state.llm_provider == "openai":
         st.caption(
             "Reranking runs on OpenAI (fast + strong). Defaults to gpt-5.4 for "
-            "best quality. Switch to gpt-5.4-mini below to cut cost ~5x with a "
+            "best quality. A cheaper model can be set below. "
             "small quality trade-off."
         )
-        rr_options = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.5", "gpt-4o", "gpt-4o-mini"]
+        rr_options = ["gpt-5.5", "gpt-6-astra", "gpt-5.6-terra",
+                      "gpt-5.6-luna", "gpt-5.4", "gpt-5.4-mini"]
         rc1, rc2 = st.columns(2)
         with rc1:
-            cur = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+            cur = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
             idx = rr_options.index(cur) if cur in rr_options else 0
             st.session_state.openai_rerank_text_model = st.selectbox(
                 "Text rerank model",
@@ -3725,7 +3847,7 @@ def _render_settings_tab():
                      "gpt-5.4 is affordable here.",
             )
         with rc2:
-            cur = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+            cur = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
             idx = rr_options.index(cur) if cur in rr_options else 0
             st.session_state.openai_rerank_vision_model = st.selectbox(
                 "Vision rerank model",
@@ -3772,8 +3894,8 @@ def _render_settings_tab():
     st.markdown("### System")
     is_openai = st.session_state.get("llm_provider") == "openai"
     if is_openai:
-        gen_vision = st.session_state.get("openai_vision_model", "gpt-5.4")
-        gen_chat = st.session_state.get("openai_chat_model", "gpt-5.4-mini")
+        gen_vision = st.session_state.get("openai_vision_model", "gpt-5.5")
+        gen_chat = st.session_state.get("openai_chat_model", "gpt-5.5")
         gen_label = "OpenAI (paid)"
     else:
         gen_vision = st.session_state.gwdg_vision_model
@@ -3806,8 +3928,8 @@ def _render_settings_tab():
         rerank_label = "disabled"
     else:
         if is_openai:
-            rr_text = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
-            rr_vision = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
+            rr_text = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
+            rr_vision = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
             rr_backend = "OpenAI"
         else:
             rr_text = st.session_state.gwdg_chat_model
@@ -3917,6 +4039,10 @@ def main():
         return
 
     _render_header()
+    # Installed here rather than beside the question box, because the
+    # button that most needs it, Load this video, lives on the library
+    # page and never reaches that column.
+    _install_click_feedback()
     _render_sidebar()
 
     # A participant sees one tab. Upload and Settings are facilitator tools,

@@ -46,6 +46,26 @@ def make_query_id(session_id: str, query_number: int) -> str:
     return f"{session_id}-q{query_number:03d}"
 
 
+# Sessions logged under this code are the facilitator testing the system,
+# not a participant using it, and they are never analysed. Recording them
+# meant every check before a session left rows to be found and deleted
+# afterwards, and a delete that is remembered every time except once is how
+# a developer run ends up in the results.
+#
+# The cost of this is real and worth stating. Testing under `dev` no longer
+# exercises the writing path at all, so a fault in logging cannot be caught
+# by using the app as `dev`. Before a study day, verify recording with a
+# throwaway participant code instead, and delete that:
+#
+#     python study_data.py --delete PILOT
+DEV_CODE = "dev"
+
+
+def is_dev(participant: str) -> bool:
+    """True when this session is the facilitator's own, and not recorded."""
+    return (participant or "").strip().lower() == DEV_CODE
+
+
 def _write(event: dict) -> bool:
     """Append one event to the mirror. Returns False if writing failed.
 
@@ -75,6 +95,8 @@ def log_participant(
     consent: bool,
 ) -> bool:
     """Record who is doing this session, written once at login."""
+    if is_dev(participant):
+        return True
     ok_db = study_db.upsert_participant(
         participant_id=participant,
         session_id=session_id,
@@ -109,6 +131,8 @@ def log_background(
 
     ``answers`` is a list of (key, question_text, answer).
     """
+    if is_dev(participant):
+        return True
     ok_db = study_db.save_background(
         participant_id=participant,
         session_id=session_id,
@@ -160,6 +184,8 @@ def log_answer(
     participant asked and waited for left nothing behind and the gap could
     not be seen in the data afterwards.
     """
+    if is_dev(participant):
+        return True
     ok_db = study_db.record_answer(
         query_id=query_id,
         session_id=session_id,
@@ -217,6 +243,8 @@ def log_ratings(
     helpful while not trusting it. Collapsing them into a single star loses
     exactly the distinction the study is asking about.
     """
+    if is_dev(participant):
+        return True
     ok_db = study_db.record_ratings(
         query_id=query_id,
         correctness=correctness,
@@ -251,6 +279,8 @@ def log_play_moment(
     ``source`` distinguishes the button under a frame from the one inside
     the "Source of answer" panel, so the two can be compared.
     """
+    if is_dev(participant):
+        return True
     ok_db = study_db.record_playback(
         query_id=query_id,
         session_id=session_id,
@@ -273,6 +303,8 @@ def log_play_moment(
 
 def log_session_end(*, session_id: str, participant: str) -> bool:
     """Stamp the end of a session, so partial ones are identifiable."""
+    if is_dev(participant):
+        return True
     ok_db = study_db.mark_finished(participant)
     ok_file = _write({
         "event": "session_end",
