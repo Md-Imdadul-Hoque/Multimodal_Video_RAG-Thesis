@@ -3492,9 +3492,17 @@ def _load_demo_video(video_info: dict):
             _clear_question_box()
             # Different video → any previous moment caption no longer applies.
             st.session_state.play_label = ""
-            # Loading a video opens its own view, which starts at the top,
-            # so no scrolling is needed on top of the switch.
             st.session_state.view = "session"
+            # Streamlit keeps the main container's scroll position across a
+            # rerun, so opening a video landed wherever the library had been
+            # scrolled to. Picking a card from the second row put the
+            # participant below their own video, looking at the footer.
+            #
+            # The same request the play buttons use, so the player ends up
+            # just under the masthead. It waits for the video element rather
+            # than firing immediately, which matters here because the index
+            # takes seconds to load before anything is drawn.
+            _request_scroll("player")
         else:
             st.error("Failed to load index for this video.")
 
