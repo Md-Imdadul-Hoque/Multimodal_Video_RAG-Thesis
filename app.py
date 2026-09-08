@@ -927,39 +927,6 @@ div[class*="st-key-srcplay_"] button:hover {{
    it. Load this video is a primary button, so it darkens like the rest,
    which is the part that was actually needed. */
 
-/* ─── Suggested questions, under the video ─────────────────── */
-/* Smaller than the rest of the buttons on the page, and tighter. They
-   sit under the video in a half width column now, and at the shared
-   button size a five word question wrapped to three lines and the set
-   ran taller than the video above it. They are a starting point, not
-   the thing being asked, and the size should say so. */
-[class*="st-key-sug_btn_"] .stButton > button {{
-    font-size: 12px !important;
-    line-height: 1.35 !important;
-    padding: 6px 11px !important;
-    min-height: 0 !important;
-}}
-[class*="st-key-sug_btn_"] {{
-    margin-bottom: -6px;
-}}
-
-/* ─── The three rating scales, side by side ────────────────── */
-/* The question above each scale is the tallest part of the row, so the
-   three are pinned to a common height and their scales line up. Without
-   it the middle one, being the shortest question, floats its buttons a
-   line above the others. */
-[data-testid="stForm"] [data-testid="stHorizontalBlock"]
-    div[role="radiogroup"] {{
-    margin-top: 2px;
-}}
-[data-testid="stForm"] [data-testid="stHorizontalBlock"]
-    [data-testid="stColumn"] label p {{
-    /* Two lines' worth. The correctness question is the long one and
-       wraps; the other two are padded to match so the three scales sit
-       on one line rather than stepping down the row. */
-    min-height: 3.2em;
-}}
-
 /* ─── The question box ─────────────────────────────────────── */
 /* The one control on the page a participant is actually asked to use,
    and it was the same height as a settings field. Given room it reads as
@@ -2684,22 +2651,28 @@ def _question_submitted():
         st.session_state.question_entered = True
 
 
-def _render_suggestions():
-    """Suggested questions, under the video they belong to.
+def _render_ask_column():
+    """Right column (55%) — suggested questions, question box, Get Answer.
 
-    They used to head the ask column, where five of them held a third of
-    the first screen and pushed the participant's own box towards the
-    fold. Under the video they sit beside the thing they are about, and
-    the box gets the room instead. RQ3 is about the questions people
-    write themselves, so the box is the part that should not be crowded.
+    Two interaction rules, both from the supervisor review.
+
+    Clicking a suggestion answers it immediately rather than only filling
+    the box. The answer section is rendered after this column, so calling
+    the query here means the answer appears in the same run.
+
+    The question box is a form, so pressing Enter submits it exactly like
+    the button. A form is what gives Enter that behaviour in Streamlit, and
+    it also means the box and the button cannot disagree about the text.
     """
+
+    # Header for suggestion section
     st.markdown(
-        """
+        f"""
         <div class="suggest-hint">
             <span class="suggest-hint-icon">💡</span>
             <span class="suggest-hint-label">Suggested questions</span>
         </div>
-        <p class="suggest-hint-desc">Click one to start, or write your own beside.</p>
+        <p class="suggest-hint-desc">Click a question to start, or write your own below.</p>
         """,
         unsafe_allow_html=True,
     )
@@ -2722,16 +2695,12 @@ def _render_suggestions():
             st.session_state[_query_key()] = sug
             _run_query(sug)
 
+    # Spacer
+    st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
 
-def _render_ask_column():
-    """The question box and its two buttons, beside the video.
-
-    Suggestions moved out to _render_suggestions, under the video they
-    belong to. What is left here is the one thing a participant is asked
-    to do, with half the row to do it in.
-    """
+    # Custom question label
     st.markdown(
-        """
+        f"""
         <div class="suggest-hint">
             <span class="suggest-hint-icon">✏️</span>
             <span class="suggest-hint-label">Your question</span>
@@ -2952,26 +2921,17 @@ def _render_answer_section():
         else:
             st.caption("Before your next question, please rate this answer.")
             with st.form(f"rate_{st.session_state.session_query_count}"):
-                # Three across rather than stacked. Stacked, the three
-                # scales ran the height of a screen on their own, so the
-                # last one and the save button sat below the fold and the
-                # ratings are the measurement. Side by side they are one
-                # glance, and the three questions read as one task.
                 given = {}
-                rate_cols = st.columns(3)
-                for (key, question, anchors), col in zip(RATING_ITEMS,
-                                                         rate_cols):
-                    with col:
-                        given[key] = st.radio(
-                            question,
-                            options=list(range(1, RATING_SCALE_MAX + 1)),
-                            index=None,
-                            horizontal=True,
-                            help=anchors,
-                            key=f"rate_{key}_"
-                                f"{st.session_state.session_query_count}",
-                        )
-                        st.caption(anchors)
+                for key, question, anchors in RATING_ITEMS:
+                    given[key] = st.radio(
+                        question,
+                        options=list(range(1, RATING_SCALE_MAX + 1)),
+                        index=None,
+                        horizontal=True,
+                        help=anchors,
+                        key=f"rate_{key}_{st.session_state.session_query_count}",
+                    )
+                    st.caption(anchors)
                 saved = st.form_submit_button("Save ratings", type="primary")
 
             if saved:
@@ -3229,16 +3189,10 @@ def _render_session_view(catalog: dict, cat_options: list):
     )
 
     with st.container(border=True):
-        # The video and the questions it suggests on the left, the box the
-        # participant writes in on the right. The answer, its moments and
-        # the ratings run the full width underneath, so a long answer and a
-        # wide frame are not squeezed into half a row.
-        video_col, ask_col = st.columns([46, 54])
+        # 45/55 split — video player vs ask interface
+        video_col, ask_col = st.columns([45, 55])
         with video_col:
             _render_video_player_column()
-            st.markdown('<div style="height:14px;"></div>',
-                        unsafe_allow_html=True)
-            _render_suggestions()
         with ask_col:
             _render_ask_column()
 
