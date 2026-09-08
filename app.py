@@ -421,7 +421,7 @@ GENERIC_QUESTIONS = [
 # How many suggestions to show. Each indexed video carries five in its
 # demo_metadata.json, four the video answers and one it does not, so that
 # the abstention behaviour can be reached in a single click.
-MAX_SUGGESTIONS = 5
+MAX_SUGGESTIONS = 3
 
 
 def _suggested_questions(category: str, curated: list) -> list:
@@ -430,13 +430,24 @@ def _suggested_questions(category: str, curated: list) -> list:
     Curated sets are written per video by set_suggestions.py, drawn from the
     evaluation question bank. The category defaults below are only reached by
     a freshly uploaded video, which has no curated set yet.
+
+    Three of the five, and not simply the first three. A curated set is
+    written as four the video answers and one it cannot, in that order,
+    and the last one is the only place a participant can reach a refusal
+    without being given the question to type. Taking the first three
+    would drop it. Two from the front and the last one keeps the shape of
+    the set at a smaller size.
     """
     if curated:
+        if len(curated) > MAX_SUGGESTIONS:
+            return curated[:MAX_SUGGESTIONS - 1] + [curated[-1]]
         return curated[:MAX_SUGGESTIONS]
+    # The fallbacks are generic category questions with no unanswerable
+    # entry to protect, so they are simply trimmed.
     for key, questions in DEFAULT_QUESTIONS.items():
         if key.lower() in (category or "").lower():
-            return questions
-    return GENERIC_QUESTIONS
+            return questions[:MAX_SUGGESTIONS]
+    return GENERIC_QUESTIONS[:MAX_SUGGESTIONS]
 
 
 # ── Category identity ────────────────────────────────────────────
@@ -926,6 +937,19 @@ div[class*="st-key-srcplay_"] button:hover {{
    not repaint the card's border from a class added to a button inside
    it. Load this video is a primary button, so it darkens like the rest,
    which is the part that was actually needed. */
+
+/* ─── The three rating scales, side by side ────────────────── */
+/* The correctness question is the longest and wraps to two lines, so
+   every label is pinned to that height. Without it the scales step down
+   the row instead of sitting on one line. */
+[data-testid="stForm"] [data-testid="stHorizontalBlock"]
+    [data-testid="stColumn"] label p {{
+    min-height: 3.2em;
+}}
+[data-testid="stForm"] [data-testid="stHorizontalBlock"]
+    div[role="radiogroup"] {{
+    margin-top: 2px;
+}}
 
 /* ─── The question box ─────────────────────────────────────── */
 /* The one control on the page a participant is actually asked to use,
@@ -2921,17 +2945,26 @@ def _render_answer_section():
         else:
             st.caption("Before your next question, please rate this answer.")
             with st.form(f"rate_{st.session_state.session_query_count}"):
+                # Three across rather than stacked. Stacked, the three
+                # scales ran most of a screen on their own, so the last one
+                # and the save button sat below the fold, and the ratings
+                # are the measurement. Side by side they are one glance,
+                # and the three questions read as one task.
                 given = {}
-                for key, question, anchors in RATING_ITEMS:
-                    given[key] = st.radio(
-                        question,
-                        options=list(range(1, RATING_SCALE_MAX + 1)),
-                        index=None,
-                        horizontal=True,
-                        help=anchors,
-                        key=f"rate_{key}_{st.session_state.session_query_count}",
-                    )
-                    st.caption(anchors)
+                rate_cols = st.columns(3)
+                for (key, question, anchors), col in zip(RATING_ITEMS,
+                                                         rate_cols):
+                    with col:
+                        given[key] = st.radio(
+                            question,
+                            options=list(range(1, RATING_SCALE_MAX + 1)),
+                            index=None,
+                            horizontal=True,
+                            help=anchors,
+                            key=f"rate_{key}_"
+                                f"{st.session_state.session_query_count}",
+                        )
+                        st.caption(anchors)
                 saved = st.form_submit_button("Save ratings", type="primary")
 
             if saved:
