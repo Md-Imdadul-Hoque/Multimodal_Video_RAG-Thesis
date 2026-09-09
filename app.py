@@ -983,25 +983,45 @@ div[class*="st-key-srcplay_"] button:hover {{
     opacity: .88;
 }}
 
-/* A hairline between the three scales that judge the answer and the one
-   below that judges the evidence. They are different questions and the
-   rule says so without a heading. */
-.rate-split {{
-    border-top: 1px solid {LINE};
-    margin: 6px 0 12px;
-}}
+/* ─── The four rating questions, one row ──────────────── */
+/* Scoped to the widget keys rather than to the form, because there is no
+   form any more: the scales save themselves.
 
-/* ─── The three rating scales, side by side ────────────────── */
-/* The correctness question is the longest and wraps to two lines, so
-   every label is pinned to that height. Without it the scales step down
-   the row instead of sitting on one line. */
-[data-testid="stForm"] [data-testid="stHorizontalBlock"]
-    [data-testid="stColumn"] label p {{
-    min-height: 3.2em;
+   The questions are different lengths and wrap at different points, so
+   every label is pinned to the tallest. Without it the option rows step
+   down like a staircase instead of sitting on one line. The anchor
+   captions underneath are free to wrap, being below the pills. */
+[class*="st-key-rate_"] [data-testid="stWidgetLabel"] {{
+    min-height: 3.4em;
+    display: flex;
+    align-items: flex-end;
 }}
-[data-testid="stForm"] [data-testid="stHorizontalBlock"]
-    div[role="radiogroup"] {{
-    margin-top: 2px;
+[class*="st-key-rate_"] [data-testid="stWidgetLabel"] p {{
+    line-height: 1.35;
+}}
+[class*="st-key-rate_"] div[role="radiogroup"] {{
+    margin-top: 4px;
+    gap: 5px;
+    flex-wrap: nowrap;
+}}
+/* Four questions in a quarter of the width each, so the pills lose the
+   padding they could afford at a third. Without nowrap above and the
+   tighter padding here, five numbers break onto a second line on a
+   laptop and the row stops being a row. */
+[class*="st-key-rate_"] div[role="radiogroup"] label {{
+    padding-left: 9px;
+    padding-right: 9px;
+    min-width: 0;
+}}
+/* Below about a laptop width the longest question takes a third line
+   while the others take two, which drops one set of options half a line
+   below the rest. Pinning to three lines there costs nothing, because
+   the space is used; pinning to three lines everywhere would leave a
+   band of white above every label on the monitor the study runs on. */
+@media (max-width: 1450px) {{
+    [class*="st-key-rate_"] [data-testid="stWidgetLabel"] {{
+        min-height: 4.7em;
+    }}
 }}
 
 /* ─── The question box ─────────────────────────────────────── */
@@ -3055,13 +3075,18 @@ def _render_answer_section():
                 unsafe_allow_html=True,
             )
 
-        # Three across for the scales, and the frame question on its own
-        # row underneath. Four columns fitted a wide monitor and broke
-        # "1 2 3 4 5" onto two lines on a laptop. They also read better
-        # apart: the three above judge the answer, the one below judges
-        # the evidence, and they are different questions.
+        # All four questions on one row. The frame question sat on a row
+        # of its own, which cost a screen of height between the answer
+        # and the next question box and read as a separate task people
+        # scrolled past. Its column is a little wider than the scales
+        # because "Partly correct" is a wider option than "3".
+        #
+        # Three columns when the system abstained, because there is no
+        # frame to judge and an empty fourth column would leave the
+        # scales bunched to the left.
         given = {}
-        rate_cols = st.columns(3)
+        widths = [1, 1, 1, 1.3] if frames_shown else [1, 1, 1]
+        rate_cols = st.columns(widths, gap="medium")
         for (key, question, anchors), col in zip(RATING_ITEMS, rate_cols):
             with col:
                 given[key] = st.radio(
@@ -3076,17 +3101,16 @@ def _render_answer_section():
 
         frames_right = None
         if frames_shown:
-            st.markdown('<div class="rate-split"></div>',
-                        unsafe_allow_html=True)
-            frames_right = st.radio(
-                FRAME_RATING_QUESTION,
-                options=FRAME_RATING_OPTIONS,
-                index=None,
-                horizontal=True,
-                help=FRAME_RATING_HELP,
-                key=f"rate_frames_{n}",
-            )
-            st.caption(FRAME_RATING_HELP)
+            with rate_cols[3]:
+                frames_right = st.radio(
+                    FRAME_RATING_QUESTION,
+                    options=FRAME_RATING_OPTIONS,
+                    index=None,
+                    horizontal=True,
+                    help=FRAME_RATING_HELP,
+                    key=f"rate_frames_{n}",
+                )
+                st.caption(FRAME_RATING_HELP)
 
         complete = (
             all(given[k] is not None for k, _, _ in RATING_ITEMS)
