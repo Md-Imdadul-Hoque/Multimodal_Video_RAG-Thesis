@@ -955,6 +955,34 @@ div[class*="st-key-srcplay_"] button:hover {{
    it. Load this video is a primary button, so it darkens like the rest,
    which is the part that was actually needed. */
 
+/* ─── The line that asks for a rating ──────────────────────── */
+/* Weight and the accent blue, with no fill behind it. It is an
+   instruction rather than a caption, and at caption grey it was read as
+   another label, so it is lifted by colour alone. A filled pill here
+   read as a button and invited a click that does nothing. */
+.rate-prompt {{
+    display: block;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: {ACCENT};
+    margin-bottom: 10px;
+}}
+/* Once saved it stops instructing and starts confirming, so it drops to
+   the same green the rest of the app uses for a completed thing. */
+.rate-prompt.done {{
+    color: #065F46;
+}}
+
+/* A retrieved frame is clickable across the whole picture, so it says so
+   on hover rather than only the button underneath looking live. */
+[class*="st-key-evframe_"] [data-testid="stImage"] {{
+    cursor: pointer;
+    transition: opacity .15s var(--ease);
+}}
+[class*="st-key-evframe_"] [data-testid="stImage"]:hover {{
+    opacity: .88;
+}}
+
 /* A hairline between the three scales that judge the answer and the one
    below that judges the evidence. They are different questions and the
    rule says so without a heading. */
@@ -1904,6 +1932,9 @@ def _init_state():
     # query_ids whose rating is already stored, so a Streamlit rerun
     # cannot write the same rating twice.
     st.session_state.rated_query_ids = set()
+    # The values last written for each answer, so an unchanged rerun does
+    # not rewrite the same row and a changed one does.
+    st.session_state.rated_values = {}
 
     # The session runs login → background → the system. A participant code
     # in the URL prefills the login field but does not skip it, because the
@@ -2668,6 +2699,42 @@ def _install_click_feedback():
               });
               window.__mragStatusObserver.observe(document.body,
                 {childList: true, subtree: true, characterData: true});
+              // A frame is its own play button. The button underneath it
+              // stays, because it names the moment and a keyboard user
+              // needs something focusable, but the picture is the thing
+              // people aim at and it was inert. The click is forwarded to
+              // that button rather than duplicating what it does, so the
+              // playback still goes through the same path and is still
+              // logged.
+              window.__mragWireFrames = function () {
+                document.querySelectorAll('[class*="st-key-evframe_"]')
+                  .forEach(function (card) {
+                    const img = card.querySelector('[data-testid="stImage"]');
+                    // Specifically the play button. Streamlit puts its own
+                    // fullscreen toggle inside every image, and it comes
+                    // first in the DOM, so a plain querySelector("button")
+                    // finds that one and a click on the frame opened
+                    // fullscreen instead of playing anything.
+                    const btn = card.querySelector(
+                      '[class*="st-key-play_"] button');
+                    if (!img || !btn || img.dataset.mragWired) { return; }
+                    img.dataset.mragWired = "1";
+                    img.style.cursor = "pointer";
+                    img.addEventListener("click", function () {
+                      btn.click();
+                    });
+                  });
+              };
+              window.__mragWireFrames();
+              if (window.__mragFrameObserver) {
+                window.__mragFrameObserver.disconnect();
+              }
+              window.__mragFrameObserver = new MutationObserver(function () {
+                window.__mragWireFrames();
+              });
+              window.__mragFrameObserver.observe(document.body,
+                {childList: true, subtree: true});
+
               window.__mragClickHandler = function (e) {
                 const b = e.target && e.target.closest
                   ? e.target.closest("button") : null;
@@ -2958,95 +3025,101 @@ def _render_answer_section():
         # Ratings go straight into the database, so the study needs no
         # separate rating sheet.
         #
-        # A form rather than three loose widgets, so the three ratings are
-        # written in one go. Without it a participant who rates correctness
-        # and then moves on leaves a half-filled row that the analysis has
-        # to decide what to do with.
+        # No save button. A set saves itself the moment the last scale is
+        # answered, which removes the one step a participant can forget
+        # while looking at the next question they want to ask.
+        #
+        # The scales stay on screen and stay editable afterwards. Someone
+        # who clicks 4, thinks again and clicks 5 would otherwise be locked
+        # out by their own first answer. Re-saving is safe because the
+        # write is an UPDATE keyed on the query, and it only happens when
+        # the values actually differ from what was stored, so a rerun does
+        # not rewrite the same row.
         st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
         query_id = st.session_state.get("last_query_id", "")
+        already = st.session_state.rated_query_ids
+        n = st.session_state.session_query_count
 
-        if query_id and query_id in st.session_state.rated_query_ids:
-            st.success("Ratings saved. Ask your next question when ready.")
+        frames_shown = bool([p for p in images if p and os.path.exists(p)])
+
+        if query_id and query_id in already:
+            st.markdown(
+                '<div class="rate-prompt done">Ratings saved. Ask your next '
+                'question when ready, or change an answer below.</div>',
+                unsafe_allow_html=True,
+            )
         else:
-            st.caption("Before your next question, please rate this answer.")
-            with st.form(f"rate_{st.session_state.session_query_count}"):
-                # Three across rather than stacked. Stacked, the three
-                # scales ran most of a screen on their own, so the last one
-                # and the save button sat below the fold, and the ratings
-                # are the measurement. Side by side they are one glance,
-                # and the three questions read as one task.
-                given = {}
-                frames_shown = bool(
-                    [p for p in images if p and os.path.exists(p)]
+            st.markdown(
+                '<div class="rate-prompt">Before your next question, please '
+                'rate this answer.</div>',
+                unsafe_allow_html=True,
+            )
+
+        # Three across for the scales, and the frame question on its own
+        # row underneath. Four columns fitted a wide monitor and broke
+        # "1 2 3 4 5" onto two lines on a laptop. They also read better
+        # apart: the three above judge the answer, the one below judges
+        # the evidence, and they are different questions.
+        given = {}
+        rate_cols = st.columns(3)
+        for (key, question, anchors), col in zip(RATING_ITEMS, rate_cols):
+            with col:
+                given[key] = st.radio(
+                    question,
+                    options=list(range(1, RATING_SCALE_MAX + 1)),
+                    index=None,
+                    horizontal=True,
+                    help=anchors,
+                    key=f"rate_{key}_{n}",
                 )
-                # Three across for the scales, and the frame question on
-                # its own row underneath. Four columns fitted on a wide
-                # monitor and broke "1 2 3 4 5" onto two lines on a
-                # laptop. It also reads better apart: the three above
-                # judge the answer, the one below judges the evidence,
-                # and they are different questions.
-                rate_cols = st.columns(3)
-                for (key, question, anchors), col in zip(RATING_ITEMS,
-                                                         rate_cols):
-                    with col:
-                        given[key] = st.radio(
-                            question,
-                            options=list(range(1, RATING_SCALE_MAX + 1)),
-                            index=None,
-                            horizontal=True,
-                            help=anchors,
-                            key=f"rate_{key}_"
-                                f"{st.session_state.session_query_count}",
-                        )
-                        st.caption(anchors)
+                st.caption(anchors)
 
-                frames_right = None
-                if frames_shown:
-                    st.markdown('<div class="rate-split"></div>',
-                                unsafe_allow_html=True)
-                    frames_right = st.radio(
-                        FRAME_RATING_QUESTION,
-                        options=FRAME_RATING_OPTIONS,
-                        index=None,
-                        horizontal=True,
-                        help=FRAME_RATING_HELP,
-                        key=f"rate_frames_"
-                            f"{st.session_state.session_query_count}",
-                    )
-                    st.caption(FRAME_RATING_HELP)
+        frames_right = None
+        if frames_shown:
+            st.markdown('<div class="rate-split"></div>',
+                        unsafe_allow_html=True)
+            frames_right = st.radio(
+                FRAME_RATING_QUESTION,
+                options=FRAME_RATING_OPTIONS,
+                index=None,
+                horizontal=True,
+                help=FRAME_RATING_HELP,
+                key=f"rate_frames_{n}",
+            )
+            st.caption(FRAME_RATING_HELP)
 
-                saved = st.form_submit_button("Save ratings", type="primary")
+        complete = (
+            all(given[k] is not None for k, _, _ in RATING_ITEMS)
+            and (frames_right is not None if frames_shown else True)
+        )
+        current = (given["correctness"], given["trust"],
+                   given["helpfulness"], frames_right)
 
-            if saved:
-                missing = [k for k, _, _ in RATING_ITEMS if given[k] is None]
-                if frames_shown and frames_right is None:
-                    missing.append(FRAME_RATING_KEY)
-                if missing:
-                    st.error(f"Please answer all "
-                             f"{'four' if frames_shown else 'three'} "
-                             f"before saving.")
-                elif not query_id:
-                    st.error("This answer has no id, so the ratings cannot "
-                             "be attached. Tell the facilitator.")
-                else:
-                    ok = study_logger.log_ratings(
-                        session_id=st.session_state.study_session_id,
-                        query_id=query_id,
-                        participant=(st.session_state.get("study_participant", "").strip()
-                                     or "anonymous"),
-                        correctness=given["correctness"],
-                        trust=given["trust"],
-                        helpfulness=given["helpfulness"],
-                        scale_max=RATING_SCALE_MAX,
-                        frames_right=frames_right,
-                    )
-                    st.session_state.rated_query_ids.add(query_id)
-                    st.toast(
-                        "Thanks, ratings saved." if ok
-                        else "Ratings could not be saved. Tell the facilitator.",
-                        icon="✅" if ok else "⚠️",
-                    )
+        if complete and query_id:
+            if st.session_state.get("rated_values", {}).get(query_id) != current:
+                ok = study_logger.log_ratings(
+                    session_id=st.session_state.study_session_id,
+                    query_id=query_id,
+                    participant=(st.session_state.get("study_participant", "").strip()
+                                 or "anonymous"),
+                    correctness=given["correctness"],
+                    trust=given["trust"],
+                    helpfulness=given["helpfulness"],
+                    scale_max=RATING_SCALE_MAX,
+                    frames_right=frames_right,
+                )
+                if ok:
+                    st.session_state.setdefault("rated_values", {})[query_id] = current
+                    already.add(query_id)
                     st.rerun()
+                else:
+                    # Not marked as rated, so a later rerun tries again
+                    # rather than losing the ratings silently.
+                    st.error("Those ratings could not be saved. Tell the "
+                             "facilitator before continuing.")
+        elif complete and not query_id:
+            st.error("This answer has no id, so the ratings cannot be "
+                     "attached. Tell the facilitator.")
 
     # Source of answer — the frame numbers / video positions backing the
     # answer live here instead of cluttering the answer prose.
