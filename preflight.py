@@ -155,7 +155,7 @@ def check_generation_api():
     if not key:
         check("generation API", FAIL, "no OPENAI_API_KEY in .env")
         return
-    model = os.getenv("STUDY_MODEL", "gpt-5.5")
+    model = os.getenv("STUDY_MODEL", "gpt-5.4")
     try:
         from openai import OpenAI
         start = time.time()

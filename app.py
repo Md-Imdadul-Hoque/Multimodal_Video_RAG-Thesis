@@ -1870,12 +1870,26 @@ def _init_state():
             st.session_state.generator.openai_client = OpenAIClient(api_key=openai_key)
         except Exception:
             st.session_state.openai_available = False
-    st.session_state.openai_vision_model = "gpt-5.5"
-    st.session_state.openai_chat_model = "gpt-5.5"
-    # Dedicated rerank models — default to the strong model for quality
-    # ("works better"). A cheaper one can be set in Settings.
-    st.session_state.openai_rerank_text_model = "gpt-5.5"
-    st.session_state.openai_rerank_vision_model = "gpt-5.5"
+    # Back on gpt-5.4, which is the model the study runs on.
+    #
+    # gpt-5.5 was tried for three sessions and measured at 14.5s per answer
+    # against 7.2s here, on the same corpus and the same prompt. Nothing in
+    # the ratings justified the difference: correctness, trust and
+    # helpfulness all came out at least as high on gpt-5.4, the refusal
+    # rate was identical at 27%, and the answers were a third shorter,
+    # which suits a study where the frames are meant to be looked at rather
+    # than the prose read.
+    #
+    # The rerank models matter more than they look. The text judge's score
+    # is what the abstention gate thresholds on, and
+    # ABSTAIN_MAX_TEXT_RELEVANCE was fitted to gpt-5.4's scores, where it
+    # sits in an empty band. Judging with a different model moves the
+    # distribution out from under the threshold, so the judge and the
+    # threshold have to be changed together or not at all.
+    st.session_state.openai_vision_model = "gpt-5.4"
+    st.session_state.openai_chat_model = "gpt-5.4-mini"
+    st.session_state.openai_rerank_text_model = "gpt-5.4"
+    st.session_state.openai_rerank_vision_model = "gpt-5.4"
 
     # This is the fully-OpenAI text-only project: default generation AND
     # reranking to OpenAI when the key is present (overrides the embedding
@@ -2905,7 +2919,7 @@ def _render_answer_section():
     fm = st.session_state.demo_frame_metadata
     # Show whichever model actually generated the answer.
     if st.session_state.get("llm_provider") == "openai":
-        model = st.session_state.get("openai_vision_model", "gpt-5.5")
+        model = st.session_state.get("openai_vision_model", "gpt-5.4")
     else:
         model = st.session_state.gwdg_vision_model
 
@@ -3449,8 +3463,8 @@ def _run_query(query: str):
             rerank_vision_model = None
             if st.session_state.get("llm_provider") == "openai":
                 rerank_client = st.session_state.generator.openai_client
-                rerank_chat_model = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
-                rerank_vision_model = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
+                rerank_chat_model = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+                rerank_vision_model = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
 
             imgs, txts = retrieve_context(
                 retriever, query, frame_metadata,
@@ -3514,7 +3528,7 @@ def _run_query(query: str):
                 frames=[],
                 provider="openai" if st.session_state.get(
                     "llm_provider") == "openai" else "gwdg",
-                model=st.session_state.get("openai_vision_model", "gpt-5.5"),
+                model=st.session_state.get("openai_vision_model", "gpt-5.4"),
                 settings={},
                 error=f"{type(e).__name__}: {e}",
             )
@@ -3581,7 +3595,7 @@ def _run_query(query: str):
         latency_s=elapsed,
         frames=frames_detail,
         provider="openai" if is_openai else "gwdg",
-        model=(st.session_state.get("openai_vision_model", "gpt-5.5") if is_openai
+        model=(st.session_state.get("openai_vision_model", "gpt-5.4") if is_openai
                else st.session_state.gwdg_vision_model),
         settings={
             "text_top_k": st.session_state.text_top_k,
@@ -3919,14 +3933,15 @@ def _render_settings_tab():
         st.markdown("### OpenAI models")
         st.caption(
             "Paid API. The vision model is used when frames are attached to the "
-            "question; the chat model is used for text-only answers. gpt-5.5 is "
-            "the model this study runs on. The gpt-5.6 line and gpt-6-astra are newer."
+            "question; the chat model is used for text-only answers. gpt-5.4 is "
+            "the model this study runs on. gpt-5.5, the gpt-5.6 line and "
+            "gpt-6-astra are newer and measured slower here."
         )
         c1, c2 = st.columns(2)
         with c1:
             openai_vision_options = [
-                "gpt-5.5", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra",
-                "gpt-5.6-luna", "gpt-5.4", "gpt-5.4-mini",
+                "gpt-5.4", "gpt-5.4-mini", "gpt-5.5", "gpt-6-astra",
+                "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
             ]
             cv = st.session_state.openai_vision_model
             vidx = openai_vision_options.index(cv) if cv in openai_vision_options else 0
@@ -3939,8 +3954,8 @@ def _render_settings_tab():
             st.session_state.generator.openai_vision_model = st.session_state.openai_vision_model
         with c2:
             openai_chat_options = [
-                "gpt-5.5", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.4-mini",
-                "gpt-5.4", "gpt-5.4-nano",
+                "gpt-5.4-mini", "gpt-5.4", "gpt-5.4-nano", "gpt-5.5",
+                "gpt-5.6-terra", "gpt-5.6-luna",
             ]
             cc = st.session_state.openai_chat_model
             cidx = openai_chat_options.index(cc) if cc in openai_chat_options else 0
@@ -4034,11 +4049,11 @@ def _render_settings_tab():
             "best quality. A cheaper model can be set below. "
             "small quality trade-off."
         )
-        rr_options = ["gpt-5.5", "gpt-6-astra", "gpt-5.6-terra",
-                      "gpt-5.6-luna", "gpt-5.4", "gpt-5.4-mini"]
+        rr_options = ["gpt-5.4", "gpt-5.4-mini", "gpt-5.5",
+                      "gpt-6-astra", "gpt-5.6-terra", "gpt-5.6-luna"]
         rc1, rc2 = st.columns(2)
         with rc1:
-            cur = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
+            cur = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
             idx = rr_options.index(cur) if cur in rr_options else 0
             st.session_state.openai_rerank_text_model = st.selectbox(
                 "Text rerank model",
@@ -4049,7 +4064,7 @@ def _render_settings_tab():
                      "gpt-5.4 is affordable here.",
             )
         with rc2:
-            cur = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
+            cur = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
             idx = rr_options.index(cur) if cur in rr_options else 0
             st.session_state.openai_rerank_vision_model = st.selectbox(
                 "Vision rerank model",
@@ -4096,8 +4111,8 @@ def _render_settings_tab():
     st.markdown("### System")
     is_openai = st.session_state.get("llm_provider") == "openai"
     if is_openai:
-        gen_vision = st.session_state.get("openai_vision_model", "gpt-5.5")
-        gen_chat = st.session_state.get("openai_chat_model", "gpt-5.5")
+        gen_vision = st.session_state.get("openai_vision_model", "gpt-5.4")
+        gen_chat = st.session_state.get("openai_chat_model", "gpt-5.4-mini")
         gen_label = "OpenAI (paid)"
     else:
         gen_vision = st.session_state.gwdg_vision_model
@@ -4130,8 +4145,8 @@ def _render_settings_tab():
         rerank_label = "disabled"
     else:
         if is_openai:
-            rr_text = st.session_state.get("openai_rerank_text_model", "gpt-5.5")
-            rr_vision = st.session_state.get("openai_rerank_vision_model", "gpt-5.5")
+            rr_text = st.session_state.get("openai_rerank_text_model", "gpt-5.4")
+            rr_vision = st.session_state.get("openai_rerank_vision_model", "gpt-5.4")
             rr_backend = "OpenAI"
         else:
             rr_text = st.session_state.gwdg_chat_model
