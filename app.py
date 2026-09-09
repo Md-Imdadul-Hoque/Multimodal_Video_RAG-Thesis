@@ -3189,16 +3189,24 @@ def _render_answer_section():
                                     source="source_panel",
                                 )
 
-    # Retrieval details (collapsed)
-    with st.expander("🔬 Retrieval details (advanced)"):
-        st.caption("Matched moment-document text used for ranking:")
-        for i, txt in enumerate(
-            st.session_state.get("last_matched_texts", [])[:5]
-        ):
-            clipped = txt[:400] + ("…" if len(txt) > 400 else "")
-            st.text(clipped)
-            if i < 4:
-                st.markdown("---")
+    # Retrieval details, facilitator only.
+    #
+    # This is the raw matched text the ranking used, which is a debugging
+    # view: it answers "why did it pick that frame" for me and nothing a
+    # participant is being asked about. Left on their screen it is one
+    # more thing to open, and opening it shows the machinery the study is
+    # trying to have them judge from the outside. It stays for `dev`,
+    # where it is still the quickest way to see a bad retrieval.
+    if _is_facilitator():
+        with st.expander("🔬 Retrieval details (advanced)"):
+            st.caption("Matched moment-document text used for ranking:")
+            for i, txt in enumerate(
+                st.session_state.get("last_matched_texts", [])[:5]
+            ):
+                clipped = txt[:400] + ("…" if len(txt) > 400 else "")
+                st.text(clipped)
+                if i < 4:
+                    st.markdown("---")
 
 
 # ═══════════════════════════════════════════════════════════════
