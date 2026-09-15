@@ -224,15 +224,18 @@ DROP VIEW IF EXISTS v_background;
 CREATE VIEW v_background AS
 SELECT
     participant_id AS participant,
-    MAX(CASE WHEN question_key = 'video_freq' THEN answer END) AS video_freq,
-    MAX(CASE WHEN question_key = 'find_habit' THEN answer END) AS find_habit,
-    MAX(CASE WHEN question_key = 'ai_freq'    THEN answer END) AS ai_freq,
-    MAX(CASE WHEN question_key = 'ai_trust'   THEN answer END) AS ai_trust,
-    -- Replaced the 'english' question, which every participant recruited
-    -- here answered the same way. Rows written before the change keep
-    -- their old key in background_answers and simply stop appearing in
-    -- this view; nothing is deleted.
-    MAX(CASE WHEN question_key = 'verify_habit' THEN answer END) AS verify_habit
+    MAX(CASE WHEN question_key = 'video_freq'    THEN answer END) AS video_freq,
+    -- The two multiple answer questions hold their picks joined with "; ".
+    MAX(CASE WHEN question_key = 'video_types'   THEN answer END) AS video_types,
+    MAX(CASE WHEN question_key = 'video_sources' THEN answer END) AS video_sources,
+    MAX(CASE WHEN question_key = 'find_habit'    THEN answer END) AS find_habit,
+    MAX(CASE WHEN question_key = 'ai_freq'       THEN answer END) AS ai_freq,
+    MAX(CASE WHEN question_key = 'ai_trust'      THEN answer END) AS ai_trust
+    -- Two earlier questions are gone from here: 'english', which every
+    -- participant answered the same way, and 'verify_habit', which moved
+    -- to the closing questionnaire so it cannot prime the session. Rows
+    -- written under either key stay in background_answers and simply
+    -- stop appearing in this view; nothing is deleted.
 FROM background_answers
 GROUP BY participant_id;
 
