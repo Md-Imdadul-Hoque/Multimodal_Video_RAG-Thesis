@@ -50,7 +50,7 @@ DB_FILE = "study.db"
 
 # Bumped whenever the table shapes change. ``_migrate`` brings an older file
 # up to this without losing what is already in it.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -67,6 +67,17 @@ CREATE TABLE IF NOT EXISTS participants (
 );
 
 CREATE TABLE IF NOT EXISTS background_answers (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id TEXT NOT NULL,
+    session_id     TEXT,
+    question_key   TEXT NOT NULL,
+    question_text  TEXT,
+    answer         TEXT,
+    answered_at    TEXT,
+    UNIQUE (participant_id, question_key)
+);
+
+CREATE TABLE IF NOT EXISTS post_study_answers (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     participant_id TEXT NOT NULL,
     session_id     TEXT,
@@ -225,6 +236,44 @@ SELECT
 FROM background_answers
 GROUP BY participant_id;
 
+-- One row per participant who reached the closing questionnaire. The ten
+-- SUS items are scored the standard way (Brooke 1996): odd items count
+-- answer minus one, even items count five minus answer, the sum times 2.5
+-- gives 0 to 100. NULL arithmetic makes the score NULL until all ten are
+-- in, which is the right reading of an incomplete questionnaire.
+DROP VIEW IF EXISTS v_post_study;
+CREATE VIEW v_post_study AS
+SELECT
+    *,
+    ROUND(2.5 * ((sus_01 - 1) + (5 - sus_02) + (sus_03 - 1) + (5 - sus_04)
+               + (sus_05 - 1) + (5 - sus_06) + (sus_07 - 1) + (5 - sus_08)
+               + (sus_09 - 1) + (5 - sus_10)), 1) AS sus_score
+FROM (
+    SELECT
+        participant_id AS participant,
+        MAX(CASE WHEN question_key = 'sus_01' THEN CAST(answer AS INTEGER) END) AS sus_01,
+        MAX(CASE WHEN question_key = 'sus_02' THEN CAST(answer AS INTEGER) END) AS sus_02,
+        MAX(CASE WHEN question_key = 'sus_03' THEN CAST(answer AS INTEGER) END) AS sus_03,
+        MAX(CASE WHEN question_key = 'sus_04' THEN CAST(answer AS INTEGER) END) AS sus_04,
+        MAX(CASE WHEN question_key = 'sus_05' THEN CAST(answer AS INTEGER) END) AS sus_05,
+        MAX(CASE WHEN question_key = 'sus_06' THEN CAST(answer AS INTEGER) END) AS sus_06,
+        MAX(CASE WHEN question_key = 'sus_07' THEN CAST(answer AS INTEGER) END) AS sus_07,
+        MAX(CASE WHEN question_key = 'sus_08' THEN CAST(answer AS INTEGER) END) AS sus_08,
+        MAX(CASE WHEN question_key = 'sus_09' THEN CAST(answer AS INTEGER) END) AS sus_09,
+        MAX(CASE WHEN question_key = 'sus_10' THEN CAST(answer AS INTEGER) END) AS sus_10,
+        MAX(CASE WHEN question_key = 'bi_future'       THEN CAST(answer AS INTEGER) END) AS bi_future,
+        MAX(CASE WHEN question_key = 'bi_recommend'    THEN CAST(answer AS INTEGER) END) AS bi_recommend,
+        MAX(CASE WHEN question_key = 'usefulness'      THEN CAST(answer AS INTEGER) END) AS usefulness,
+        MAX(CASE WHEN question_key = 'trust_frames'    THEN CAST(answer AS INTEGER) END) AS trust_frames,
+        MAX(CASE WHEN question_key = 'verify_habit'    THEN answer END) AS verify_habit,
+        MAX(CASE WHEN question_key = 'preferred_types' THEN answer END) AS preferred_types,
+        MAX(CASE WHEN question_key = 'open_best'       THEN answer END) AS open_best,
+        MAX(CASE WHEN question_key = 'open_improve'    THEN answer END) AS open_improve,
+        MIN(answered_at) AS answered_at
+    FROM post_study_answers
+    GROUP BY participant_id
+);
+
 DROP VIEW IF EXISTS v_by_category;
 CREATE VIEW v_by_category AS
 SELECT
@@ -266,7 +315,10 @@ def _migrate(conn):
     keeps it and gains rows for the frames rather than starting over.
     Version 3 adds ``error``, so a question that failed leaves a row instead
     of leaving nothing. Version 4 adds ``rating_frames``, the fourth
-    rating, which judges the evidence rather than the answer.
+    rating, which judges the evidence rather than the answer. Version 5 adds
+    the ``post_study_answers`` table for the closing questionnaire; the
+    CREATE IF NOT EXISTS in ``SCHEMA`` brings it in on an older file, so
+    nothing here has to move data.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
@@ -395,23 +447,27 @@ def upsert_participant(
     )
 
 
-def save_background(
-    *,
-    participant_id: str,
-    session_id: str,
-    answers: list,
-) -> bool:
-    """Store the background questionnaire.
+# The two questionnaires have the same shape and the same write, so one
+# function serves both. The table comes from this tuple and never from a
+# caller, so the f-string below is not a way to reach an arbitrary table.
+_ANSWER_TABLES = ("background_answers", "post_study_answers")
+
+
+def _save_answers(table: str, *, participant_id: str, session_id: str,
+                  answers: list) -> bool:
+    """Store one questionnaire.
 
     ``answers`` is a list of (key, question_text, answer). The unique index
     on (participant, key) means re-submitting overwrites rather than
     duplicating, which is what should happen if someone goes back a step.
     """
+    if table not in _ANSWER_TABLES:
+        raise ValueError(table)
     try:
         with _session() as conn:
             conn.executemany(
-                """
-                INSERT INTO background_answers
+                f"""
+                INSERT INTO {table}
                     (participant_id, session_id, question_key,
                      question_text, answer, answered_at)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -425,6 +481,20 @@ def save_background(
         return True
     except sqlite3.Error:
         return False
+
+
+def save_background(*, participant_id: str, session_id: str,
+                    answers: list) -> bool:
+    """Store the background questionnaire asked before the session."""
+    return _save_answers("background_answers", participant_id=participant_id,
+                         session_id=session_id, answers=answers)
+
+
+def save_post_study(*, participant_id: str, session_id: str,
+                    answers: list) -> bool:
+    """Store the closing questionnaire asked after the session."""
+    return _save_answers("post_study_answers", participant_id=participant_id,
+                         session_id=session_id, answers=answers)
 
 
 def record_answer(

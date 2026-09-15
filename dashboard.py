@@ -250,6 +250,30 @@ def dashboard():
     else:
         st.caption("This database predates the question.")
 
+    # ── The closing questionnaire ────────────────────────────────
+    st.subheader("Closing questionnaire")
+    post = read("SELECT * FROM v_post_study")
+    if post.empty:
+        st.caption("No one has reached it yet.")
+    else:
+        sus = post["sus_score"].dropna()
+        future = post["bi_future"].dropna()
+        recommend = post["bi_recommend"].dropna()
+        q1, q2, q3, q4 = st.columns(4)
+        q1.metric("Completed", f"{len(post)} of {n_people}")
+        q2.metric("SUS score", f"{sus.mean():.1f}" if len(sus) else "—",
+                  help="0 to 100. About 68 to 70 is the average across "
+                       "large pools of studies (Bangor, Kortum and "
+                       "Miller 2008; Sauro 2011).")
+        q3.metric("Would use again", f"{future.mean():.2f} of 5"
+                  if len(future) else "—")
+        q4.metric("Would recommend", f"{recommend.mean():.2f} of 5"
+                  if len(recommend) else "—")
+        st.caption(
+            "SUS is the ten standard usability items, scored 0 to 100. The "
+            "two intentions are single agreement items, 1 to 5."
+        )
+
     st.divider()
 
     # ── Who took part ────────────────────────────────────────────

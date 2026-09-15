@@ -147,6 +147,34 @@ def log_background(
     return ok_db and ok_file
 
 
+def log_post_study(
+    *,
+    session_id: str,
+    participant: str,
+    answers: list,
+) -> bool:
+    """Record the closing questionnaire, asked once the session is over.
+
+    ``answers`` is a list of (key, question_text, answer), the same shape
+    as the background questionnaire, and it lands in its own table so the
+    two are never confused in analysis.
+    """
+    if is_dev(participant):
+        return True
+    ok_db = study_db.save_post_study(
+        participant_id=participant,
+        session_id=session_id,
+        answers=answers,
+    )
+    ok_file = _write({
+        "event": "post_study",
+        "session": session_id,
+        "participant": participant,
+        "answers": [{"key": k, "question": q, "answer": a} for k, q, a in answers],
+    })
+    return ok_db and ok_file
+
+
 # ── During the session ───────────────────────────────────────────
 
 def log_answer(
@@ -356,7 +384,8 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
     """
     path = path or os.path.join(LOG_DIR, LOG_FILE)
     stats = {"read": 0, "participants": 0, "background": 0,
-             "answers": 0, "ratings": 0, "playbacks": 0, "skipped": 0}
+             "answers": 0, "ratings": 0, "playbacks": 0, "post_study": 0,
+             "skipped": 0}
     if not os.path.exists(path):
         return stats
 
@@ -374,7 +403,7 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
 
     # Answers before ratings and playbacks, which both reference them.
     order = {"participant": 0, "background": 1, "answer": 2,
-             "rating": 3, "play_moment": 4, "session_end": 5}
+             "rating": 3, "play_moment": 4, "post_study": 5, "session_end": 6}
     events.sort(key=lambda e: order.get(e.get("event"), 9))
 
     for e in events:
@@ -396,6 +425,13 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
                 participant_id=who, session_id=sess, answers=rows,
             ):
                 stats["background"] += 1
+        elif kind == "post_study":
+            rows = [(a.get("key", ""), a.get("question", ""), a.get("answer", ""))
+                    for a in e.get("answers", [])]
+            if rows and study_db.save_post_study(
+                participant_id=who, session_id=sess, answers=rows,
+            ):
+                stats["post_study"] += 1
         elif kind == "answer":
             if study_db.record_answer(
                 query_id=e.get("query_id", ""), session_id=sess,

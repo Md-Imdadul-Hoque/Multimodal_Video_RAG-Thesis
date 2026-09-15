@@ -5,7 +5,7 @@ git ignored and stays on university machines.
 
 | file | what it is |
 |---|---|
-| `study.db` | SQLite. Five tables, five views. This is what the analysis reads. |
+| `study.db` | SQLite. Six tables, six views. This is what the analysis reads. |
 | `study_events.jsonl` | The same events as plain text, one JSON object per line. |
 
 Two copies on purpose. The database is what you query; the text file is what
@@ -61,8 +61,8 @@ venv/Scripts/python.exe analyze_study.py
 ```
 
 Prints the three ratings overall and per category, abstention behaviour,
-playback usage, a per participant breakdown, and the background
-questionnaire. It also writes two files you can open in anything:
+playback usage, a per participant breakdown, the background questionnaire,
+and the closing questionnaire with each participant's SUS score. It also writes two files you can open in anything:
 
 - `study_logs/study_data.csv` — one row per answer, opens in Excel, R or SPSS
 - `study_logs/study_data.xlsx` — one sheet per table, only when pandas is installed
@@ -127,9 +127,10 @@ UPDATE participants  SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE interactions  SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE playbacks     SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE background_answers SET participant_id = 'P07' WHERE participant_id = 'P7';
+UPDATE post_study_answers SET participant_id = 'P07' WHERE participant_id = 'P7';
 ```
 
-A participant code appears in four tables. Changing it in one leaves the
+A participant code appears in five tables. Changing it in one leaves the
 others pointing at a person who no longer exists, and `v_participants` will
 then show two half participants instead of one.
 
@@ -226,7 +227,8 @@ study_logs/backups/<timestamp>-before-delete-P07.jsonl
 | `v_by_category` | Does the system do better on lectures than on cooking? One row per genre. |
 | `v_participants` | Who took part, and what did each of them think on average? One row per person. |
 | `v_frames` | Which frames were shown as evidence, at what second, and did the participant play them? |
-| `v_background` | The five intake questions, one row per person. |
+| `v_background` | The six intake questions, one row per person. |
+| `v_post_study` | The closing questionnaire, one row per person, with the SUS score already computed. |
 
 ## `v_answers`, column by column
 
@@ -277,6 +279,6 @@ venv/Scripts/python.exe -c "import sqlite3; c=sqlite3.connect('study_logs/study.
 `ok` and `foreign keys clean` means the file is fine. Anything else, restore
 the newest file from `study_logs/backups/`.
 
-Schema version lives in `PRAGMA user_version` and is currently **3**. The app
+Schema version lives in `PRAGMA user_version` and is currently **5**. The app
 migrates an older file forward when it opens it, so a backup from an earlier
 version can be restored without editing anything.

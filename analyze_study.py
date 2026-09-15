@@ -62,12 +62,14 @@ def load(db_path):
             "SELECT * FROM participants ORDER BY started_at")]
         background = [dict(r) for r in conn.execute(
             "SELECT * FROM background_answers")]
+        post = [dict(r) for r in conn.execute(
+            "SELECT * FROM post_study_answers ORDER BY id")]
         plays = [dict(r) for r in conn.execute("SELECT * FROM playbacks")]
         frames = [dict(r) for r in conn.execute(
             "SELECT * FROM v_frames")]
     finally:
         conn.close()
-    return rows, people, background, plays, frames
+    return rows, people, background, post, plays, frames
 
 
 # ── Small helpers ────────────────────────────────────────────────
@@ -132,22 +134,86 @@ def report_participants(people, rows):
               "sessions.\n   Exclude them before reporting anything.")
 
 
-def report_background(background):
-    rule("Background questionnaire")
-    if not background:
-        print("None recorded.")
-        return
-    by_question = defaultdict(lambda: defaultdict(int))
+def _print_distribution(answers):
+    """Answer counts per question, in the order the questions were asked."""
+    by_question = {}
     text = {}
-    for b in background:
-        by_question[b["question_key"]][b["answer"]] += 1
-        text[b["question_key"]] = b["question_text"]
+    for a in answers:
+        by_question.setdefault(a["question_key"], defaultdict(int))
+        by_question[a["question_key"]][a["answer"]] += 1
+        text[a["question_key"]] = a["question_text"]
     for key, counts in by_question.items():
         print(f"\n{text.get(key, key)}")
         total = sum(counts.values())
         for answer, n in sorted(counts.items(), key=lambda kv: -kv[1]):
             share = 100 * n / total if total else 0
-            print(f"   {answer:<42}{n:>3}  ({share:.0f}%)")
+            print(f"   {str(answer)[:60]:<62}{n:>3}  ({share:.0f}%)")
+
+
+def report_background(background):
+    rule("Background questionnaire")
+    if not background:
+        print("None recorded.")
+        return
+    _print_distribution(background)
+
+
+SUS_KEYS = [f"sus_{i:02d}" for i in range(1, 11)]
+
+
+def sus_score(answers: dict):
+    """Brooke's (1996) scoring: 0 to 100, or None until all ten are in.
+
+    Odd items are worded positively and score answer minus one; even items
+    are worded negatively and score five minus answer. The sum of the ten
+    contributions, each 0 to 4, is multiplied by 2.5.
+    """
+    try:
+        values = [int(answers[k]) for k in SUS_KEYS]
+    except (KeyError, ValueError, TypeError):
+        return None
+    total = sum((v - 1) if i % 2 == 0 else (5 - v) for i, v in enumerate(values))
+    return 2.5 * total
+
+
+def report_post_study(post):
+    rule("Closing questionnaire")
+    if not post:
+        print("None recorded.")
+        return
+    by_person = defaultdict(dict)
+    for a in post:
+        by_person[a["participant_id"]][a["question_key"]] = a["answer"]
+
+    scores = [(who, sus_score(a)) for who, a in by_person.items()]
+    scored = [sc for _, sc in scores if sc is not None]
+    print(f"{len(by_person)} participant(s) answered, {len(scored)} with a "
+          f"complete SUS")
+    for who, sc in scores:
+        print(f"   {who:<10}SUS {'incomplete' if sc is None else f'{sc:.1f}'}")
+    if scored:
+        sd = statistics.stdev(scored) if len(scored) > 1 else 0.0
+        print(f"\n   SUS mean {fmt(mean(scored), 1)}  sd {fmt(sd, 1)}  "
+              f"n {len(scored)}")
+        # About 68 to 70 is the mean across large pools of studies: 70 in
+        # the 2,324 questionnaires Bangor, Kortum and Miller (2008)
+        # collected, 68 in the roughly 500 studies Sauro (2011) pooled.
+        # With twelve participants the interval around the mean is wide,
+        # so the number is a position rather than a verdict.
+        print("   reference: about 68 to 70 is the average across large "
+              "pools of studies (Bangor et al. 2008; Sauro 2011)")
+
+    # Everything that is not a SUS item, as a distribution. The free text
+    # answers appear one per line, since counting them is meaningless.
+    rest = [a for a in post if a["question_key"] not in SUS_KEYS
+            and not a["question_key"].startswith("open_")]
+    if rest:
+        _print_distribution(rest)
+    free = [a for a in post if a["question_key"].startswith("open_")
+            and (a["answer"] or "").strip()]
+    for a in free:
+        print(f"\n{a['question_text']}")
+        print(f"   [{a['participant_id']}] {a['answer'].strip()}")
 
 
 def report_ratings(rows):
@@ -304,7 +370,7 @@ def write_csv(rows, path):
     return path
 
 
-def write_spreadsheet(rows, people, background, frames, path):
+def write_spreadsheet(rows, people, background, post, frames, path):
     """One sheet per table, if pandas and an Excel writer are installed."""
     try:
         import pandas as pd
@@ -324,6 +390,11 @@ def write_spreadsheet(rows, people, background, frames, path):
                     index="participant_id", columns="question_key",
                     values="answer").reset_index().to_excel(
                     writer, sheet_name="background", index=False)
+            if post:
+                pd.DataFrame(post).pivot(
+                    index="participant_id", columns="question_key",
+                    values="answer").reset_index().to_excel(
+                    writer, sheet_name="closing", index=False)
             if frames:
                 pd.DataFrame(frames).to_excel(
                     writer, sheet_name="frames_shown", index=False)
@@ -349,11 +420,12 @@ def main():
         print("Run a session first, then this script.")
         return
 
-    rows, people, background, plays, frames = load(db_path)
+    rows, people, background, post, plays, frames = load(db_path)
     if args.exclude_dev:
         rows = [r for r in rows if r["participant_id"] != "dev"]
         people = [p for p in people if p["participant_id"] != "dev"]
         background = [b for b in background if b["participant_id"] != "dev"]
+        post = [b for b in post if b["participant_id"] != "dev"]
         plays = [p for p in plays if p["participant_id"] != "dev"]
         frames = [f for f in frames if f["participant"] != "dev"]
 
@@ -367,6 +439,7 @@ def main():
 
     report_participants(people, rows)
     report_background(background)
+    report_post_study(post)
     report_ratings(rows)
     report_by_category(rows)
     report_abstention(rows)
@@ -378,7 +451,7 @@ def main():
     csv_path = write_csv(rows, os.path.join(out_dir, "study_data.csv"))
     rule("Files written")
     print(f"  {csv_path}")
-    xlsx = write_spreadsheet(rows, people, background, frames,
+    xlsx = write_spreadsheet(rows, people, background, post, frames,
                              os.path.join(out_dir, "study_data.xlsx"))
     if xlsx:
         print(f"  {xlsx}")

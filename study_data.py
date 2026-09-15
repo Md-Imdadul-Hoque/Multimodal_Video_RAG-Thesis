@@ -40,8 +40,8 @@ DB_PATH = os.path.join(LOG_DIR, "study.db")
 JSONL_PATH = os.path.join(LOG_DIR, "study_events.jsonl")
 BACKUP_DIR = os.path.join(LOG_DIR, "backups")
 
-TABLES = ["participants", "background_answers", "interactions",
-          "retrieved_frames", "playbacks"]
+TABLES = ["participants", "background_answers", "post_study_answers",
+          "interactions", "retrieved_frames", "playbacks"]
 
 
 def setup_console():
@@ -144,16 +144,31 @@ def show(participant=None):
             params = (participant,)
         rows = conn.execute(sql + " ORDER BY asked_at", params).fetchall()
 
-        bg_sql = "SELECT participant_id, question_text, answer FROM background_answers"
+        where = " WHERE participant_id = ?" if participant else ""
         bg = conn.execute(
-            bg_sql + (" WHERE participant_id = ?" if participant else ""),
-            params).fetchall()
+            "SELECT participant_id, question_text, answer "
+            "FROM background_answers" + where, params).fetchall()
+        post = conn.execute(
+            "SELECT participant_id, question_text, answer "
+            "FROM post_study_answers" + where + " ORDER BY id", params).fetchall()
+        sus = conn.execute(
+            "SELECT participant, sus_score FROM v_post_study" +
+            (" WHERE participant = ?" if participant else ""), params).fetchall()
     finally:
         conn.close()
 
     if bg:
         rule("Background answers")
         for b in bg:
+            print(f"  [{b['participant_id']}] {b['question_text']}")
+            print(f"      → {b['answer']}")
+
+    if post:
+        rule("Closing questionnaire")
+        for who, score in sus:
+            print(f"  [{who}] SUS score: "
+                  f"{'incomplete' if score is None else score}")
+        for b in post:
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")
 

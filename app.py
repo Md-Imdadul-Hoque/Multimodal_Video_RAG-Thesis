@@ -156,6 +156,10 @@ def _emit_page_actions():
 
     if target == "player":
         finder = 'doc.querySelector(\'[data-testid="stVideo"]\')'
+    elif target == "ask":
+        # The key carries a nonce, so match on the prefix.
+        finder = ('doc.querySelector(\'[class*="st-key-watch_query_input"] '
+                  'textarea\')')
     else:
         finder = (
             "[...doc.querySelectorAll('.step-label')]"
@@ -205,6 +209,9 @@ def _emit_page_actions():
                   const t = target.getBoundingClientRect().top;
                   const m = main.getBoundingClientRect().top;
                   main.scrollTop += (t - m) - clear;
+                  if ({"true" if target == "ask" else "false"}) {{
+                    try {{ target.focus({{preventScroll: true}}); }} catch (e) {{}}
+                  }}
                 }} else {{
                   pending = true;
                 }}
@@ -1667,7 +1674,7 @@ summary:focus-visible {{
 }}
 
 .signin-formhead {{padding: 22px 34px 0;}}
-.st-key-signincard [data-testid="stForm"] {{
+.st-key-signincard .st-key-signinform {{
     border: none !important;
     background: transparent !important;
     padding: 10px 34px 24px !important;
@@ -1713,7 +1720,7 @@ summary:focus-visible {{
     padding: 11px 13px;
     margin-top: 4px;
 }}
-.st-key-signincard .stFormSubmitButton button {{
+.st-key-signincard .st-key-signin_continue button {{
     border-radius: var(--r-sm) !important;
     font-weight: 600 !important;
     font-size: var(--fs-base) !important;
@@ -1733,6 +1740,85 @@ summary:focus-visible {{
     font-size: var(--fs-sm);
     color: {INK_MUTED};
     margin: 0 0 4px;
+}}
+
+/* ═══ Privacy block on sign in ══════════════════════════════ */
+/* The same soft tile as the consent box under it, so the two read as
+   one thing: here is what is collected, here is where you agree. */
+.privacy-box {{
+    background: {SURFACE_SOFT};
+    border: 1px solid {LINE};
+    border-radius: var(--r-sm);
+    padding: 12px 14px 6px;
+    margin-top: 10px;
+}}
+.privacy-title {{
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: {INK};
+    margin-bottom: 6px;
+}}
+.privacy-box ul {{margin: 0; padding-left: 18px;}}
+.privacy-box li {{
+    font-size: var(--fs-sm);
+    color: {INK_BODY};
+    line-height: 1.5;
+    margin-bottom: 5px;
+}}
+/* The policy opens from a link, not a button: a third button on the
+   card would compete with Continue. */
+.st-key-signincard .st-key-privacy_link button {{
+    padding: 2px 0 !important;
+    min-height: 0 !important;
+    font-size: var(--fs-sm) !important;
+    font-weight: 600 !important;
+    color: {ACCENT} !important;
+    background: transparent !important;
+    border: 0 !important;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}}
+.st-key-signincard .st-key-privacy_link {{margin: 2px 0 4px;}}
+
+/* ═══ Closing questionnaire and goodbye ═════════════════════ */
+.closing-legend {{
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: {ACCENT};
+    margin: 6px 0 10px;
+}}
+.done-card {{
+    text-align: center;
+    background: #FFFFFF;
+    border: 1px solid {LINE};
+    border-radius: var(--r-md);
+    box-shadow: var(--e-3);
+    padding: 40px 34px 30px;
+    margin: 40px 0 16px;
+}}
+.done-mark {{
+    width: 52px; height: 52px;
+    margin: 0 auto 14px;
+    border-radius: 50%;
+    background: #E3F7EC;
+    color: #065F46;
+    font-size: 24px;
+    font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+}}
+.done-card h2 {{
+    font-size: clamp(24px, 3vw, 30px);
+    font-weight: 800;
+    letter-spacing: -.025em;
+    color: {INK};
+    margin: 0 0 8px;
+}}
+.done-card p {{
+    color: {INK_MUTED};
+    font-size: var(--fs-base);
+    line-height: 1.55;
+    max-width: 46ch;
+    margin: 0 auto;
 }}
 
 /* ═══ Centred page heading ══════════════════════════════════ */
@@ -1986,24 +2072,33 @@ def _init_state():
 # facilitator remembering to type a code into the sidebar, which is exactly
 # the kind of step that gets skipped once and quietly costs a participant.
 #
-# Five background items, and no more. Anything longer competes for attention
+# Six background items, and no more. Anything longer competes for attention
 # with the task itself, and every extra item is one the analysis then has to
-# justify. These five each earn their place:
+# justify.
 #
-#   video_freq, find_habit   place the participant in the population the
-#                            system is for, and record what they do today,
-#                            which is the baseline the closing interview
-#                            asks them to compare against
-#   ai_freq, ai_trust        give the per-answer trust ratings a baseline.
-#                            A mean trust of 3.5 means nothing on its own;
-#                            against a general AI trust of 2 it means a lot
-#   english                  the corpus is English, so comfort with spoken
-#                            English is a confound worth being able to check
-
-# Five questions, asked in this order, each a key, the wording, the
-# options, and a line of help shown under it.
+# The supervisor asked for these to be about behaviour: what people watch,
+# where, and how, before anything about attitudes. Three describe the
+# participant's video habits, one records what they do today when they need
+# a detail from a long video, which is the baseline the closing interview
+# asks them to compare against, and two give the per answer trust ratings a
+# baseline, since a mean trust of 3.5 means nothing on its own and a lot
+# against a general AI trust of 2.
 #
-# Ordered habits, then the specific need, then attitudes. The two attitude
+# The two habit questions that take several answers double as the survey
+# the supervisor asked for before the corpus grows: every participant says
+# which kinds of video they actually watch and on which platforms, in the
+# same terms the corpus categories use, so the study itself accumulates
+# the evidence for which categories a fifty video corpus should hold.
+#
+# The question about checking an AI's answer against its source moved to
+# the closing questionnaire. Asked before the session it told participants
+# what the study was watching for, and a person who has just been asked
+# whether they check sources opens the frames.
+#
+# Each entry is a key, the wording, the options, a line of help, and how
+# it is answered: "one" is a single choice, "many" allows several.
+#
+# Ordered habits, then the specific need, then attitudes. The attitude
 # questions come last on purpose: asking what someone thinks of AI before
 # asking what they do colours the answer about what they do.
 #
@@ -2011,20 +2106,51 @@ def _init_state():
 # and the middle. An unlabelled 2 or 4 leaves each participant to decide
 # privately what it means, and with twelve people that variation is not
 # something the analysis can absorb.
+
+# The video kinds are the corpus categories plus the kinds people watch
+# that the corpus does not hold. A participant who watches only the
+# latter is worth knowing about; the list would be dishonest without
+# them.
+VIDEO_TYPE_OPTIONS = [
+    "Lectures and course recordings",
+    "Tutorials and how-to videos",
+    "Documentaries",
+    "News and current affairs",
+    "Talks, interviews and podcasts",
+    "Cooking and recipes",
+    "Entertainment, vlogs and gaming",
+    "Short clips (Shorts, Reels, TikTok)",
+    "Something else",
+]
+
+VIDEO_SOURCE_OPTIONS = [
+    "YouTube",
+    "TikTok, Instagram or another short-video app",
+    "University platform or lecture recordings",
+    "Streaming services (Netflix, ARD and ZDF Mediathek, ...)",
+    "Online course platforms (Coursera, Udemy, ...)",
+    "News or broadcaster websites",
+    "Somewhere else",
+]
+
 BACKGROUND_QUESTIONS = [
-    # "Educational or instructional" was the wording before, and it
-    # described about half the corpus. A recipe and a news report are
-    # neither, and both are categories a participant will be given.
     ("video_freq",
-     "How often do you watch videos to learn or find something out?",
+     "How often do you watch online videos?",
      ["Almost every day", "A few times a week", "A few times a month",
       "Rarely", "Never"],
-     "Anything counts: a recipe, a news explainer, a lecture, a talk."),
-    ("ai_freq",
-     "How often do you use an AI assistant such as ChatGPT or Gemini?",
-     ["Almost every day", "A few times a week", "A few times a month",
-      "Rarely", "Never"],
-     ""),
+     "Any kind counts: YouTube, a short-video app, a streaming service, "
+     "a recorded lecture.",
+     "one"),
+    ("video_types",
+     "Which kinds of video do you watch regularly?",
+     VIDEO_TYPE_OPTIONS,
+     "Select all that apply.",
+     "many"),
+    ("video_sources",
+     "Where do you usually watch them?",
+     VIDEO_SOURCE_OPTIONS,
+     "Select all that apply.",
+     "many"),
     ("find_habit",
      "When you need one specific detail from a long video, what do you "
      "usually do first?",
@@ -2033,31 +2159,28 @@ BACKGROUND_QUESTIONS = [
       "Search for the answer somewhere else",
       "Watch the video again from the start",
       "Give up on finding it"],
-     "The thing you actually do, not the thing that would work best."),
+     "The thing you actually do, not the thing that would work best.",
+     "one"),
+    ("ai_freq",
+     "How often do you use an AI assistant such as ChatGPT or Gemini?",
+     ["Almost every day", "A few times a week", "A few times a month",
+      "Rarely", "Never"],
+     "",
+     "one"),
     ("ai_trust",
      "In general, how much do you trust answers written by an AI assistant?",
      ["1 — not at all", "2 — slightly", "3 — moderately",
       "4 — mostly", "5 — completely"],
-     ""),
-    # Replaces a question about following spoken English, which every
-    # participant recruited here answers the same way and which therefore
-    # measures nothing.
-    #
-    # This one pairs with something the system already records. Every
-    # playback click is logged, so a stated habit can be set against
-    # observed behaviour: whether the people who say they always check a
-    # source are the people who actually opened the frames.
-    ("verify_habit",
-     "When an AI assistant answers a question for you, how often do you "
-     "check the answer against the original source?",
-     ["Always", "Usually", "About half the time", "Rarely", "Never"],
-     "There is no right answer here. Most people say rarely."),
+     "",
+     "one"),
 ]
 
-# Two options, and the field is optional. A participant who does not want
-# to answer leaves it blank, which is why there is no "prefer not to say"
-# entry competing with an empty selection to mean the same thing.
-GENDER_OPTIONS = ["Female", "Male"]
+# Four options, at the supervisor's request. "Diverse" is the third legal
+# gender in Germany, where the study runs, and "Prefer not to say" is an
+# answer in its own right rather than a blank: a blank cannot tell
+# declining from forgetting, and the difference matters when reporting
+# who took part.
+GENDER_OPTIONS = ["Male", "Female", "Diverse", "Prefer not to say"]
 EDUCATION_OPTIONS = ["Secondary school", "Bachelor's degree",
                      "Master's degree", "Doctorate", "Other",
                      "Prefer not to say"]
@@ -2079,6 +2202,33 @@ def _study_intake_header(step: str, caption: str):
         """,
         unsafe_allow_html=True,
     )
+
+
+PRIVACY_POLICY_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "docs", "privacy_policy.md")
+
+
+def _privacy_policy_text() -> str:
+    """The policy as Markdown, from the one file that holds it.
+
+    The same file makes the PDF the supervisor reviews, so the page a
+    participant reads and the page the ethics conversation is about
+    cannot drift apart.
+    """
+    try:
+        with open(PRIVACY_POLICY_PATH, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return ("The privacy policy file is missing. Ask the facilitator "
+                "for a printed copy before continuing.")
+
+
+@st.dialog("Data security and privacy policy", width="large")
+def _privacy_dialog():
+    """The full policy, in a window over the sign in card."""
+    st.markdown(_privacy_policy_text())
+    if st.button("Close", width="stretch", key="privacy_close"):
+        st.rerun()
 
 
 def _render_login_page():
@@ -2119,7 +2269,12 @@ def _render_login_page():
                 """,
                 unsafe_allow_html=True,
             )
-            with st.form("study_login", clear_on_submit=False):
+            # A container, not a form. The privacy policy opens from a
+            # button, and a form allows no button but its own submit. The
+            # fields keep their values across the rerun a click causes,
+            # so nothing is lost by the change, and the login page has
+            # no model loaded, so a rerun costs nothing.
+            with st.container(key="signinform"):
                 code = st.text_input(
                     "Participant code",
                     value=st.session_state.get("study_participant", ""),
@@ -2152,14 +2307,46 @@ def _render_login_page():
                     field = st.text_input("Field of study or work",
                                           placeholder="e.g. Biology, Nursing")
 
-                st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
-                consent = st.checkbox(
-                    "I agree that my questions, ratings and clicks in this "
-                    "session may be recorded and used, without my name, in this "
-                    "Master's thesis."
+                # What is collected, stated before the box that agrees to
+                # it, so the agreement is to something the participant
+                # has just read rather than to a sentence that says
+                # "recorded". The full policy is a page of its own,
+                # opened in a dialog so the sign in card stays short.
+                st.markdown(
+                    """
+                    <div class="privacy-box">
+                      <div class="privacy-title">Data security and privacy</div>
+                      <ul>
+                        <li><b>Recorded:</b> your participant code, the
+                          optional details above, your questionnaire
+                          answers, and everything in the session: the
+                          questions you ask, the answers you get, the
+                          frames shown, the moments you play, your
+                          ratings and how long each answer took.</li>
+                        <li><b>Not recorded:</b> your name, e-mail, IP
+                          address, or any audio, video or screen
+                          recording of you.</li>
+                        <li><b>Stored:</b> on University of Bremen
+                          infrastructure only. The text of a question is
+                          sent to the AI services that write the answer;
+                          your code and ratings never are.</li>
+                        <li><b>Your rights:</b> taking part is voluntary.
+                          You can stop at any time and have the data under
+                          your code deleted.</li>
+                      </ul>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
-                submitted = st.form_submit_button("Continue", type="primary",
-                                                  use_container_width=True)
+                if st.button("Read the full privacy policy", type="tertiary",
+                             key="privacy_link"):
+                    _privacy_dialog()
+                consent = st.checkbox(
+                    "I have read the data security and privacy policy and "
+                    "agree to the terms and conditions described there."
+                )
+                submitted = st.button("Continue", type="primary",
+                                      width="stretch", key="signin_continue")
 
             if submitted:
                 # Only the code and consent are required. Demographics are
@@ -2199,49 +2386,239 @@ def _render_login_page():
                     st.rerun()
 
 
+def _ask_items(items, prefix):
+    """Render a list of questionnaire items and return what was picked.
+
+    Single choice items are radios. Items that take several answers are
+    pills, which is the one multi-select Streamlit offers without a text
+    input inside it; a multiselect carries a filter box that shows a caret
+    and invites typing, the same problem the sign in dropdowns had. A
+    list of picks is stored joined with "; " so the database column stays
+    text and the analysis can split it back.
+    """
+    picked = {}
+    for key, question, options, hint, kind in items:
+        if kind == "many":
+            chosen = st.pills(question, options, selection_mode="multi",
+                              key=f"{prefix}_{key}")
+            picked[key] = "; ".join(o for o in options if o in (chosen or []))
+        elif kind == "text":
+            picked[key] = (st.text_area(question, key=f"{prefix}_{key}",
+                                        height=80, placeholder=hint or None)
+                           or "").strip()
+        else:
+            picked[key] = st.radio(question, options, index=None,
+                                   key=f"{prefix}_{key}", captions=None)
+        if hint and kind != "text":
+            st.caption(hint)
+        st.markdown('<div style="height:2px;"></div>', unsafe_allow_html=True)
+    return picked
+
+
 def _render_background_page():
-    """Five short questions, then straight into the system."""
+    """Six short questions, then straight into the system."""
     _study_intake_header(
         "Step 2 of 2",
-        "Five quick questions about your habits. There are no right "
-        "answers, and the system you are about to use is what is being "
-        "tested, not you.",
+        "Six quick questions about what you watch and how. There are no "
+        "right answers, and the system you are about to use is what is "
+        "being tested, not you.",
     )
 
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_background", clear_on_submit=False):
-            picked = {}
-            for key, question, options, hint in BACKGROUND_QUESTIONS:
-                picked[key] = st.radio(
-                    question, options, index=None, key=f"bg_{key}",
-                    captions=None,
-                )
-                if hint:
-                    st.caption(hint)
-                st.markdown('<div style="height:2px;"></div>',
-                            unsafe_allow_html=True)
+            picked = _ask_items(BACKGROUND_QUESTIONS, "bg")
             submitted = st.form_submit_button("Start", type="primary",
-                                              use_container_width=True)
+                                              width="stretch")
 
         if submitted:
-            missing = [q for k, q, _, _ in BACKGROUND_QUESTIONS
+            missing = [q for k, q, _, _, _ in BACKGROUND_QUESTIONS
                        if not picked[k]]
             if missing:
-                st.error(f"Please answer all five questions. "
+                st.error(f"Please answer all six questions. "
                          f"{len(missing)} still open.")
             else:
                 ok = study_logger.log_background(
                     session_id=st.session_state.study_session_id,
                     participant=st.session_state.study_participant,
                     answers=[(k, q, picked[k])
-                             for k, q, _, _ in BACKGROUND_QUESTIONS],
+                             for k, q, _, _, _ in BACKGROUND_QUESTIONS],
                 )
                 if not ok:
                     st.warning("Your answers could not be fully saved. "
                                "Tell the facilitator before continuing.")
                 st.session_state.study_stage = "app"
                 st.rerun()
+
+
+# ═══════════════════════════════════════════════════════════════
+# Closing questionnaire — after the session, before goodbye
+# ═══════════════════════════════════════════════════════════════
+# The supervisor asked for at least ten standard questions after the
+# session, about behaviour and about whether people would use a system like
+# this again. The ten are the System Usability Scale (Brooke 1996), taken
+# verbatim apart from "this system", because a standard instrument is
+# comparable across studies and has a published reference point (about 68
+# to 70 is the average across large pools of studies: Bangor, Kortum and
+# Miller 2008; Sauro 2011), and a scale written for this thesis would have
+# neither.
+#
+# The items after it are the behavioural ones. Two are intention to use,
+# the construct the technology acceptance literature (Davis 1989;
+# Venkatesh et al. 2003) finds predicts actual use, one is perceived
+# usefulness, and one is specific to this thesis: whether seeing the
+# frames an answer came from changed trust in it, which is the mechanism
+# the whole evidence display exists for. The source checking habit sits
+# here rather than in the intake so that it cannot prime the session.
+SUS_ITEMS = [
+    ("sus_01", "I think that I would like to use this system frequently."),
+    ("sus_02", "I found the system unnecessarily complex."),
+    ("sus_03", "I thought the system was easy to use."),
+    ("sus_04", "I think that I would need the support of a technical person "
+               "to be able to use this system."),
+    ("sus_05", "I found the various functions in this system were well "
+               "integrated."),
+    ("sus_06", "I thought there was too much inconsistency in this system."),
+    ("sus_07", "I would imagine that most people would learn to use this "
+               "system very quickly."),
+    ("sus_08", "I found the system very cumbersome to use."),
+    ("sus_09", "I felt very confident using the system."),
+    ("sus_10", "I needed to learn a lot of things before I could get going "
+               "with this system."),
+]
+AGREE_SCALE = ["1", "2", "3", "4", "5"]
+AGREE_HINT = "1 = strongly disagree · 5 = strongly agree"
+
+CLOSING_ITEMS = [
+    ("bi_future",
+     "I would use a system like this in the future to find information "
+     "inside videos.",
+     AGREE_SCALE, AGREE_HINT, "one"),
+    ("bi_recommend",
+     "I would recommend a system like this to a fellow student or colleague.",
+     AGREE_SCALE, AGREE_HINT, "one"),
+    ("usefulness",
+     "With a system like this I would find things in videos faster than I "
+     "do now.",
+     AGREE_SCALE, AGREE_HINT, "one"),
+    ("trust_frames",
+     "Seeing the exact frames an answer came from made me trust the answer "
+     "more.",
+     AGREE_SCALE, AGREE_HINT, "one"),
+    ("verify_habit",
+     "In general, when an AI assistant answers a question for you, how "
+     "often do you check the answer against the original source?",
+     ["Always", "Usually", "About half the time", "Rarely", "Never"],
+     "There is no right answer here. Most people say rarely.",
+     "one"),
+    ("preferred_types",
+     "For which kinds of video would you most want to use a system like "
+     "this?",
+     VIDEO_TYPE_OPTIONS,
+     "Select all that apply.",
+     "many"),
+    ("open_best",
+     "What worked best for you?",
+     None, "A sentence is plenty. Leave it empty if nothing comes to mind.",
+     "text"),
+    ("open_improve",
+     "What would you change or add?",
+     None, "A sentence is plenty. Leave it empty if nothing comes to mind.",
+     "text"),
+]
+
+
+def _render_closing_page():
+    """The questionnaire that ends a session.
+
+    Everything is inside one form, so a participant working down the page
+    does not trigger a rerun on every click. The free text answers are
+    optional; everything else has to be answered, because a SUS score
+    cannot be computed from nine items and an intention question left
+    blank is not a neutral answer.
+    """
+    _study_intake_header(
+        "Last step",
+        "A few questions about the system you just used, then you are "
+        "done. Answer for the system, not for yourself: it is the thing "
+        "being tested.",
+    )
+
+    _, mid, _ = st.columns([1, 3, 1])
+    with mid:
+        with st.form("study_closing", clear_on_submit=False):
+            st.markdown('<div class="closing-legend">Ten short statements. '
+                        'For each one, 1 means you strongly disagree and 5 '
+                        'means you strongly agree.</div>',
+                        unsafe_allow_html=True)
+            sus_items = [(k, q, AGREE_SCALE, "", "one") for k, q in SUS_ITEMS]
+            picked = _ask_items(sus_items, "sus")
+            st.markdown('<div class="closing-legend">And a few about you '
+                        'and the future.</div>', unsafe_allow_html=True)
+            picked.update(_ask_items(CLOSING_ITEMS, "close"))
+            submitted = st.form_submit_button("Finish", type="primary",
+                                              width="stretch")
+
+        if submitted:
+            required = [(k, q) for k, q in SUS_ITEMS] + [
+                (k, q) for k, q, _, _, kind in CLOSING_ITEMS if kind != "text"]
+            missing = [q for k, q in required if not picked.get(k)]
+            if missing:
+                st.error(f"Please answer every question except the two "
+                         f"open ones. {len(missing)} still open.")
+            else:
+                answers = [(k, q, picked[k]) for k, q in SUS_ITEMS]
+                answers += [(k, q, picked[k])
+                            for k, q, _, _, _ in CLOSING_ITEMS]
+                ok = study_logger.log_post_study(
+                    session_id=st.session_state.study_session_id,
+                    participant=st.session_state.study_participant,
+                    answers=answers,
+                )
+                study_logger.log_session_end(
+                    session_id=st.session_state.study_session_id,
+                    participant=st.session_state.study_participant,
+                )
+                if not ok:
+                    st.warning("Your answers could not be fully saved. "
+                               "Tell the facilitator before you leave.")
+                st.session_state.study_stage = "done"
+                st.rerun()
+
+        if _is_facilitator():
+            with st.expander("Facilitator"):
+                st.caption("Skip the questionnaire. Under `dev` nothing is "
+                           "recorded either way.")
+                if st.button("Skip (development)", width="stretch"):
+                    st.session_state.study_stage = "done"
+                    st.rerun()
+
+
+def _render_done_page():
+    """Goodbye, and a clean start for the next participant.
+
+    The reset clears every piece of session state, so the next person gets
+    a fresh session id, an empty question box and the login page, without
+    the facilitator having to reload the browser and hope.
+    """
+    _, mid, _ = st.columns([1, 2.6, 1])
+    with mid:
+        st.markdown(
+            """
+            <div class="done-card">
+              <div class="done-mark">✓</div>
+              <h2>Thank you</h2>
+              <p>That is the end of the session. Your answers have been
+                 saved under your participant code. You can leave the
+                 screen as it is.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Start the next session", type="primary",
+                     width="stretch", key="next_session"):
+            st.session_state.clear()
+            st.rerun()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -2355,14 +2732,15 @@ def _render_sidebar():
             f"{counts['playbacks']} moments played"
         )
 
+        # Ending goes through the closing questionnaire, which is where
+        # the session is actually marked finished. A session that ends
+        # without it has no SUS score, and the mark would say "finished"
+        # about something that was not.
         if st.button("End session", width="stretch",
-                     help="Marks this session as finished in the database. "
-                          "The participant can stop here."):
-            study_logger.log_session_end(
-                session_id=st.session_state.study_session_id,
-                participant=who,
-            )
-            st.success("Session closed. Thank you.")
+                     help="Opens the closing questionnaire. The session is "
+                          "marked finished once it is submitted."):
+            st.session_state.study_stage = "closing"
+            st.rerun()
 
         if _is_facilitator():
             st.markdown("---")
@@ -3078,10 +3456,27 @@ def _render_answer_section():
 
         if query_id and query_id in already:
             st.markdown(
-                '<div class="rate-prompt done">Ratings saved. Ask your next '
-                'question when ready, or change an answer below.</div>',
+                '<div class="rate-prompt done">Ratings saved. Thank you. '
+                'You can still change an answer below.</div>',
                 unsafe_allow_html=True,
             )
+            # The page used to stop here, and a participant who had just
+            # rated was left looking at a rating with no indication of
+            # what came next. The next step is stated, and one press
+            # does it: the box is emptied and the page scrolls to it.
+            nb1, nb2 = st.columns([2, 1])
+            with nb1:
+                if st.button("Ask the next question ↑", type="primary",
+                             width="stretch", key=f"next_q_{n}"):
+                    _clear_question_box()
+                    _request_scroll("ask")
+                    st.rerun()
+            with nb2:
+                if st.button("Finish session", width="stretch",
+                             key=f"finish_{n}",
+                             help="Opens the closing questionnaire."):
+                    st.session_state.study_stage = "closing"
+                    st.rerun()
         else:
             st.markdown(
                 '<div class="rate-prompt">Before your next question, please '
@@ -4253,6 +4648,12 @@ def main():
         return
     if st.session_state.study_stage == "background":
         _render_background_page()
+        return
+    if st.session_state.study_stage == "closing":
+        _render_closing_page()
+        return
+    if st.session_state.study_stage == "done":
+        _render_done_page()
         return
 
     _render_header()
