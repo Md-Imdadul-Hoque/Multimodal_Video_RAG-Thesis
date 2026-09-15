@@ -160,6 +160,12 @@ def _emit_page_actions():
         # The key carries a nonce, so match on the prefix.
         finder = ('doc.querySelector(\'[class*="st-key-watch_query_input"] '
                   'textarea\')')
+    elif target == "top":
+        # No element to find: the container itself goes to zero. Used
+        # when the page changes stage, because Streamlit keeps the scroll
+        # offset across reruns and a participant who pressed Finish at the
+        # bottom of a long page otherwise meets the next page halfway down.
+        finder = "null"
     else:
         finder = (
             "[...doc.querySelectorAll('.step-label')]"
@@ -194,7 +200,9 @@ def _emit_page_actions():
               if (wantScroll) {{
                 const main = doc.querySelector('[data-testid="stMain"]');
                 const target = {finder};
-                if (main && target) {{
+                if ({"true" if target == "top" else "false"}) {{
+                  if (main) {{ main.scrollTop = 0; }} else {{ pending = true; }}
+                }} else if (main && target) {{
                   // The masthead is sticky at the top of this same
                   // scroll container, so bringing a section to the
                   // container's top edge parks it behind the band. That
@@ -204,13 +212,26 @@ def _emit_page_actions():
                   // clamp and the band grows and shrinks with the
                   // window, and because the intake pages have no band
                   // at all.
-                  const band = doc.querySelector('.lab-header');
-                  const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
-                  const t = target.getBoundingClientRect().top;
-                  const m = main.getBoundingClientRect().top;
-                  main.scrollTop += (t - m) - clear;
+                  const place = function () {{
+                    const band = doc.querySelector('.lab-header');
+                    const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
+                    const t = target.getBoundingClientRect().top;
+                    const m = main.getBoundingClientRect().top;
+                    main.scrollTop += (t - m) - clear;
+                  }};
+                  place();
                   if ({"true" if target == "ask" else "false"}) {{
-                    try {{ target.focus({{preventScroll: true}}); }} catch (e) {{}}
+                    // A dialog that has just closed puts the page's scroll
+                    // offset back and hands focus back to the page after
+                    // this has run, undoing both. So the box is placed and
+                    // focused again a few times over the next second.
+                    // Harmless when nothing else moves it.
+                    [0, 250, 500, 900].forEach(function (ms) {{
+                      setTimeout(function () {{
+                        place();
+                        try {{ target.focus({{preventScroll: true}}); }} catch (e) {{}}
+                      }}, ms);
+                    }});
                   }}
                 }} else {{
                   pending = true;
@@ -318,6 +339,32 @@ def _seek_player_to(start_sec: float, label: str,
         frame_number=frame_number,
         start_s=start_sec,
         source=source,
+    )
+    st.rerun()
+
+
+def _play_inline(frame_key: str, start_sec: float, frame_number=None):
+    """Play the video inside a frame's own card, from that moment.
+
+    The supervisor watched a participant click a frame, get carried to the
+    player at the top of the page, and lose the answer they were checking
+    against. So the video now plays where the frame was, and the page does
+    not move. The click is logged exactly as before, which is how the study
+    measures whether people use playback rather than only saying they
+    would. The main player and _seek_player_to stay for the source panel.
+    """
+    st.session_state.inline_play = {
+        "key": frame_key,
+        # A moment starts slightly early so the sentence is not cut in half.
+        "start": max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC),
+    }
+    study_logger.log_play_moment(
+        session_id=st.session_state.study_session_id,
+        query_id=st.session_state.get("last_query_id", ""),
+        participant=st.session_state.get("study_participant", "").strip() or "anonymous",
+        frame_number=frame_number,
+        start_s=start_sec,
+        source="frame_grid",
     )
     st.rerun()
 
@@ -1787,6 +1834,77 @@ summary:focus-visible {{
     color: {ACCENT};
     margin: 6px 0 10px;
 }}
+/* An agreement row is five points on a line. The line fills from the
+   first point to the chosen one, so a row reads as a position on a
+   scale rather than five separate buttons, and the chosen point swells
+   for a beat so the click is seen to land. Fill widths are arithmetic
+   on the fixed point width and gap, which is why both are pinned. */
+[class*="st-key-likert_"] div[role="radiogroup"] {{
+    position: relative;
+    z-index: 0;
+    gap: 14px !important;
+    padding: 4px 0;
+}}
+[class*="st-key-likert_"] div[role="radiogroup"]::before {{
+    content: "";
+    position: absolute;
+    left: 20px; right: 20px; top: 50%;
+    height: 2px;
+    background: {LINE};
+    transform: translateY(-50%);
+    z-index: -2;
+}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label {{
+    position: relative;
+    min-width: 40px !important;
+    width: 40px;
+    justify-content: center;
+    padding: 4px 0 !important;
+}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked) {{
+    animation: likertPick .24s var(--ease);
+}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked)::before {{
+    content: "";
+    position: absolute;
+    right: 50%; top: 50%;
+    height: 3px;
+    background: {ACCENT};
+    transform: translateY(-50%);
+    transform-origin: right center;
+    z-index: -1;
+    animation: likertFill .28s var(--ease) both;
+}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(2):has(input:checked)::before {{width: 54px;}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(3):has(input:checked)::before {{width: 108px;}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(4):has(input:checked)::before {{width: 162px;}}
+[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(5):has(input:checked)::before {{width: 216px;}}
+@keyframes likertFill {{
+    from {{transform: translateY(-50%) scaleX(0);}}
+    to   {{transform: translateY(-50%) scaleX(1);}}
+}}
+@keyframes likertPick {{
+    0%   {{transform: scale(1);}}
+    50%  {{transform: scale(1.14);}}
+    100% {{transform: scale(1);}}
+}}
+.likert-ends {{
+    display: flex;
+    justify-content: space-between;
+    max-width: 256px;
+    font-size: var(--fs-xs);
+    color: {INK_MUTED};
+    margin: 0 0 8px;
+}}
+@media (prefers-reduced-motion: reduce) {{
+    [class*="st-key-likert_"] div[role="radiogroup"] > label,
+    [class*="st-key-likert_"] div[role="radiogroup"] > label::before {{animation: none;}}
+}}
+.thanks-body {{
+    font-size: var(--fs-base);
+    color: {INK_BODY};
+    margin: 0 0 14px;
+}}
 .done-card {{
     text-align: center;
     background: #FFFFFF;
@@ -2055,11 +2173,16 @@ def _init_state():
     # The values last written for each answer, so an unchanged rerun does
     # not rewrite the same row and a changed one does.
     st.session_state.rated_values = {}
+    # Which evidence frame, if any, is currently showing the video in
+    # place of its picture. Keyed by the frame's container key, which
+    # carries the query number, so a new answer starts with none playing.
+    st.session_state.inline_play = None
 
     # The session runs login → background → the system. A participant code
     # in the URL prefills the login field but does not skip it, because the
     # consent checkbox has to be ticked by the participant themselves.
     st.session_state.study_stage = "login"
+    _request_scroll("top")
 
     st.session_state.initialised = True
 
@@ -2223,12 +2346,77 @@ def _privacy_policy_text() -> str:
                 "for a printed copy before continuing.")
 
 
+def _scroll_dialog_to_top():
+    """Open a tall dialog at its first line rather than wherever focus lands.
+
+    Streamlit gives focus to the dialog's last control when it opens, and
+    the browser scrolls that into view, so a policy longer than the window
+    appeared from the middle. The dialog and anything scrollable inside it
+    are set back to zero, a few times over the first half second because
+    the content is still being laid out when the script first runs.
+    """
+    components.html(
+        f"""
+        <script>
+          (function () {{
+            // request {st.session_state.get("scroll_nonce", 0)}
+            const doc = window.parent.document;
+            let tries = 0;
+            function go() {{
+              tries += 1;
+              const dialog = doc.querySelector('[role="dialog"]');
+              if (!dialog) {{ if (tries < 20) setTimeout(go, 80); return; }}
+              dialog.scrollTop = 0;
+              dialog.querySelectorAll('*').forEach(function (el) {{
+                if (el.scrollHeight > el.clientHeight + 4) {{ el.scrollTop = 0; }}
+              }});
+              if (tries < 8) {{ setTimeout(go, 100); }}
+            }}
+            setTimeout(go, 40);
+          }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
 @st.dialog("Data security and privacy policy", width="large")
 def _privacy_dialog():
     """The full policy, in a window over the sign in card."""
+    st.session_state.scroll_nonce = st.session_state.get("scroll_nonce", 0) + 1
     st.markdown(_privacy_policy_text())
     if st.button("Close", width="stretch", key="privacy_close"):
         st.rerun()
+    _scroll_dialog_to_top()
+
+
+@st.dialog("Thank you")
+def _thanks_dialog():
+    """Confirms a rating was recorded, and says what comes next.
+
+    The supervisor asked for the confirmation to be something the
+    participant cannot miss, and for the next step to be in it. Both
+    buttons close the window; closing it by hand leaves the same two
+    buttons on the page underneath.
+    """
+    st.markdown(
+        '<div class="thanks-body">Your ratings for this answer are saved.'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    c1, c2 = st.columns([1.4, 1])
+    with c1:
+        if st.button("Ask the next question →", type="primary",
+                     width="stretch", key="thanks_next"):
+            _clear_question_box()
+            _request_scroll("ask")
+            st.rerun()
+    with c2:
+        if st.button("Finish session", width="stretch", key="thanks_finish"):
+            st.session_state.study_stage = "closing"
+            _request_scroll("top")
+            st.rerun()
+    st.caption("Or close this window to look at the answer again.")
 
 
 def _render_login_page():
@@ -2372,6 +2560,7 @@ def _render_login_page():
                         st.warning("Your details could not be fully saved. "
                                    "Tell the facilitator before continuing.")
                     st.session_state.study_stage = "background"
+                    _request_scroll("top")
                     st.rerun()
 
             with st.expander("Facilitator"):
@@ -2383,10 +2572,11 @@ def _render_login_page():
                 if st.button("Skip intake (development)", use_container_width=True):
                     st.session_state.study_participant = "dev"
                     st.session_state.study_stage = "app"
+                    _request_scroll("top")
                     st.rerun()
 
 
-def _ask_items(items, prefix):
+def _ask_items(items, prefix, horizontal=False):
     """Render a list of questionnaire items and return what was picked.
 
     Single choice items are radios. Items that take several answers are
@@ -2395,21 +2585,32 @@ def _ask_items(items, prefix):
     and invites typing, the same problem the sign in dropdowns had. A
     list of picks is stored joined with "; " so the database column stays
     text and the analysis can split it back.
+
+    With ``horizontal`` the options sit on one row. An agreement scale on
+    such a row is keyed ``likert_`` so the stylesheet can draw it as five
+    points on a line, with the two ends named under it instead of a hint.
     """
     picked = {}
     for key, question, options, hint, kind in items:
+        likert = horizontal and kind == "one" and options == AGREE_SCALE
+        widget_key = f"likert_{prefix}_{key}" if likert else f"{prefix}_{key}"
         if kind == "many":
             chosen = st.pills(question, options, selection_mode="multi",
-                              key=f"{prefix}_{key}")
+                              key=widget_key)
             picked[key] = "; ".join(o for o in options if o in (chosen or []))
         elif kind == "text":
-            picked[key] = (st.text_area(question, key=f"{prefix}_{key}",
+            picked[key] = (st.text_area(question, key=widget_key,
                                         height=80, placeholder=hint or None)
                            or "").strip()
         else:
             picked[key] = st.radio(question, options, index=None,
-                                   key=f"{prefix}_{key}", captions=None)
-        if hint and kind != "text":
+                                   key=widget_key, captions=None,
+                                   horizontal=horizontal)
+        if likert:
+            st.markdown('<div class="likert-ends"><span>Strongly disagree'
+                        '</span><span>Strongly agree</span></div>',
+                        unsafe_allow_html=True)
+        elif hint and kind != "text":
             st.caption(hint)
         st.markdown('<div style="height:2px;"></div>', unsafe_allow_html=True)
     return picked
@@ -2448,6 +2649,7 @@ def _render_background_page():
                     st.warning("Your answers could not be fully saved. "
                                "Tell the facilitator before continuing.")
                 st.session_state.study_stage = "app"
+                _request_scroll("top")
                 st.rerun()
 
 
@@ -2552,10 +2754,10 @@ def _render_closing_page():
                         'means you strongly agree.</div>',
                         unsafe_allow_html=True)
             sus_items = [(k, q, AGREE_SCALE, "", "one") for k, q in SUS_ITEMS]
-            picked = _ask_items(sus_items, "sus")
+            picked = _ask_items(sus_items, "sus", horizontal=True)
             st.markdown('<div class="closing-legend">And a few about you '
                         'and the future.</div>', unsafe_allow_html=True)
-            picked.update(_ask_items(CLOSING_ITEMS, "close"))
+            picked.update(_ask_items(CLOSING_ITEMS, "close", horizontal=True))
             submitted = st.form_submit_button("Finish", type="primary",
                                               width="stretch")
 
@@ -2583,6 +2785,7 @@ def _render_closing_page():
                     st.warning("Your answers could not be fully saved. "
                                "Tell the facilitator before you leave.")
                 st.session_state.study_stage = "done"
+                _request_scroll("top")
                 st.rerun()
 
         if _is_facilitator():
@@ -2591,6 +2794,7 @@ def _render_closing_page():
                            "recorded either way.")
                 if st.button("Skip (development)", width="stretch"):
                     st.session_state.study_stage = "done"
+                    _request_scroll("top")
                     st.rerun()
 
 
@@ -2740,6 +2944,7 @@ def _render_sidebar():
                      help="Opens the closing questionnaire. The session is "
                           "marked finished once it is submitted."):
             st.session_state.study_stage = "closing"
+            _request_scroll("top")
             st.rerun()
 
         if _is_facilitator():
@@ -3383,14 +3588,28 @@ def _render_answer_section():
                     # div from st.markdown never becomes its ancestor, so the
                     # key is the only reliable hook.
                     frame_key = f"evframe_{st.session_state.session_query_count}_{i}"
+                    playing = st.session_state.get("inline_play") or {}
+                    is_playing = playing.get("key") == frame_key
                     with st.container(key=frame_key):
                         try:
-                            img = Image.open(path)
-                            st.image(img, width="stretch")
                             meta = next(
                                 (m for m in fm if m.get("file_path") == path), None,
                             )
                             ts = (meta or {}).get("timestamp_str", "")
+                            if is_playing:
+                                # The picture gives way to the video, in the
+                                # same card, from the frame's own moment.
+                                # Autoplay is allowed here because the
+                                # participant has just clicked on the page,
+                                # which is the activation browsers require.
+                                st.video(
+                                    st.session_state.demo_video_file,
+                                    start_time=int(playing["start"]),
+                                    autoplay=True,
+                                )
+                            else:
+                                img = Image.open(path)
+                                st.image(img, width="stretch")
                             st.markdown(
                                 f'''<span class="frame-rank">{i + 1}</span>
                                     <span class="frame-stamp">{ts or "—"}</span>''',
@@ -3398,16 +3617,23 @@ def _render_answer_section():
                             )
                             if meta is not None and video_playable:
                                 start = _moment_start(meta)
-                                if st.button(
+                                if is_playing:
+                                    if st.button(
+                                        "▣  Back to the frame",
+                                        key=f"play_{st.session_state.session_query_count}_{i}",
+                                        width="stretch",
+                                    ):
+                                        st.session_state.inline_play = None
+                                        st.rerun()
+                                elif st.button(
                                     f"▶  Play from {_fmt_ts(start)}",
                                     key=f"play_{st.session_state.session_query_count}_{i}",
                                     width="stretch",
-                                    help="Jump the player to this moment",
+                                    help="Plays the video here, from this moment",
                                 ):
-                                    _seek_player_to(
-                                        start, _fmt_ts(start),
+                                    _play_inline(
+                                        frame_key, start,
                                         frame_number=meta.get("frame_number"),
-                                        source="frame_grid",
                                     )
                         except Exception as e:
                             st.caption(f"Could not load image: {e}")
@@ -3454,35 +3680,26 @@ def _render_answer_section():
 
         frames_shown = bool([p for p in images if p and os.path.exists(p)])
 
-        if query_id and query_id in already:
+        saved = bool(query_id and query_id in already)
+        if saved:
             st.markdown(
                 '<div class="rate-prompt done">Ratings saved. Thank you. '
-                'You can still change an answer below.</div>',
+                'Change an answer below and press Save changes if you need '
+                'to.</div>',
                 unsafe_allow_html=True,
             )
-            # The page used to stop here, and a participant who had just
-            # rated was left looking at a rating with no indication of
-            # what came next. The next step is stated, and one press
-            # does it: the box is emptied and the page scrolls to it.
-            nb1, nb2 = st.columns([2, 1])
-            with nb1:
-                if st.button("Ask the next question ↑", type="primary",
-                             width="stretch", key=f"next_q_{n}"):
-                    _clear_question_box()
-                    _request_scroll("ask")
-                    st.rerun()
-            with nb2:
-                if st.button("Finish session", width="stretch",
-                             key=f"finish_{n}",
-                             help="Opens the closing questionnaire."):
-                    st.session_state.study_stage = "closing"
-                    st.rerun()
         else:
             st.markdown(
                 '<div class="rate-prompt">Before your next question, please '
-                'rate this answer.</div>',
+                'rate this answer and press Submit.</div>',
                 unsafe_allow_html=True,
             )
+
+        # Set by the Submit handler on the run before this one, so the
+        # window opens over the freshly saved state. Popped rather than
+        # read, so dismissing the window does not bring it straight back.
+        if st.session_state.pop("show_thanks", None) == query_id and query_id:
+            _thanks_dialog()
 
         # All four questions on one row. The frame question sat on a row
         # of its own, which cost a screen of height between the answer
@@ -3527,30 +3744,61 @@ def _render_answer_section():
         )
         current = (given["correctness"], given["trust"],
                    given["helpfulness"], frames_right)
+        changed = current != st.session_state.get("rated_values", {}).get(query_id)
 
-        if complete and query_id:
-            if st.session_state.get("rated_values", {}).get(query_id) != current:
-                ok = study_logger.log_ratings(
-                    session_id=st.session_state.study_session_id,
-                    query_id=query_id,
-                    participant=(st.session_state.get("study_participant", "").strip()
-                                 or "anonymous"),
-                    correctness=given["correctness"],
-                    trust=given["trust"],
-                    helpfulness=given["helpfulness"],
-                    scale_max=RATING_SCALE_MAX,
-                    frames_right=frames_right,
-                )
-                if ok:
-                    st.session_state.setdefault("rated_values", {})[query_id] = current
-                    already.add(query_id)
-                    st.rerun()
-                else:
-                    # Not marked as rated, so a later rerun tries again
-                    # rather than losing the ratings silently.
-                    st.error("Those ratings could not be saved. Tell the "
-                             "facilitator before continuing.")
-        elif complete and not query_id:
+        # Written when Submit is pressed, not the moment the last scale is
+        # clicked. The supervisor asked for the press: a participant should
+        # know the point at which their answer is recorded and be able to
+        # change their mind before it. The button stays disabled until all
+        # four are answered, which says what is missing without an error.
+        # After saving it becomes Save changes, live only when something
+        # differs from what was stored, and the two next steps join it.
+        st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
+        b1, b2, b3 = st.columns([1.2, 1.2, 0.8])
+        with b1:
+            pressed = st.button(
+                "Save changes" if saved else "Submit ratings",
+                type="secondary" if saved else "primary",
+                width="stretch", key=f"submit_rating_{n}",
+                disabled=not (complete and changed),
+            )
+        with b2:
+            if saved and st.button("Ask the next question ↑", type="primary",
+                                   width="stretch", key=f"next_q_{n}"):
+                _clear_question_box()
+                _request_scroll("ask")
+                st.rerun()
+        with b3:
+            if saved and st.button("Finish session", width="stretch",
+                                   key=f"finish_{n}",
+                                   help="Opens the closing questionnaire."):
+                st.session_state.study_stage = "closing"
+                _request_scroll("top")
+                st.rerun()
+
+        if pressed and complete and query_id:
+            ok = study_logger.log_ratings(
+                session_id=st.session_state.study_session_id,
+                query_id=query_id,
+                participant=(st.session_state.get("study_participant", "").strip()
+                             or "anonymous"),
+                correctness=given["correctness"],
+                trust=given["trust"],
+                helpfulness=given["helpfulness"],
+                scale_max=RATING_SCALE_MAX,
+                frames_right=frames_right,
+            )
+            if ok:
+                st.session_state.setdefault("rated_values", {})[query_id] = current
+                already.add(query_id)
+                st.session_state.show_thanks = query_id
+                st.rerun()
+            else:
+                # Not marked as rated, so the button stays live and a
+                # second press tries again rather than losing the ratings.
+                st.error("Those ratings could not be saved. Tell the "
+                         "facilitator before continuing.")
+        elif pressed and not query_id:
             st.error("This answer has no id, so the ratings cannot be "
                      "attached. Tell the facilitator.")
 
@@ -4645,15 +4893,19 @@ def main():
     # status bar and a wall of settings.
     if st.session_state.study_stage == "login":
         _render_login_page()
+        _emit_page_actions()
         return
     if st.session_state.study_stage == "background":
         _render_background_page()
+        _emit_page_actions()
         return
     if st.session_state.study_stage == "closing":
         _render_closing_page()
+        _emit_page_actions()
         return
     if st.session_state.study_stage == "done":
         _render_done_page()
+        _emit_page_actions()
         return
 
     _render_header()
