@@ -2730,12 +2730,20 @@ def _privacy_dialog():
 
 @st.dialog("One thing first")
 def _rate_first_dialog():
-    """Shown once per answer, when the question box is reached for.
+    """Shown whenever the question box is reached for with a rating open.
 
     The hold on submitting already refuses the question and turns the
     prompt amber, but that only happens after someone has typed a whole
     question. This catches them at the moment they reach for the box,
     which is the cheapest point to interrupt.
+
+    It was shown once per answer at first, to stop it reopening itself.
+    That turned out to be the wrong cure: the reopening came from focus
+    returning to the box after the window took it, and the window now
+    ignores a press while one is already open, so the count was only
+    hiding a fixed bug. Somebody who declines to rate and reaches for
+    the box again is in exactly the state the window is for, and the
+    second time is when they most need telling.
     """
     st.markdown(
         '<div class="thanks-body">Please rate the answer above and press '
@@ -3930,11 +3938,8 @@ def _render_ask_column():
     # Invisible, and only here while a rating is open. The browser presses
     # it when the box takes focus; this is the only way a script can tell
     # Python that something happened on the page.
-    pending = st.session_state.get("last_query_id", "")
-    if (_rating_outstanding()
-            and st.session_state.get("rate_nag_shown_for") != pending):
+    if _rating_outstanding():
         if st.button("Rate first", key="rate_nag_trigger"):
-            st.session_state.rate_nag_shown_for = pending
             _rate_first_dialog()
 
     query = st.text_area(
