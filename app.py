@@ -171,6 +171,11 @@ def _emit_page_actions():
         # the DOM at once.
         finder = ("[...doc.querySelectorAll('.section-head')]"
                   ".find(el => el.textContent.includes('Watch and ask'))")
+    elif target == "playing":
+        # The card that now holds the video, by its own widget key.
+        playing_key = (st.session_state.get("inline_play") or {}).get("key", "")
+        finder = (f"doc.querySelector('[class*=\"st-key-{playing_key}\"]')"
+                  if playing_key else "null")
     elif target == "rate":
         finder = "doc.querySelector('.rate-prompt')"
     elif target == "top":
@@ -232,7 +237,30 @@ def _emit_page_actions():
                     const m = main.getBoundingClientRect().top;
                     main.scrollTop += (t - m) - clear;
                   }};
-                  place();
+                  if ({"false" if target == "playing" else "true"}) {{
+                    place();
+                  }} else {{
+                    // Into view if it is not, and not one pixel further.
+                    // Somebody who clicked a frame is watching that frame,
+                    // so the page should uncover it and then hold still;
+                    // re-centring it would move the answer they are
+                    // checking it against for no reason.
+                    const band = doc.querySelector('.lab-header');
+                    const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
+                    const mr = main.getBoundingClientRect();
+                    const r = target.getBoundingClientRect();
+                    const topEdge = mr.top + clear;
+                    const bottomEdge = mr.bottom - 16;
+                    if (r.top < topEdge) {{
+                      main.scrollTop += r.top - topEdge;
+                    }} else if (r.bottom > bottomEdge) {{
+                      // Never so far that the top slides under the band:
+                      // a card taller than the space left is shown from
+                      // its top, which is where the picture is.
+                      main.scrollTop += Math.min(r.bottom - bottomEdge,
+                                                 r.top - topEdge);
+                    }}
+                  }}
 
                   // An answer is taller than the space under the band, so
                   // putting its heading at the top leaves the frame cut in
@@ -412,16 +440,22 @@ def _play_inline(frame_key: str, start_sec: float, frame_number=None):
 
     The supervisor watched a participant click a frame, get carried to the
     player at the top of the page, and lose the answer they were checking
-    against. So the video now plays where the frame was, and the page does
-    not move. The click is logged exactly as before, which is how the study
-    measures whether people use playback rather than only saying they
-    would. The main player and _seek_player_to stay for the source panel.
+    against. So the video plays where the frame was. The click is logged
+    exactly as before, which is how the study measures whether people use
+    playback rather than only saying they would. The main player and
+    _seek_player_to stay for the source panel.
+
+    The page still does not jump, but it does make room: a card that is
+    half under the masthead because of where somebody happened to have
+    scrolled is nudged until all of it shows. A card already in view is
+    left exactly where it is.
     """
     st.session_state.inline_play = {
         "key": frame_key,
         # A moment starts slightly early so the sentence is not cut in half.
         "start": max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC),
     }
+    _request_scroll("playing")
     study_logger.log_play_moment(
         session_id=st.session_state.study_session_id,
         query_id=st.session_state.get("last_query_id", ""),
