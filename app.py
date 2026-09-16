@@ -442,6 +442,20 @@ ACCENT_DARK = "#1D4ED8"    # hover and pressed
 ACCENT_LINE = "#B9D3F2"    # accent border at rest
 ACCENT_TINT = "#E7F0FC"    # accent fill behind text or an icon
 
+# Status colours: the only departures from the blue family, named so the
+# departures are deliberate. Green was hardcoded in three places as two
+# slightly different values, and amber and red lived only in the sidebar
+# chips. Each has a text, a fill and an edge, like the accent does.
+SUCCESS = "#065F46"
+SUCCESS_TINT = "#E3F7EC"
+SUCCESS_LINE = "#A8DEC4"
+WARN = "#92400E"
+WARN_TINT = "#FEF3C7"
+WARN_LINE = "#FDE68A"
+ERROR = "#991B1B"
+ERROR_TINT = "#FEE2E2"
+ERROR_LINE = "#FECACA"
+
 # Per-category accent colours used for video card thumbnails when no
 # actual thumbnail is available, and for category badges.
 # Fallback prompts so every video offers a useful starting point, even when
@@ -627,16 +641,14 @@ def _build_css() -> str:
    including 12.5 against 13 and 15 against 15.5, pairs nobody can
    tell apart, so the hierarchy read as noise rather than as levels. */
 :root {{
-    /* Type scale. Six working steps, then two display steps that
-       only the page and sign in headings are allowed to use. */
+    /* Type scale. Five steps. The two heroes size themselves with
+       clamp() so they can breathe with the window, and the three larger
+       fixed steps once declared for them were never referenced. */
     --fs-xs:   11px;   /* eyebrows, badges, letterspaced labels */
     --fs-sm:   13px;   /* captions, metadata, helper text */
     --fs-base: 15px;   /* body */
     --fs-md:   19px;   /* card titles, panel titles */
     --fs-lg:   24px;   /* section headings */
-    --fs-xl:   32px;
-    --fs-2xl:  38px;   /* page hero */
-    --fs-3xl:  44px;   /* sign in hero */
 
     /* Three radii. Small for controls, medium for cards, pill for
        chips. Twelve distinct values were declared before this. */
@@ -653,6 +665,13 @@ def _build_css() -> str:
     --e-2: 0 6px 16px -6px rgba(12, 36, 64, .14);
     --e-3: 0 18px 48px -28px rgba(12, 36, 64, .35);
 
+    /* Motion. Three durations and one curve. Seven different numbers
+       were in use before, none chosen against another. Quick is for
+       hover and press, base for a state changing, slow for something
+       entering the page. */
+    --dur-quick: 120ms;
+    --dur-base:  200ms;
+    --dur-slow:  320ms;
     --ease: cubic-bezier(.2, .7, .3, 1);
 }}
 
@@ -751,7 +770,7 @@ section.main > div.block-container,
     display: contents;
 }}
 
-.lab-header .lab-logo {{transition: transform .25s var(--ease);}}
+.lab-header .lab-logo {{transition: transform var(--dur-base) var(--ease);}}
 .lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
 .lab-header .lab-logo {{
     /* A wordmark, so it sizes to its letters instead of being locked to
@@ -793,6 +812,33 @@ section.main > div.block-container,
     font-weight: 400;
     opacity: .72;
 }}
+/* The band shrinks once the page has scrolled. At 144 pixels it held a
+   fifth of the study laptop's screen at all times; compact it is one
+   line, the mark and the name, so the identity stays without the cost.
+   The class is set by a scroll listener installed with the click
+   feedback and re-applied after every rerun, because Streamlit redraws
+   the band without it. */
+.lab-header {{transition: padding var(--dur-base) var(--ease);}}
+.lab-header.is-compact {{
+    padding: 9px 0;
+    margin-bottom: 14px;
+}}
+.lab-header.is-compact .lab-brand {{
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+}}
+.lab-header.is-compact .lab-logo {{
+    height: 26px;
+    margin: 0;
+    padding: 0 9px;
+    font-size: var(--fs-xs);
+}}
+.lab-header.is-compact h1.lab-title {{
+    font-size: 18px;
+    margin: 0;
+}}
+.lab-header.is-compact .lab-subtitle {{display: none;}}
 .lab-header .lab-status-row {{
     display: flex;
     gap: 8px;
@@ -826,14 +872,14 @@ section.main > div.block-container,
     border-color: {ACCENT_LINE};
 }}
 .lab-chip.warn {{
-    background: #FEF3C7;
-    color: #92400E;
-    border-color: #FDE68A;
+    background: {WARN_TINT};
+    color: {WARN};
+    border-color: {WARN_LINE};
 }}
 .lab-chip.err {{
-    background: #FEE2E2;
-    color: #991B1B;
-    border-color: #FECACA;
+    background: {ERROR_TINT};
+    color: {ERROR};
+    border-color: {ERROR_LINE};
 }}
 
 /* ─── Step labels ──────────────────────────────────────────── */
@@ -897,7 +943,10 @@ div[role="radiogroup"] label {{
     font-size: var(--fs-sm) !important;
     color: {INK_BODY} !important;
     cursor: pointer !important;
-    transition: all 0.15s ease;
+    transition: background var(--dur-quick) var(--ease),
+                border-color var(--dur-quick) var(--ease),
+                color var(--dur-quick) var(--ease),
+                transform var(--dur-quick) var(--ease);
 }}
 div[role="radiogroup"] label:has(input:checked) {{
     background: {ACCENT} !important;
@@ -920,12 +969,28 @@ div[role="radiogroup"] label > div:first-child {{
     color: {INK};
     border: 1px solid {LINE_CONTROL};
     border-radius: var(--r-sm);
-    padding: 8px 12px;
+    padding: 8px 14px;
+    min-height: 40px;
     font-size: var(--fs-sm);
-    font-weight: 400;
-    transition: all 0.15s ease;
-    text-align: left;
+    font-weight: 500;
+    transition: background var(--dur-quick) var(--ease),
+                border-color var(--dur-quick) var(--ease),
+                color var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease),
+                transform var(--dur-quick) var(--ease);
+    text-align: center;
+    justify-content: center;
     line-height: 1.4;
+}}
+/* List-like buttons stay left aligned. A suggested question and a
+   sibling video are entries in a list, and a list is read down its left
+   edge. Every other secondary button is an action and centres its label,
+   which "Finish session" and "Clear" were not doing before. */
+[class*="st-key-sug_btn_"] .stButton > button,
+[class*="st-key-sib_"] .stButton > button {{
+    text-align: left;
+    justify-content: flex-start;
+    font-weight: 400;
 }}
 .stButton > button[kind="secondary"]:hover {{
     background: {ACCENT_TINT};
@@ -938,7 +1003,7 @@ div[role="radiogroup"] label > div:first-child {{
 }}
 
 .stButton > button[kind="secondary"]:active {{
-    transform: translateY(1px);
+    transform: translateY(1px) scale(.985);
 }}
 
 /* Primary buttons (Get answer, Process, etc.) — solid teal CTA */
@@ -948,16 +1013,19 @@ div[role="radiogroup"] label > div:first-child {{
     border: none;
     border-radius: var(--r-sm);
     padding: 9px 16px;
+    min-height: 40px;
     font-size: var(--fs-sm);
-    font-weight: 500;
-    transition: background 0.15s ease, box-shadow 0.15s ease;
+    font-weight: 600;
+    transition: background var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease),
+                transform var(--dur-quick) var(--ease);
 }}
 .stButton > button[kind="primary"]:hover {{
     background: {ACCENT_DARK};
     box-shadow: 0 1px 3px rgba(37, 99, 235, .25);
 }}
 .stButton > button[kind="primary"]:active {{
-    transform: translateY(1px);
+    transform: translateY(1px) scale(.985);
 }}
 .stButton > button[kind="primary"]:disabled {{
     background: {LINE};
@@ -1009,6 +1077,21 @@ div[class*="st-key-srcplay_"] button:hover {{
     background: {ACCENT_DARK} !important;
     box-shadow: inset 0 2px 6px rgba(12, 36, 64, .32) !important;
 }}
+/* And a small ring turning beside the label, because darker alone was
+   read as "disabled" by one participant, and because the answer takes
+   long enough for a person to wonder whether anything is happening. */
+.stButton > button[kind="primary"].mrag-busy::after {{
+    content: "";
+    display: inline-block;
+    width: 12px; height: 12px;
+    margin-left: 10px;
+    border: 2px solid rgba(255, 255, 255, .4);
+    border-top-color: #FFFFFF;
+    border-radius: 50%;
+    vertical-align: -2px;
+    animation: spin .7s linear infinite;
+}}
+@keyframes spin {{to {{transform: rotate(360deg);}}}}
 /* Everything else, the video cards included, fills with the accent tint
    and takes the accent border, which is a clear change from white. */
 .stButton > button[kind="secondary"].mrag-busy {{
@@ -1037,14 +1120,14 @@ div[class*="st-key-srcplay_"] button:hover {{
 /* Once saved it stops instructing and starts confirming, so it drops to
    the same green the rest of the app uses for a completed thing. */
 .rate-prompt.done {{
-    color: #065F46;
+    color: {SUCCESS};
 }}
 
 /* A retrieved frame is clickable across the whole picture, so it says so
    on hover rather than only the button underneath looking live. */
 [class*="st-key-evframe_"] [data-testid="stImage"] {{
     cursor: pointer;
-    transition: opacity .15s var(--ease);
+    transition: opacity var(--dur-quick) var(--ease);
 }}
 [class*="st-key-evframe_"] [data-testid="stImage"]:hover {{
     opacity: .88;
@@ -1117,7 +1200,8 @@ div[class*="st-key-srcplay_"] button:hover {{
     background: {SURFACE} !important;
     border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-sm) !important;
-    transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+    transition: border-color var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease);
 }}
 [class*="st-key-watch_query_input"] [data-baseweb="textarea"]:hover {{
     border-color: {LINE_STRONG} !important;
@@ -1173,7 +1257,8 @@ div[class*="st-key-srcplay_"] button:hover {{
 [data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child {{
     border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-sm) !important;
-    transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+    transition: border-color var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease);
 }}
 [data-testid="stTextInput"] [data-baseweb="base-input"]:hover,
 [data-testid="stNumberInput"] [data-baseweb="base-input"]:hover,
@@ -1278,7 +1363,8 @@ textarea::placeholder {{
 [data-testid="stImage"] img {{
     border-radius: var(--r-sm);
     border: 1px solid {LINE};
-    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+    transition: box-shadow var(--dur-quick) var(--ease),
+                border-color var(--dur-quick) var(--ease);
 }}
 [data-testid="stImage"] img:hover {{
     border-color: {ACCENT_LINE};
@@ -1419,17 +1505,14 @@ section[data-testid="stSidebar"] .lab-chip {{
 [class*="st-key-vidcard_"] {{
     border-radius: var(--r-md) !important;
     box-shadow: 0 1px 2px rgba(12,36,64,.05), 0 8px 20px -14px rgba(12,36,64,.30);
-    transition: box-shadow .18s var(--ease), transform .18s var(--ease),
-                border-color .18s var(--ease);
+    transition: box-shadow var(--dur-base) var(--ease),
+                transform var(--dur-base) var(--ease),
+                border-color var(--dur-base) var(--ease);
 }}
 [class*="st-key-vidcard_"]:hover {{
     box-shadow: var(--e-2);
     transform: translateY(-2px);
     border-color: {ACCENT_LINE} !important;
-}}
-@media (prefers-reduced-motion: reduce) {{
-    [data-testid="stVerticalBlockBorderWrapper"] {{transition: none;}}
-    [class*="st-key-vidcard_"]:hover {{transform: none;}}
 }}
 
 /* ═══ Evidence strip ════════════════════════════════════════ */
@@ -1565,10 +1648,10 @@ section[data-testid="stSidebar"] .lab-chip {{
     from {{opacity: 0; transform: translateY(8px);}}
     to   {{opacity: 1; transform: none;}}
 }}
-[class*="st-key-evframe_"] {{animation: riseIn .34s var(--ease) both;}}
-[data-testid="stColumn"]:nth-child(2) [class*="st-key-evframe_"] {{animation-delay: .07s;}}
-[data-testid="stColumn"]:nth-child(3) [class*="st-key-evframe_"] {{animation-delay: .14s;}}
-.answer-bubble, .abstain {{animation: riseIn .28s var(--ease) both;}}
+[class*="st-key-evframe_"] {{animation: riseIn var(--dur-slow) var(--ease) both;}}
+[data-testid="stColumn"]:nth-child(2) [class*="st-key-evframe_"] {{animation-delay: 70ms;}}
+[data-testid="stColumn"]:nth-child(3) [class*="st-key-evframe_"] {{animation-delay: 140ms;}}
+.answer-bubble, .abstain {{animation: riseIn var(--dur-slow) var(--ease) both;}}
 
 /* Progress panel while the answer is being worked out. */
 [data-testid="stStatusWidget"], div[data-testid="stExpander"]:has([data-testid="stStatusWidget"]) {{
@@ -1585,11 +1668,46 @@ summary:focus-visible {{
     outline-offset: 2px !important;
 }}
 
+
+/* One switch for all of it. Three separate blocks covered some of the
+   motion and missed the hover, press and logo transitions; a person who
+   has asked their operating system for less movement gets none of it,
+   and every state change still happens, in a millisecond. */
 @media (prefers-reduced-motion: reduce) {{
-    [class*="st-key-evframe_"], .answer-bubble, .abstain {{animation: none;}}
-    [class*="st-key-vidcard_"]:hover [data-testid="stImage"] img,
-    .lab-header:hover .lab-logo {{transform: none;}}
-    .stButton > button:active, .stFormSubmitButton > button:active {{transform: none;}}
+    *, *::before, *::after {{
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+    }}
+}}
+
+/* ═══ While the answer is being made ═══════════════════════ */
+/* The shape of what is coming, where it will appear, with a slow sheen
+   across it. A spinner says "wait"; this says what to wait for and where
+   to look, which is the moment participants most often scrolled off to
+   find something else. */
+.skel {{margin: 10px 0 4px;}}
+.skel-bubble {{
+    display: flex; gap: 10px; align-items: flex-start;
+    background: #FFFFFF;
+    border: 1px solid {LINE};
+    border-radius: var(--r-md);
+    padding: 14px 16px;
+}}
+.skel-avatar {{width: 46px; height: 24px; border-radius: var(--r-pill); flex: 0 0 46px;}}
+.skel-lines {{flex: 1 1 auto; display: flex; flex-direction: column; gap: 9px; padding-top: 5px;}}
+.skel-lines i {{display: block; height: 11px; border-radius: 4px;}}
+.skel-frames {{display: flex; gap: 12px; margin-top: 12px;}}
+.skel-frames > div {{flex: 1 1 0; aspect-ratio: 16 / 9; border-radius: var(--r-sm);}}
+.skel-avatar, .skel-lines i, .skel-frames > div {{
+    background: linear-gradient(90deg, {SURFACE_SUNK} 0%, {SURFACE_SOFT} 45%,
+                                {SURFACE_SUNK} 90%);
+    background-size: 220% 100%;
+    animation: sheen 1.4s var(--ease) infinite;
+}}
+@keyframes sheen {{
+    from {{background-position: 120% 0;}}
+    to   {{background-position: -120% 0;}}
 }}
 
 /* ═══ Depth and response ════════════════════════════════════ */
@@ -1601,7 +1719,7 @@ summary:focus-visible {{
     border-radius: var(--r-sm);
 }}
 [class*="st-key-vidcard_"] [data-testid="stImage"] img {{
-    transition: transform .45s var(--ease);
+    transition: transform var(--dur-slow) var(--ease);
 }}
 [class*="st-key-vidcard_"]:hover [data-testid="stImage"] img {{
     transform: scale(1.045);
@@ -1610,11 +1728,13 @@ summary:focus-visible {{
 /* Buttons acknowledge the press. Without it a click that starts a
    thirty second answer feels like nothing happened. */
 .stButton > button, .stFormSubmitButton > button {{
-    transition: transform .12s var(--ease), box-shadow .15s var(--ease),
-                border-color .15s var(--ease), background .15s var(--ease);
+    transition: transform var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease),
+                border-color var(--dur-quick) var(--ease),
+                background var(--dur-quick) var(--ease);
 }}
 .stButton > button:active, .stFormSubmitButton > button:active {{
-    transform: translateY(1px);
+    transform: translateY(1px) scale(.985);
 }}
 .stButton > button[kind="primary"], .stFormSubmitButton > button {{
     box-shadow: 0 1px 2px rgba(37, 99, 235, .22);
@@ -1782,8 +1902,9 @@ summary:focus-visible {{
     background: {SURFACE_SOFT} !important;
     border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-sm) !important;
-    transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
-                background .15s var(--ease);
+    transition: border-color var(--dur-quick) var(--ease),
+                box-shadow var(--dur-quick) var(--ease),
+                background var(--dur-quick) var(--ease);
 }}
 .st-key-signincard input:not([role="combobox"]):hover,
 .st-key-signincard [data-baseweb="select"] > div:first-child:hover {{
@@ -1903,7 +2024,7 @@ summary:focus-visible {{
     padding: 4px 0 !important;
 }}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked) {{
-    animation: likertPick .24s var(--ease);
+    animation: likertPick var(--dur-base) var(--ease);
 }}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked)::before {{
     content: "";
@@ -1914,12 +2035,17 @@ summary:focus-visible {{
     transform: translateY(-50%);
     transform-origin: right center;
     z-index: -1;
-    animation: likertFill .28s var(--ease) both;
+    animation: likertFill var(--dur-slow) var(--ease) both;
 }}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(2):has(input:checked)::before {{width: 54px;}}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(3):has(input:checked)::before {{width: 108px;}}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(4):has(input:checked)::before {{width: 162px;}}
 [class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(5):has(input:checked)::before {{width: 216px;}}
+/* The four answer ratings take the same swell as the questionnaire
+   rows, so a click is seen to land the same way in both places. */
+[class*="st-key-rate_"] div[role="radiogroup"] label:has(input:checked) {{
+    animation: likertPick var(--dur-base) var(--ease);
+}}
 @keyframes likertFill {{
     from {{transform: translateY(-50%) scaleX(0);}}
     to   {{transform: translateY(-50%) scaleX(1);}}
@@ -1936,10 +2062,6 @@ summary:focus-visible {{
     font-size: var(--fs-xs);
     color: {INK_MUTED};
     margin: 0 0 8px;
-}}
-@media (prefers-reduced-motion: reduce) {{
-    [class*="st-key-likert_"] div[role="radiogroup"] > label,
-    [class*="st-key-likert_"] div[role="radiogroup"] > label::before {{animation: none;}}
 }}
 .thanks-body {{
     font-size: var(--fs-base);
@@ -1959,8 +2081,8 @@ summary:focus-visible {{
     width: 52px; height: 52px;
     margin: 0 auto 14px;
     border-radius: 50%;
-    background: #E3F7EC;
-    color: #065F46;
+    background: {SUCCESS_TINT};
+    color: {SUCCESS};
     font-size: 24px;
     font-weight: 800;
     display: flex; align-items: center; justify-content: center;
@@ -3078,7 +3200,7 @@ def _render_video_card(video: dict, container):
                 "● Indexed" if video.get("has_index") else "📦 Build needed"
             )
             status_colour = ACCENT if is_loaded else (
-                "#047857" if video.get("has_index") else "#92400E"
+                SUCCESS if video.get("has_index") else WARN
             )
             st.markdown(
                 f"""
@@ -3409,8 +3531,31 @@ def _install_click_feedback():
               if (window.__mragFrameObserver) {
                 window.__mragFrameObserver.disconnect();
               }
+              // The masthead compacts once the page has scrolled and
+              // expands again near the top. Two thresholds rather than
+              // one, so a scroll position that sits on the line does not
+              // flicker the band between its two sizes.
+              window.__mragApplyBand = function () {
+                const main = document.querySelector('[data-testid="stMain"]');
+                const band = document.querySelector(".lab-header");
+                if (!main || !band) { return; }
+                const y = main.scrollTop;
+                if (y > 72) { band.classList.add("is-compact"); }
+                else if (y < 24) { band.classList.remove("is-compact"); }
+              };
+              const mainEl = document.querySelector('[data-testid="stMain"]');
+              if (mainEl) {
+                if (window.__mragBandHandler) {
+                  mainEl.removeEventListener("scroll", window.__mragBandHandler);
+                }
+                window.__mragBandHandler = function () { window.__mragApplyBand(); };
+                mainEl.addEventListener("scroll", window.__mragBandHandler,
+                                        {passive: true});
+              }
+              window.__mragApplyBand();
               window.__mragFrameObserver = new MutationObserver(function () {
                 window.__mragWireFrames();
+                window.__mragApplyBand();
               });
               window.__mragFrameObserver.observe(document.body,
                 {childList: true, subtree: true});
@@ -4162,7 +4307,19 @@ def _run_query(query: str):
     video_metadata = st.session_state.demo_video_metadata
 
     start = time.time()
-    with st.status("Searching the video…", expanded=True) as status:
+    # Two slots, so the progress panel sits above the skeleton and the
+    # scroll that follows the panel brings both into view.
+    status_slot = st.empty()
+    skeleton = st.empty()
+    skeleton.markdown(
+        '<div class="skel">'
+        '<div class="skel-bubble"><div class="skel-avatar"></div>'
+        '<div class="skel-lines"><i></i><i></i><i style="width:62%"></i></div></div>'
+        '<div class="skel-frames"><div></div><div></div><div></div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    with status_slot.status("Searching the video…", expanded=True) as status:
         try:
             status.write("🔍 Retrieving relevant moments…")
             # When OpenAI is the active provider, run reranking through it too
@@ -4201,6 +4358,7 @@ def _run_query(query: str):
                 state="complete",
                 expanded=False,
             )
+            skeleton.empty()
         except Exception as e:
             # A failed question is still a question the participant asked and
             # waited for. It used to return here and leave no row at all, so
@@ -4210,6 +4368,7 @@ def _run_query(query: str):
             # generation API, which is exactly the failure worth counting.
             elapsed = time.time() - start
             status.update(label="Failed", state="error")
+            skeleton.empty()
             st.error(
                 "Something went wrong answering that question. Tell the "
                 "facilitator, then try again."
