@@ -762,21 +762,15 @@ section.main > div.block-container,
     background: {BRAND};
     box-shadow: 0 0 0 100vmax {BRAND};
     clip-path: inset(0 -100vmax);
-    padding: 13px 0 12px;
-    margin-bottom: 16px;
+    padding: 20px 0 18px;
+    margin-bottom: 18px;
     text-align: center;
 }}
 /* Plain block, not a column flex. As a flex column the children shrink
    to fit rather than filling the row, so the title wrapped one or two
    words at a time and the masthead grew to 614 pixels. Centring is the
    header's text-align, which needs no flex at all. */
-.lab-brand {{
-    display: inline-flex;
-    align-items: baseline;
-    gap: 11px;
-    flex-wrap: wrap;
-    justify-content: center;
-}}
+.lab-brand {{display: block;}}
 
 /* Sticky only works within the element's own parent box, and Streamlit
    wraps every markdown block in four nested divs about ninety pixels
@@ -798,9 +792,9 @@ section.main > div.block-container,
        centres its children with text-align, which has nothing to centre
        when the child is a full width block. */
     display: inline-flex;
-    height: 27px;
-    padding: 0 11px;
-    margin: 0;
+    height: 34px;
+    padding: 0 13px;
+    margin: 0 0 11px;
     border-radius: var(--r-sm);
     background: {ACCENT};
     color: {ON_BRAND};
@@ -815,37 +809,39 @@ section.main > div.block-container,
        bottom, which added 36px of dead space to a masthead that should
        be one line tall. */
     padding: 0 !important;
-    font-size: clamp(20px, 2.1vw, 26px);
+    font-size: clamp(24px, 2.6vw, 32px);
     font-weight: 800;
     letter-spacing: -.028em;
-    line-height: 1.15;
-    margin: 0;
+    line-height: 1.1;
+    margin: 0 0 5px;
     color: {ON_BRAND};
 }}
 .lab-header .lab-subtitle {{
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 500;
     color: {ON_BRAND_MUTED};
-    margin: 4px 0 0;
-    width: 100%;
+    margin: 0;
 }}
 .lab-header .lab-byline {{
     font-weight: 400;
     opacity: .72;
 }}
-/* One height, always. This band used to shrink once the page had
-   scrolled, and it could not be made to sit still: the band is inside
-   the scrolling container, so taking 78 pixels out of it takes 78
-   pixels off the scroll position too. Measured, a scrollTop of 80
-   became 0 the moment the class went on, which is below the threshold
-   that puts it back, which restores the 78 pixels, which carries the
-   scroll past the threshold again. It vibrated once per notch of the
-   wheel, for as long as you scrolled.
+/* One height, always, and it is the height this band has always had.
    
-   A fixed height cannot do that, so the saving is taken once and kept:
-   the mark sits on the same line as the name rather than above it, and
-   the padding is tighter. About 90 pixels rather than 144, on every
-   screen, whether or not anyone has scrolled. */
+   It briefly shrank once the page had scrolled, and it could not be made
+   to sit still. The band is inside the scrolling container, so taking 78
+   pixels out of it takes 78 pixels off the scroll position with it.
+   Measured, a scrollTop of 80 became 0 the moment the class went on,
+   which is below the threshold that puts the band back, which restores
+   the 78 pixels, which carries the scroll past the threshold again. It
+   vibrated once per notch of the wheel for as long as you scrolled, and
+   a camera pointed at the screen caught both states at once.
+   
+   Widening the two thresholds only moves where that happens, so the
+   changing height is gone rather than tuned. Nothing else about the
+   masthead changed: the mark sits above the name, at the size it was.
+   Reclaiming the space is worth a second look one day, but not by
+   resizing something the scroll position depends on. */
 .lab-header .lab-status-row {{
     display: flex;
     gap: 8px;
