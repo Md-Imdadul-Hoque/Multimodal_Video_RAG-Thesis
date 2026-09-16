@@ -2746,8 +2746,8 @@ def _rate_first_dialog():
     second time is when they most need telling.
     """
     st.markdown(
-        '<div class="thanks-body">Please rate the answer above and press '
-        'Submit. Your next question is ready as soon as that is done.</div>',
+        '<div class="thanks-body">Please rate the previous answer first. '
+        'Your next question is ready as soon as that is done.</div>',
         unsafe_allow_html=True,
     )
     if st.button("Take me to the rating", type="primary", width="stretch",
