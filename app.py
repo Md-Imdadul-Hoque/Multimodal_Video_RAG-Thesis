@@ -231,6 +231,53 @@ def _emit_page_actions():
                     main.scrollTop += (t - m) - clear;
                   }};
                   place();
+
+                  // An answer is taller than the space under the band, so
+                  // putting its heading at the top leaves the frame cut in
+                  // half and the play button below the fold, which is the
+                  // one control the answer exists to offer. Measured at
+                  // 1830x760: heading to play button is 716 pixels and
+                  // only 616 are free.
+                  //
+                  // So the page goes as far as it needs to bring the play
+                  // button into view, and no further than the first line
+                  // of the answer, which must not slide under the band. A
+                  // short answer needs neither and stays where it was; a
+                  // long one stops at its own first line and the rest is
+                  // read by scrolling, which is unavoidable.
+                  if ({"true" if target == "answer" else "false"}) {{
+                    // The first line of prose, not the top of the card.
+                    // Between them sits the model and timing row, 25
+                    // pixels that a participant is not reading and that
+                    // can slide under the band when the alternative is
+                    // cutting the play button off the bottom.
+                    const bubble = doc.querySelector('.answer-text')
+                                || doc.querySelector('.answer-bubble')
+                                || doc.querySelector('.abstain');
+                    const plays = [...doc.querySelectorAll(
+                      '[class*="st-key-play_"] button')].filter(
+                      function (b) {{
+                        return b.getBoundingClientRect().height > 0;
+                      }});
+                    if (bubble && plays.length) {{
+                      const band = doc.querySelector('.lab-header');
+                      const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
+                      const m = main.getBoundingClientRect().top;
+                      const y = function (el, edge) {{
+                        return el.getBoundingClientRect()[edge] - m
+                             + main.scrollTop;
+                      }};
+                      const start = main.scrollTop;
+                      const limit = y(bubble, "top") - clear;
+                      const lowest = plays.reduce(function (a, b) {{
+                        return y(b, "bottom") > y(a, "bottom") ? b : a;
+                      }});
+                      const want = y(lowest, "bottom")
+                                 - main.clientHeight + 16;
+                      main.scrollTop = Math.max(
+                        start, Math.min(want, limit));
+                    }}
+                  }}
                   if ({"true" if target == "ask" else "false"}) {{
                     // A dialog that has just closed puts the page's scroll
                     // offset back and hands focus back to the page after
@@ -1174,6 +1221,15 @@ div[class*="st-key-srcplay_"] button:hover {{
    the same green the rest of the app uses for a completed thing. */
 .rate-prompt.done {{
     color: {SUCCESS};
+}}
+
+/* Streamlit puts a 16 pixel gap between every block, and a frame card
+   has two of them: picture to badges to button. The badges are a zero
+   height overlay, so that is 32 pixels of nothing between the frame and
+   the one control it offers, on a card that was already taller than the
+   screen had room for. */
+[class*="st-key-evframe_"] {{
+    gap: 6px;
 }}
 
 /* A retrieved frame is clickable across the whole picture, so it says so
