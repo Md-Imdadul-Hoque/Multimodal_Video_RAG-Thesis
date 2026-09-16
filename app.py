@@ -4072,8 +4072,22 @@ def _render_answer_section():
         # four are answered, which says what is missing without an error.
         # After saving it becomes Save changes, live only when something
         # differs from what was stored, and the two next steps join it.
+        # Centred under the four scales, and only as wide as its label
+        # needs. In the first column of a three column row it sat hard
+        # against the left edge at nearly twice the width of any other
+        # button in the study, which read as the page's main action
+        # rather than as the last step of rating an answer.
+        #
+        # Before saving there is one thing to do, so it is alone in the
+        # middle. After saving there are three, centred as a group, with
+        # the next question taking the accent because that is what
+        # follows; saving again is the quiet one.
         st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
-        b1, b2, b3 = st.columns([1.2, 1.2, 0.8])
+        if saved:
+            _, b1, b2, b3, _ = st.columns([1, 1.15, 1.35, 1.0, 1])
+        else:
+            _, b1, _ = st.columns([2, 1, 2])
+            b2 = b3 = None
         with b1:
             pressed = st.button(
                 "Save changes" if saved else "Submit ratings",
@@ -4081,19 +4095,20 @@ def _render_answer_section():
                 width="stretch", key=f"submit_rating_{n}",
                 disabled=not (complete and changed),
             )
-        with b2:
-            if saved and st.button("Ask the next question ↑", type="primary",
-                                   width="stretch", key=f"next_q_{n}"):
-                _clear_question_box()
-                _request_scroll("ask")
-                st.rerun()
-        with b3:
-            if saved and st.button("Finish session", width="stretch",
-                                   key=f"finish_{n}",
-                                   help="Opens the closing questionnaire."):
-                st.session_state.study_stage = "closing"
-                _request_scroll("top")
-                st.rerun()
+        if saved:
+            with b2:
+                if st.button("Ask the next question ↑", type="primary",
+                             width="stretch", key=f"next_q_{n}"):
+                    _clear_question_box()
+                    _request_scroll("ask")
+                    st.rerun()
+            with b3:
+                if st.button("Finish session", width="stretch",
+                             key=f"finish_{n}",
+                             help="Opens the closing questionnaire."):
+                    st.session_state.study_stage = "closing"
+                    _request_scroll("top")
+                    st.rerun()
 
         if pressed and complete and query_id:
             ok = study_logger.log_ratings(
