@@ -157,9 +157,20 @@ def _emit_page_actions():
     if target == "player":
         finder = 'doc.querySelector(\'[data-testid="stVideo"]\')'
     elif target == "ask":
-        # The key carries a nonce, so match on the prefix.
-        finder = ('doc.querySelector(\'[class*="st-key-watch_query_input"] '
-                  'textarea\')')
+        # The section, not the box inside it. Landing on the question box
+        # put it directly under the masthead and left the video and the
+        # suggested questions above the top of the window, so someone who
+        # had just pressed "Ask the next question" faced an empty field
+        # with no video and nothing to pick from. Landing on the heading
+        # brings the whole step back: the player, the three suggestions
+        # and the box, in that order. The box still takes the cursor,
+        # further down the page, which the focus call below does.
+        #
+        # Matched on the heading's text because the upload tab carries a
+        # section head of its own, and for the facilitator both are in
+        # the DOM at once.
+        finder = ("[...doc.querySelectorAll('.section-head')]"
+                  ".find(el => el.textContent.includes('Watch and ask'))")
     elif target == "top":
         # No element to find: the container itself goes to zero. Used
         # when the page changes stage, because Streamlit keeps the scroll
@@ -226,10 +237,12 @@ def _emit_page_actions():
                     // this has run, undoing both. So the box is placed and
                     // focused again a few times over the next second.
                     // Harmless when nothing else moves it.
+                    const box = doc.querySelector(
+                      '[class*="st-key-watch_query_input"] textarea');
                     [0, 250, 500, 900].forEach(function (ms) {{
                       setTimeout(function () {{
                         place();
-                        try {{ target.focus({{preventScroll: true}}); }} catch (e) {{}}
+                        if (box) {{ try {{ box.focus({{preventScroll: true}}); }} catch (e) {{}} }}
                       }}, ms);
                     }});
                   }}
