@@ -27,7 +27,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    BaseDocTemplate, Frame, HRFlowable, KeepTogether, PageTemplate,
+    BaseDocTemplate, Frame, HRFlowable, Image, KeepTogether, PageTemplate,
     Paragraph, Preformatted, Spacer, Table, TableStyle,
 )
 
@@ -150,11 +150,44 @@ def quote_block(lines, st, width):
     return t
 
 
+# Set by main() so a relative image path resolves against the document
+# rather than against whatever directory the script was run from.
+args_source = [os.getcwd()]
+
+
 def convert(md: str, st, width):
     story, i = [], 0
     lines = md.replace("\r\n", "\n").split("\n")
     while i < len(lines):
         line = lines[i]
+
+        # A picture on a line of its own. Scaled to the text column and
+        # never taller than half a page, so a wide chart cannot push
+        # everything after it onto the next sheet.
+        m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$", line.strip())
+        if m:
+            alt, src = m.group(1), m.group(2)
+            path = src if os.path.isabs(src) else os.path.join(
+                os.path.dirname(os.path.abspath(args_source[0])), src)
+            if os.path.exists(path):
+                from reportlab.lib.utils import ImageReader
+                iw, ih = ImageReader(path).getSize()
+                w = min(width, iw)
+                h = w * ih / iw
+                cap_h = 0.5 * (A4[1] - 36 * mm)
+                if h > cap_h:
+                    h = cap_h
+                    w = h * iw / ih
+                story.append(Image(path, width=w, height=h))
+                if alt:
+                    story.append(Spacer(1, 4))
+                    story.append(Paragraph(inline(alt), st["footer"]))
+                story.append(Spacer(1, 12))
+            else:
+                story.append(Paragraph(inline(f"[missing image: {src}]"),
+                                       st["body"]))
+            i += 1
+            continue
 
         if line.startswith("```"):
             j = i + 1
@@ -248,6 +281,7 @@ def main():
     ap.add_argument("--title", default=None, help="title shown in the footer")
     args = ap.parse_args()
 
+    args_source[0] = args.source
     out = args.out or os.path.splitext(args.source)[0] + ".pdf"
     with open(args.source, encoding="utf-8") as fh:
         md = fh.read()
