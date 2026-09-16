@@ -171,6 +171,8 @@ def _emit_page_actions():
         # the DOM at once.
         finder = ("[...doc.querySelectorAll('.section-head')]"
                   ".find(el => el.textContent.includes('Watch and ask'))")
+    elif target == "rate":
+        finder = "doc.querySelector('.rate-prompt')"
     elif target == "top":
         # No element to find: the container itself goes to zero. Used
         # when the page changes stage, because Streamlit keeps the scroll
@@ -1223,6 +1225,22 @@ div[class*="st-key-srcplay_"] button:hover {{
    the same green the rest of the app uses for a completed thing. */
 .rate-prompt.done {{
     color: {SUCCESS};
+}}
+/* Shown only after somebody has tried to ask the next question without
+   rating this one. It is the same line in the same place, so nothing
+   moves, and a ring opens and fades once to catch the eye of a person
+   who has just been scrolled here from somewhere else. */
+.rate-prompt.nag {{
+    color: {WARN};
+    background: {WARN_TINT};
+    border: 1px solid {WARN_LINE};
+    border-radius: var(--r-sm);
+    padding: 7px 12px;
+    animation: nagRing 900ms var(--ease) 1;
+}}
+@keyframes nagRing {{
+    from {{box-shadow: 0 0 0 0 {WARN_LINE};}}
+    to   {{box-shadow: 0 0 0 14px rgba(253, 230, 138, 0);}}
 }}
 
 /* Streamlit puts a 16 pixel gap between every block, and a frame card
@@ -3478,6 +3496,39 @@ def _query_key() -> str:
     return f"watch_query_input_{st.session_state.get('query_nonce', 0)}"
 
 
+def _rating_outstanding() -> bool:
+    """True when the answer on screen can be rated and has not been.
+
+    Three cases deliberately return False, because in each of them there
+    is nothing to insist on: before the first answer of a session, after
+    Clear has emptied the panel, and when a question failed, which leaves
+    an error in place of an answer and no scales to fill in.
+    """
+    if not st.session_state.get("last_response"):
+        return False
+    query_id = st.session_state.get("last_query_id", "")
+    if not query_id:
+        return False
+    return query_id not in st.session_state.get("rated_query_ids", set())
+
+
+def _hold_for_rating() -> bool:
+    """Refuse a new question while the last answer is unrated.
+
+    Ratings are the study's measurement, and an answer left unrated is a
+    data point that cannot be recovered afterwards. The prompt above the
+    scales already asks; this is what happens when somebody scrolls past
+    it to the question box anyway. It says so where the scales are rather
+    than where the question was typed, because that is where the page is
+    about to take them.
+    """
+    if not _rating_outstanding():
+        return False
+    st.session_state.rating_nag = True
+    _request_scroll("rate")
+    st.rerun()
+
+
 def _clear_question_box():
     """Empty the question box on the next run."""
     st.session_state.query_nonce = st.session_state.get("query_nonce", 0) + 1
@@ -3743,8 +3794,9 @@ def _render_ask_column():
             width="stretch",
             # Default type="secondary" so it picks up the card style.
         ):
-            st.session_state[_query_key()] = sug
-            _run_query(sug)
+            if not _hold_for_rating():
+                st.session_state[_query_key()] = sug
+                _run_query(sug)
 
     # Spacer
     st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
@@ -3803,7 +3855,8 @@ def _render_ask_column():
         st.session_state.last_response = None
         st.rerun()
     elif (ask_clicked or entered) and query and query.strip():
-        _run_query(query)
+        if not _hold_for_rating():
+            _run_query(query)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -4015,6 +4068,12 @@ def _render_answer_section():
                 '<div class="rate-prompt done">Ratings saved. Thank you. '
                 'Change an answer below and press Save changes if you need '
                 'to.</div>',
+                unsafe_allow_html=True,
+            )
+        elif st.session_state.pop("rating_nag", False):
+            st.markdown(
+                '<div class="rate-prompt nag">Please rate this answer and '
+                'press Submit before asking your next question.</div>',
                 unsafe_allow_html=True,
             )
         else:
