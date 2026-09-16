@@ -405,14 +405,27 @@ PAGE_BG = "#F4F7FB"        # the ground the cards sit on
 SURFACE_SUNK = "#E9F0F8"   # tab tracks and other recessed rails
 
 # Hairlines.
-LINE = "#CBD9EA"           # default border
-LINE_STRONG = "#A9C3DF"    # hover border, dividers that need to carry
+LINE = "#BFD2E8"           # decorative: card edges, dividers, separators
+# The edge of something you are meant to find and click. WCAG 1.4.11 asks
+# for 3:1 against what surrounds it, and the old hairline managed 1.4:1,
+# so an input field on a white card was a rectangle of very slightly
+# different white. This clears 3:1 on every surface in the palette:
+# 3.64 on white, 3.48 on the soft input fill, 3.39 on the page.
+#
+# Card edges are deliberately left out of that rule. A card is identified
+# by its fill and its shadow against the page, not by its border, and
+# taking every border to 3:1 would put a hard outline around everything
+# on the page for no gain in being able to use it.
+LINE_CONTROL = "#6389B4"   # inputs, selects, option pills, plain buttons
+LINE_STRONG = "#5B7FA9"    # hover and emphasis, a step past a resting edge
 
 # Text. Each of these clears 4.5:1 on SURFACE and on SURFACE_SOFT.
 INK = "#0C2440"            # headings and primary text
 INK_BODY = "#2C4B6E"       # body copy, labels
-INK_MUTED = "#5B7699"      # captions, metadata, helper text
-INK_FAINT = "#8AA4C0"      # placeholders only, never body text
+# Captions sit on white, on the page, and on the sunk tab rail, and the
+# previous value cleared 4.5:1 on the first of those only. This clears it
+# on all three: 5.47 on white, 5.09 on the page, 4.76 on the rail.
+INK_MUTED = "#526B8C"      # captions, metadata, helper text, placeholders
 
 # Brand. The masthead and the sign in hero are the two dark bands, and
 # they are the same two colours so the participant sees one identity
@@ -805,7 +818,7 @@ section.main > div.block-container,
     font-weight: 500;
     background: {SURFACE_SOFT};
     color: {INK_BODY};
-    border: 0.5px solid {LINE};
+    border: 1px solid {LINE};
 }}
 .lab-chip.ok {{
     background: {ACCENT_TINT};
@@ -830,7 +843,7 @@ section.main > div.block-container,
     color: {INK};
     margin: 22px 0 10px 0;
     padding-bottom: 6px;
-    border-bottom: 0.5px solid {LINE};
+    border-bottom: 1px solid {LINE};
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -877,7 +890,7 @@ div[role="radiogroup"] {{
 }}
 div[role="radiogroup"] label {{
     background: #FFFFFF !important;
-    border: 0.5px solid {LINE_STRONG} !important;
+    border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-pill) !important;
     padding: 4px 12px !important;
     margin: 0 !important;
@@ -905,7 +918,7 @@ div[role="radiogroup"] label > div:first-child {{
 .stButton > button[kind="secondary"] {{
     background: #FFFFFF;
     color: {INK};
-    border: 0.5px solid {LINE};
+    border: 1px solid {LINE_CONTROL};
     border-radius: var(--r-sm);
     padding: 8px 12px;
     font-size: var(--fs-sm);
@@ -961,7 +974,7 @@ div[class*="st-key-play_"] button,
 div[class*="st-key-srcplay_"] button {{
     background: {ACCENT_TINT} !important;
     color: {ACCENT} !important;
-    border: 0.5px solid {ACCENT_LINE} !important;
+    border: 1px solid {ACCENT} !important;
     font-weight: 500 !important;
     text-align: center !important;
     justify-content: center !important;
@@ -1102,7 +1115,7 @@ div[class*="st-key-srcplay_"] button:hover {{
 [class*="st-key-watch_query_input"] [data-baseweb="textarea"],
 [class*="st-key-watch_query_input"] [data-baseweb="base-input"] {{
     background: {SURFACE} !important;
-    border: 1px solid {LINE} !important;
+    border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-sm) !important;
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
 }}
@@ -1147,6 +1160,34 @@ div[class*="st-key-srcplay_"] button:hover {{
    deliberate rather than as text that has been pushed aside. */
 [data-testid="stSelectbox"] [data-baseweb="select"] [aria-hidden="true"] {{
     user-select: none;
+}}
+
+/* ─── Every other field, and placeholders ──────────────────── */
+/* The question box and the sign in card carry their own rules. This
+   catches the rest: the closing questionnaire's two open answers, the
+   age field, the dropdowns. Without it a field was a white rectangle on
+   a white card with a 1.4:1 edge. */
+[data-testid="stTextInput"] [data-baseweb="base-input"],
+[data-testid="stNumberInput"] [data-baseweb="base-input"],
+[data-testid="stTextArea"] [data-baseweb="textarea"],
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child {{
+    border: 1px solid {LINE_CONTROL} !important;
+    border-radius: var(--r-sm) !important;
+    transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+}}
+[data-testid="stTextInput"] [data-baseweb="base-input"]:hover,
+[data-testid="stNumberInput"] [data-baseweb="base-input"]:hover,
+[data-testid="stTextArea"] [data-baseweb="textarea"]:hover,
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child:hover {{
+    border-color: {LINE_STRONG} !important;
+}}
+/* A placeholder is an instruction, so it has to be readable. The token
+   meant for it was declared and never referenced, which left these
+   falling through to Streamlit's own grey at about 2.6:1. */
+input::placeholder,
+textarea::placeholder {{
+    color: {INK_MUTED} !important;
+    opacity: 1 !important;
 }}
 
 /* ─── Containers (borders look softer) ─────────────────────── */
@@ -1199,7 +1240,7 @@ div[class*="st-key-srcplay_"] button:hover {{
     display: flex; gap: 10px; align-items: flex-start;
     margin-bottom: 14px;
     padding-bottom: 14px;
-    border-bottom: 0.5px solid {LINE};
+    border-bottom: 1px solid {LINE};
 }}
 .user-avatar {{
     /* Same width as the model's mark opposite it, see .answer-avatar. */
@@ -1236,7 +1277,7 @@ div[class*="st-key-srcplay_"] button:hover {{
    a defined surface rather than sitting bare on the page. */
 [data-testid="stImage"] img {{
     border-radius: var(--r-sm);
-    border: 0.5px solid {LINE};
+    border: 1px solid {LINE};
     transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }}
 [data-testid="stImage"] img:hover {{
@@ -1320,7 +1361,7 @@ h3.video-title {{
 /* ─── Sidebar look ─────────────────────────────────────────── */
 section[data-testid="stSidebar"] {{
     background: #FFFFFF;
-    border-right: 0.5px solid {LINE};
+    border-right: 1px solid {LINE};
 }}
 section[data-testid="stSidebar"] hr {{
     margin: 0.6rem 0;
@@ -1739,7 +1780,7 @@ summary:focus-visible {{
 .st-key-signincard input:not([role="combobox"]),
 .st-key-signincard [data-baseweb="select"] > div:first-child {{
     background: {SURFACE_SOFT} !important;
-    border: 1px solid {LINE} !important;
+    border: 1px solid {LINE_CONTROL} !important;
     border-radius: var(--r-sm) !important;
     transition: border-color .15s var(--ease), box-shadow .15s var(--ease),
                 background .15s var(--ease);
@@ -2868,27 +2909,35 @@ def _is_facilitator() -> bool:
 
 def _render_sidebar():
     with st.sidebar:
-        st.markdown("### Status")
-        gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
-        gemini_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-        mistral_key = os.getenv("MISTRAL_API_KEY")
-        use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
+        # Which embedding provider is answering and which OCR engine ran
+        # are facts for whoever is running the study. On a participant's
+        # screen they are jargon in the first thing they read, and they
+        # describe machinery the study is asking them to judge from the
+        # outside. They stay under `dev`, where they are the quickest way
+        # to see that the right backend is live.
+        if _is_facilitator():
+            st.markdown("### Status")
+            gwdg_key = os.getenv("GWDG_API_KEY") or os.getenv("SAIA_API_KEY")
+            gemini_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+            mistral_key = os.getenv("MISTRAL_API_KEY")
+            use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
 
-        if gwdg_key:
-            st.markdown('<span class="lab-chip ok">✓ GWDG SAIA</span>', unsafe_allow_html=True)
-        elif gemini_key:
-            st.markdown('<span class="lab-chip ok">✓ Gemini</span>', unsafe_allow_html=True)
-        elif mistral_key:
-            st.markdown('<span class="lab-chip warn">⚠ Mistral</span>', unsafe_allow_html=True)
-        else:
-            st.markdown('<span class="lab-chip err">✗ No API key</span>', unsafe_allow_html=True)
+            if gwdg_key:
+                st.markdown('<span class="lab-chip ok">✓ GWDG SAIA</span>', unsafe_allow_html=True)
+            elif gemini_key:
+                st.markdown('<span class="lab-chip ok">✓ Gemini</span>', unsafe_allow_html=True)
+            elif mistral_key:
+                st.markdown('<span class="lab-chip warn">⚠ Mistral</span>', unsafe_allow_html=True)
+            else:
+                st.markdown('<span class="lab-chip err">✗ No API key</span>', unsafe_allow_html=True)
 
-        if use_local:
-            st.markdown('<span class="lab-chip ok">✓ JinaCLIP-v2 local</span>', unsafe_allow_html=True)
-        if OCR_ENGINE:
-            st.markdown(f'<span class="lab-chip">📝 OCR · {OCR_ENGINE}</span>', unsafe_allow_html=True)
+            if use_local:
+                st.markdown('<span class="lab-chip ok">✓ JinaCLIP-v2 local</span>', unsafe_allow_html=True)
+            if OCR_ENGINE:
+                st.markdown(f'<span class="lab-chip">📝 OCR · {OCR_ENGINE}</span>', unsafe_allow_html=True)
 
-        st.markdown("---")
+            st.markdown("---")
+
         st.markdown("### Loaded video")
         if st.session_state.demo_loaded and st.session_state.demo_video_name:
             title = st.session_state.demo_video_name
@@ -2898,8 +2947,12 @@ def _render_sidebar():
             if st.session_state.demo_category:
                 sidebar_cat = category_style(st.session_state.demo_category)
                 st.caption(f"Category: {sidebar_cat['icon']} {sidebar_cat['label']}")
-            fc = len(st.session_state.demo_frame_metadata)
-            st.caption(f"{fc} frames indexed")
+            # A frame count is a fact about the index, not about the
+            # video, and it invites a participant to reason about why one
+            # video has nine and another four hundred.
+            if _is_facilitator():
+                fc = len(st.session_state.demo_frame_metadata)
+                st.caption(f"{fc} frames indexed")
         else:
             st.caption("No video loaded.")
             # A participant has no tabs to name, so the pointer would
@@ -2910,7 +2963,10 @@ def _render_sidebar():
         st.markdown("---")
         st.markdown("### Session")
         st.caption(f"Queries asked: **{st.session_state.session_query_count}**")
-        if st.session_state.last_response_time:
+        # Kept off a participant's screen on purpose. A stopwatch beside
+        # an answer they are about to rate for trust is a thumb on the
+        # scale, and the same number is recorded for every answer anyway.
+        if st.session_state.last_response_time and _is_facilitator():
             st.caption(f"Last response: **{st.session_state.last_response_time:.1f}s**")
 
         # ── User study ───────────────────────────────────────────
@@ -2924,17 +2980,24 @@ def _render_sidebar():
         # shown here rather than edited. An editable field mid-session is a
         # way to split one person's data across two codes by accident.
         who = st.session_state.get("study_participant", "").strip() or "anonymous"
-        counts = study_logger.db_counts()
         if who == "dev":
             st.caption("🛠 Development session. Nothing you do here is "
                        "recorded, so there is nothing to delete afterwards.")
         else:
             st.caption(f"Participant **{who}** · condition "
                        f"**{st.session_state.get('study_condition', 'full')}**")
-        st.caption(
-            f"{counts['interactions']} answers · {counts['rated']} rated · "
-            f"{counts['playbacks']} moments played"
-        )
+        # Row counts for the whole database, which is a progress readout
+        # for the facilitator and a puzzle for a participant, who was
+        # being told the study holds eighty-four answers while their own
+        # counter above it read zero. The read is skipped as well as the
+        # line, so a participant's sidebar does not open the database on
+        # every rerun to print something they never see.
+        if _is_facilitator():
+            counts = study_logger.db_counts()
+            st.caption(
+                f"{counts['interactions']} answers · {counts['rated']} rated · "
+                f"{counts['playbacks']} moments played"
+            )
 
         # Ending goes through the closing questionnaire, which is where
         # the session is actually marked finished. A session that ends
@@ -3507,7 +3570,10 @@ def _render_answer_section():
         model = st.session_state.gwdg_vision_model
 
     st.markdown(
-        f'<div class="step-label">③  Answer<span class="step-meta">'
+        # No numeral. ① and ② are the two steps of the upload flow, which
+        # only the facilitator can reach, so a participant met a step
+        # three with no step one or two anywhere on their screen.
+        f'<div class="step-label">Answer<span class="step-meta">'
         f'{elapsed:.1f}s · {model}</span></div>',
         unsafe_allow_html=True,
     )
