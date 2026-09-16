@@ -274,6 +274,75 @@ def dashboard():
             "two intentions are single agreement items, 1 to 5."
         )
 
+        # Everything each person actually chose, not just what it averages
+        # to. Three tables rather than one of twenty columns: the ten
+        # standard items, then the rest of the scales, then what people
+        # wrote. Reading a mean of 85 without being able to see which item
+        # someone scored a 2 on is how a usability score becomes a number
+        # nobody can act on.
+        st.markdown("**Every answer, participant by participant**")
+
+        sus_cols = [c for c in (f"sus_{i:02d}" for i in range(1, 11))
+                    if c in post]
+        if sus_cols:
+            items = post[["participant"] + sus_cols + ["sus_score"]].copy()
+            items.columns = (["participant"]
+                             + [f"S{i}" for i in range(1, len(sus_cols) + 1)]
+                             + ["SUS score"])
+            st.dataframe(items, width="stretch", hide_index=True)
+
+            # The wording comes from the database rather than from a copy
+            # of the list in app.py, so this cannot drift from what people
+            # were actually asked.
+            wording = read(
+                "SELECT question_key, MIN(question_text) AS question_text, "
+                "       MIN(id) AS ord "
+                "FROM post_study_answers GROUP BY question_key ORDER BY ord"
+            )
+            if not wording.empty:
+                said = dict(zip(wording["question_key"],
+                                wording["question_text"]))
+                with st.expander("What S1 to S10 say"):
+                    for i, key in enumerate(sus_cols, start=1):
+                        st.markdown(f"**S{i}.** {said.get(key, key)}")
+                    st.caption(
+                        "Odd items are worded positively and even ones "
+                        "negatively, which is why a low number is a good "
+                        "answer on the even rows."
+                    )
+
+        labels = [
+            ("bi_future", "Would use again"),
+            ("bi_recommend", "Would recommend"),
+            ("usefulness", "Faster than now"),
+            ("trust_frames", "Frames raised trust"),
+            ("verify_habit", "Checks the source"),
+            ("preferred_types", "Would use it for"),
+        ]
+        cols = [c for c, _ in labels if c in post]
+        if cols:
+            rest = post[["participant"] + cols].copy()
+            rest.columns = ["participant"] + [
+                name for key, name in labels if key in post]
+            st.dataframe(rest, width="stretch", hide_index=True)
+            st.caption(
+                "The first four are 1 to 5, where 5 is strong agreement."
+            )
+
+        opens = [(c, n) for c, n in (("open_best", "What worked best"),
+                                     ("open_improve", "What they would change"))
+                 if c in post]
+        if opens:
+            words = post[["participant"] + [c for c, _ in opens]].copy()
+            words.columns = ["participant"] + [n for _, n in opens]
+            written = words[
+                words[[n for _, n in opens]]
+                .fillna("").apply(lambda r: r.str.strip().any(), axis=1)
+            ]
+            if not written.empty:
+                st.markdown("**In their own words**")
+                st.dataframe(written, width="stretch", hide_index=True)
+
     st.divider()
 
     # ── Who took part ────────────────────────────────────────────
