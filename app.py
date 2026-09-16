@@ -762,15 +762,21 @@ section.main > div.block-container,
     background: {BRAND};
     box-shadow: 0 0 0 100vmax {BRAND};
     clip-path: inset(0 -100vmax);
-    padding: 20px 0 18px;
-    margin-bottom: 18px;
+    padding: 13px 0 12px;
+    margin-bottom: 16px;
     text-align: center;
 }}
 /* Plain block, not a column flex. As a flex column the children shrink
    to fit rather than filling the row, so the title wrapped one or two
    words at a time and the masthead grew to 614 pixels. Centring is the
    header's text-align, which needs no flex at all. */
-.lab-brand {{display: block;}}
+.lab-brand {{
+    display: inline-flex;
+    align-items: baseline;
+    gap: 11px;
+    flex-wrap: wrap;
+    justify-content: center;
+}}
 
 /* Sticky only works within the element's own parent box, and Streamlit
    wraps every markdown block in four nested divs about ninety pixels
@@ -792,9 +798,9 @@ section.main > div.block-container,
        centres its children with text-align, which has nothing to centre
        when the child is a full width block. */
     display: inline-flex;
-    height: 34px;
-    padding: 0 13px;
-    margin: 0 0 11px;
+    height: 27px;
+    padding: 0 11px;
+    margin: 0;
     border-radius: var(--r-sm);
     background: {ACCENT};
     color: {ON_BRAND};
@@ -809,50 +815,37 @@ section.main > div.block-container,
        bottom, which added 36px of dead space to a masthead that should
        be one line tall. */
     padding: 0 !important;
-    font-size: clamp(24px, 2.6vw, 32px);
+    font-size: clamp(20px, 2.1vw, 26px);
     font-weight: 800;
     letter-spacing: -.028em;
-    line-height: 1.1;
-    margin: 0 0 5px;
+    line-height: 1.15;
+    margin: 0;
     color: {ON_BRAND};
 }}
 .lab-header .lab-subtitle {{
-    font-size: var(--fs-sm);
+    font-size: var(--fs-xs);
     font-weight: 500;
     color: {ON_BRAND_MUTED};
-    margin: 0;
+    margin: 4px 0 0;
+    width: 100%;
 }}
 .lab-header .lab-byline {{
     font-weight: 400;
     opacity: .72;
 }}
-/* The band shrinks once the page has scrolled. At 144 pixels it held a
-   fifth of the study laptop's screen at all times; compact it is one
-   line, the mark and the name, so the identity stays without the cost.
-   The class is set by a scroll listener installed with the click
-   feedback and re-applied after every rerun, because Streamlit redraws
-   the band without it. */
-.lab-header {{transition: padding var(--dur-base) var(--ease);}}
-.lab-header.is-compact {{
-    padding: 9px 0;
-    margin-bottom: 14px;
-}}
-.lab-header.is-compact .lab-brand {{
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-}}
-.lab-header.is-compact .lab-logo {{
-    height: 26px;
-    margin: 0;
-    padding: 0 9px;
-    font-size: var(--fs-xs);
-}}
-.lab-header.is-compact h1.lab-title {{
-    font-size: 18px;
-    margin: 0;
-}}
-.lab-header.is-compact .lab-subtitle {{display: none;}}
+/* One height, always. This band used to shrink once the page had
+   scrolled, and it could not be made to sit still: the band is inside
+   the scrolling container, so taking 78 pixels out of it takes 78
+   pixels off the scroll position too. Measured, a scrollTop of 80
+   became 0 the moment the class went on, which is below the threshold
+   that puts it back, which restores the 78 pixels, which carries the
+   scroll past the threshold again. It vibrated once per notch of the
+   wheel, for as long as you scrolled.
+   
+   A fixed height cannot do that, so the saving is taken once and kept:
+   the mark sits on the same line as the name rather than above it, and
+   the padding is tighter. About 90 pixels rather than 144, on every
+   screen, whether or not anyone has scrolled. */
 .lab-header .lab-status-row {{
     display: flex;
     gap: 8px;
@@ -3589,31 +3582,23 @@ def _install_click_feedback():
               if (window.__mragFrameObserver) {
                 window.__mragFrameObserver.disconnect();
               }
-              // The masthead compacts once the page has scrolled and
-              // expands again near the top. Two thresholds rather than
-              // one, so a scroll position that sits on the line does not
-              // flicker the band between its two sizes.
-              window.__mragApplyBand = function () {
-                const main = document.querySelector('[data-testid="stMain"]');
-                const band = document.querySelector(".lab-header");
-                if (!main || !band) { return; }
-                const y = main.scrollTop;
-                if (y > 72) { band.classList.add("is-compact"); }
-                else if (y < 24) { band.classList.remove("is-compact"); }
-              };
-              const mainEl = document.querySelector('[data-testid="stMain"]');
-              if (mainEl) {
-                if (window.__mragBandHandler) {
-                  mainEl.removeEventListener("scroll", window.__mragBandHandler);
+              // Undoes the masthead listener a tab loaded before this
+              // change is still running. Removing the script element does
+              // not remove what it registered, so without this a browser
+              // left open since then keeps vibrating the band until it is
+              // reloaded.
+              if (window.__mragBandHandler) {
+                const prev = document.querySelector('[data-testid="stMain"]');
+                if (prev) {
+                  prev.removeEventListener("scroll", window.__mragBandHandler);
                 }
-                window.__mragBandHandler = function () { window.__mragApplyBand(); };
-                mainEl.addEventListener("scroll", window.__mragBandHandler,
-                                        {passive: true});
+                window.__mragBandHandler = null;
               }
-              window.__mragApplyBand();
+              window.__mragApplyBand = null;
+              document.querySelectorAll(".lab-header.is-compact")
+                .forEach(function (b) { b.classList.remove("is-compact"); });
               window.__mragFrameObserver = new MutationObserver(function () {
                 window.__mragWireFrames();
-                window.__mragApplyBand();
               });
               window.__mragFrameObserver.observe(document.body,
                 {childList: true, subtree: true});
