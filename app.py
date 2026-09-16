@@ -310,18 +310,23 @@ def _emit_page_actions():
                         start, Math.min(want, limit));
                     }}
                   }}
-                  if ({"true" if target == "ask" else "false"}) {{
+                  if ({"true" if target in ("ask", "rate") else "false"}) {{
                     // A dialog that has just closed puts the page's scroll
-                    // offset back and hands focus back to the page after
-                    // this has run, undoing both. So the box is placed and
-                    // focused again a few times over the next second.
-                    // Harmless when nothing else moves it.
+                    // offset back, and hands focus back to the page, after
+                    // this has run, undoing both. So the target is placed
+                    // again a few times over the next second. Harmless
+                    // where nothing else moves it, which is the amber
+                    // prompt reached by a refused question rather than by
+                    // a window.
+                    const wantFocus = {"true" if target == "ask" else "false"};
                     const box = doc.querySelector(
                       '[class*="st-key-watch_query_input"] textarea');
                     [0, 250, 500, 900].forEach(function (ms) {{
                       setTimeout(function () {{
                         place();
-                        if (box) {{ try {{ box.focus({{preventScroll: true}}); }} catch (e) {{}} }}
+                        if (wantFocus && box) {{
+                          try {{ box.focus({{preventScroll: true}}); }} catch (e) {{}}
+                        }}
                       }}, ms);
                     }});
                   }}
@@ -1242,6 +1247,10 @@ div[class*="st-key-srcplay_"] button:hover {{
    not repaint the card's border from a class added to a button inside
    it. Load this video is a primary button, so it darkens like the rest,
    which is the part that was actually needed. */
+
+/* The browser's way of telling Python the question box was touched. It
+   is a real button and it is never seen. */
+[class*="st-key-rate_nag_trigger"] {{display: none !important;}}
 
 /* ─── The line that asks for a rating ──────────────────────── */
 /* Weight and the accent blue, with no fill behind it. It is an
@@ -2719,6 +2728,26 @@ def _privacy_dialog():
     _scroll_dialog_to_top()
 
 
+@st.dialog("One thing first")
+def _rate_first_dialog():
+    """Shown once per answer, when the question box is reached for.
+
+    The hold on submitting already refuses the question and turns the
+    prompt amber, but that only happens after someone has typed a whole
+    question. This catches them at the moment they reach for the box,
+    which is the cheapest point to interrupt.
+    """
+    st.markdown(
+        '<div class="thanks-body">Please rate the answer above and press '
+        'Submit. Your next question is ready as soon as that is done.</div>',
+        unsafe_allow_html=True,
+    )
+    if st.button("Take me to the rating", type="primary", width="stretch",
+                 key="nag_goto"):
+        _request_scroll("rate")
+        st.rerun()
+
+
 @st.dialog("Thank you")
 def _thanks_dialog():
     """Confirms a rating was recorded, and says what comes next.
@@ -3720,16 +3749,57 @@ def _install_click_feedback():
                     // first in the DOM, so a plain querySelector("button")
                     // finds that one and a click on the frame opened
                     // fullscreen instead of playing anything.
-                    const btn = card.querySelector(
-                      '[class*="st-key-play_"] button');
-                    if (!img || !btn || img.dataset.mragWired) { return; }
+                    if (!img || img.dataset.mragWired) { return; }
                     img.dataset.mragWired = "1";
                     img.style.cursor = "pointer";
-                    img.addEventListener("click", function () {
-                      btn.click();
+                    img.addEventListener("click", function (e) {
+                      // Found now, not when this listener was attached.
+                      // Streamlit keeps the picture between answers and
+                      // replaces the button underneath it, so a button
+                      // captured at wiring time is detached by the second
+                      // answer and clicking it does nothing at all. The
+                      // guard above sees the same picture and skips it, so
+                      // nothing ever repaired itself either.
+                      const live = e.currentTarget.closest(
+                        '[class*="st-key-evframe_"]');
+                      const btn = live && live.querySelector(
+                        '[class*="st-key-play_"] button');
+                      if (btn) { btn.click(); }
                     });
                   });
               };
+              // Reaching for the question box with a rating still open
+              // rings a bell. A script cannot set session state, so it
+              // presses a button that Python renders only while a rating
+              // is open and that is never seen; Python sees the press and
+              // opens the window.
+              //
+              // One listener on the document, not one attached to the box.
+              // Attaching to the box meant a flag on the node saying it
+              // was wired, and Streamlit hands back a node carrying that
+              // flag with the listener gone, so the bell went quiet and
+              // nothing ever re-rang it. This is registered fresh on
+              // every run and has nothing to go stale.
+              if (window.__mragNagHandler) {
+                document.removeEventListener(
+                  "pointerdown", window.__mragNagHandler, true);
+              }
+              window.__mragNagHandler = function (e) {
+                // Not while a window is already open. Opening one moves
+                // focus, and letting it settle back fired this again,
+                // which pressed the button again, which reran Streamlit,
+                // which closed the window that had just opened.
+                if (document.querySelector('[role="dialog"]')) { return; }
+                const inBox = e.target && e.target.closest
+                  ? e.target.closest('[class*="st-key-watch_query_input"]')
+                  : null;
+                if (!inBox) { return; }
+                const t = document.querySelector(
+                  '[class*="st-key-rate_nag_trigger"] button');
+                if (t) { t.click(); }
+              };
+              document.addEventListener(
+                "pointerdown", window.__mragNagHandler, true);
               window.__mragWireFrames();
               if (window.__mragFrameObserver) {
                 window.__mragFrameObserver.disconnect();
@@ -3857,6 +3927,16 @@ def _render_ask_column():
     # blur. The callback only raises a flag, because widget callbacks run
     # before the script body and so cannot draw the progress UI that
     # answering needs.
+    # Invisible, and only here while a rating is open. The browser presses
+    # it when the box takes focus; this is the only way a script can tell
+    # Python that something happened on the page.
+    pending = st.session_state.get("last_query_id", "")
+    if (_rating_outstanding()
+            and st.session_state.get("rate_nag_shown_for") != pending):
+        if st.button("Rate first", key="rate_nag_trigger"):
+            st.session_state.rate_nag_shown_for = pending
+            _rate_first_dialog()
+
     query = st.text_area(
         "Your question",
         key=_query_key(),
