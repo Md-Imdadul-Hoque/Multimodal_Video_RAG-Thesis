@@ -246,13 +246,15 @@ def _emit_page_actions():
                   // long one stops at its own first line and the rest is
                   // read by scrolling, which is unavoidable.
                   if ({"true" if target == "answer" else "false"}) {{
-                    // The first line of prose, not the top of the card.
-                    // Between them sits the model and timing row, 25
-                    // pixels that a participant is not reading and that
-                    // can slide under the band when the alternative is
-                    // cutting the play button off the bottom.
-                    const bubble = doc.querySelector('.answer-text')
-                                || doc.querySelector('.answer-bubble')
+                    // The top of the answer card, so the page never
+                    // stops halfway through anything. Clamping to the
+                    // prose instead bought 25 pixels, and paid for them
+                    // by slicing the row above it in half against the
+                    // band, which looked broken every time an answer was
+                    // long enough to need the clamp. That row is gone
+                    // from a participant's screen now, so the prose is
+                    // the top of the card anyway.
+                    const bubble = doc.querySelector('.answer-bubble')
                                 || doc.querySelector('.abstain');
                     const plays = [...doc.querySelectorAll(
                       '[class*="st-key-play_"] button')].filter(
@@ -3822,14 +3824,19 @@ def _render_answer_section():
     else:
         model = st.session_state.gwdg_vision_model
 
-    st.markdown(
-        # No numeral. ① and ② are the two steps of the upload flow, which
-        # only the facilitator can reach, so a participant met a step
-        # three with no step one or two anywhere on their screen.
-        f'<div class="step-label">Answer<span class="step-meta">'
-        f'{elapsed:.1f}s · {model}</span></div>',
-        unsafe_allow_html=True,
-    )
+    # No numeral. ① and ② are the two steps of the upload flow, which
+    # only the facilitator can reach, so a participant met a step three
+    # with no step one or two anywhere on their screen.
+    #
+    # The seconds and the model name are the facilitator's. They were
+    # printed twice, here and again over the answer itself, and a
+    # stopwatch beside an answer somebody is about to rate for trust is
+    # a thumb on the scale, which is why the same number already left
+    # the sidebar.
+    meta = (f'<span class="step-meta">{elapsed:.1f}s · {model}</span>'
+            if _is_facilitator() else "")
+    st.markdown(f'<div class="step-label">Answer{meta}</div>',
+                unsafe_allow_html=True)
 
     with st.container(border=True):
         # User bubble
@@ -3852,20 +3859,23 @@ def _render_answer_section():
         # native Streamlit components below for proper interaction)
         safe_r = _format_answer_html(response)
         num_frames = sum(1 for p in images if p and os.path.exists(p))
+        meta_row = (
+            f'<div class="answer-meta-row">'
+            f'<span class="answer-label">Model</span>'
+            f'<span class="answer-tag">{model}</span>'
+            f'<span class="answer-label">{elapsed:.1f}s · {num_frames} frames</span>'
+            f'</div>'
+        ) if _is_facilitator() else ""
+        # One line, no indentation. With the meta row empty this was a
+        # blank line inside an indented block, and Markdown reads four
+        # spaces after a blank line as a code block, so the answer came
+        # out as its own raw HTML on screen.
         st.markdown(
-            f"""
-            <div class="answer-bubble">
-                <div class="answer-avatar">MRAG</div>
-                <div class="answer-content">
-                    <div class="answer-meta-row">
-                        <span class="answer-label">Model</span>
-                        <span class="answer-tag">{model}</span>
-                        <span class="answer-label">{elapsed:.1f}s · {num_frames} frames</span>
-                    </div>
-                    <div class="answer-text">{safe_r}</div>
-                </div>
-            </div>
-            """,
+            f'<div class="answer-bubble">'
+            f'<div class="answer-avatar">MRAG</div>'
+            f'<div class="answer-content">{meta_row}'
+            f'<div class="answer-text">{safe_r}</div>'
+            f'</div></div>',
             unsafe_allow_html=True,
         )
 
