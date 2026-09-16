@@ -571,29 +571,43 @@ def _suggested_questions(category: str, curated: list) -> list:
 # fell through to grey for half of them.
 #
 # Every fg clears 4.5:1 on its own bg.
+def _icon(name: str, cls: str = "") -> str:
+    """One Material Symbol as inline HTML.
+
+    Streamlit ships the Material Symbols Rounded face for its own
+    ``:material/name:`` shorthand, and the font is reachable from any
+    element on the page that names it. So the one icon family that labels
+    the tabs and buttons can also sit inside markup the shorthand does not
+    reach: the category chips, the evidence header, the empty state. The
+    span is aria-hidden because the word beside it is the label.
+    """
+    extra = f" {cls}" if cls else ""
+    return f'<span class="mi{extra}" aria-hidden="true">{name}</span>'
+
+
 CATEGORY_COLOURS = [
     ("lecture",    {"bg": "#EDF3FA", "fg": "#12314F", "line": "#CFE0F2",
-                     "icon": "📚", "label": "Lecture"}),
+                     "icon": "menu_book", "label": "Lecture"}),
     ("documentary",{"bg": "#D8E6F5", "fg": "#12314F", "line": "#BAD1EB",
-                     "icon": "🎬", "label": "Documentary"}),
+                     "icon": "movie", "label": "Documentary"}),
     ("conference", {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
-                     "icon": "🎤", "label": "Conference"}),
+                     "icon": "mic", "label": "Conference"}),
     ("news",       {"bg": "#ACCAE7", "fg": "#0C2440", "line": "#8EB5DD",
-                     "icon": "📰", "label": "News"}),
+                     "icon": "newspaper", "label": "News"}),
     ("whiteboard", {"bg": "#96BCE0", "fg": "#0C2440", "line": "#78A7D6",
-                     "icon": "✏️", "label": "Whiteboard"}),
+                     "icon": "draw", "label": "Whiteboard"}),
     ("cooking",    {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
-                     "icon": "🍳", "label": "Cooking"}),
+                     "icon": "restaurant", "label": "Cooking"}),
     # Not in the current corpus. They take the two ends of the ladder so
     # they stay distinguishable if a video of either kind is added.
     ("coding",     {"bg": "#6BA1D3", "fg": "#0C2440", "line": "#4F8DC7",
-                     "icon": "💻", "label": "Coding"}),
+                     "icon": "computer", "label": "Coding"}),
     ("science",    {"bg": "#F5F9FD", "fg": "#12314F", "line": "#DDE9F5",
-                     "icon": "🔬", "label": "Science"}),
+                     "icon": "science", "label": "Science"}),
 ]
 
 CATEGORY_FALLBACK = {"bg": SURFACE_SOFT, "fg": INK_BODY,
-                      "line": LINE, "icon": "🎞", "label": "Video"}
+                      "line": LINE, "icon": "videocam", "label": "Video"}
 
 
 def category_style(name: str) -> dict:
@@ -880,6 +894,30 @@ section.main > div.block-container,
     background: {ERROR_TINT};
     color: {ERROR};
     border-color: {ERROR_LINE};
+}}
+
+/* ─── Icons ────────────────────────────────────────────────── */
+/* Emoji were the icons before: a book, a clapperboard, a frying pan.
+   They render in whatever face the operating system has, always in
+   full colour, at a size that ignores the text beside them, and they
+   were the one element on the page outside the palette. These are
+   ligatures in the icon face Streamlit already loads, so they take the
+   colour and roughly the size of the text they sit in. */
+.mi {{
+    font-family: "Material Symbols Rounded";
+    font-weight: normal;
+    font-style: normal;
+    font-size: 1.2em;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: -0.2em;
+    font-feature-settings: "liga";
+    -webkit-font-smoothing: antialiased;
+    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
 }}
 
 /* ─── Step labels ──────────────────────────────────────────── */
@@ -1859,7 +1897,10 @@ summary:focus-visible {{
     gap: 8px;
     margin-top: 18px;
 }}
-.signin-chips span {{
+/* Direct children only. The tick inside each chip is a span as well,
+   and without the child combinator it took the chip's own padding and
+   border and drew as a second, smaller pill inside the circle. */
+.signin-chips > span {{
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -2595,7 +2636,7 @@ def _render_login_page():
     with mid:
         with st.container(key="signincard"):
             st.markdown(
-                """
+                f"""
                 <div class="signin-hero">
                   <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
                   <h1 class="signin-title">What's in That Frame</h1>
@@ -2604,9 +2645,9 @@ def _render_login_page():
                     back with the exact moments it came from.
                   </p>
                   <div class="signin-chips">
-                    <span><i>✓</i> Frames are cited</span>
-                    <span><i>✓</i> Jump to any moment</span>
-                    <span><i>✓</i> Says when it cannot answer</span>
+                    <span><i>{_icon("check")}</i> Frames are cited</span>
+                    <span><i>{_icon("check")}</i> Jump to any moment</span>
+                    <span><i>{_icon("check")}</i> Says when it cannot answer</span>
                   </div>
                 </div>
                 <div class="signin-formhead">
@@ -2971,9 +3012,9 @@ def _render_done_page():
     _, mid, _ = st.columns([1, 2.6, 1])
     with mid:
         st.markdown(
-            """
+            f"""
             <div class="done-card">
-              <div class="done-mark">✓</div>
+              <div class="done-mark">{_icon("check")}</div>
               <h2>Thank you</h2>
               <p>That is the end of the session. Your answers have been
                  saved under your participant code. You can leave the
@@ -3045,18 +3086,18 @@ def _render_sidebar():
             use_local = os.getenv("USE_LOCAL_EMBEDDINGS", "false").lower() in ("true", "1", "yes")
 
             if gwdg_key:
-                st.markdown('<span class="lab-chip ok">✓ GWDG SAIA</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip ok">{_icon("check")} GWDG SAIA</span>', unsafe_allow_html=True)
             elif gemini_key:
-                st.markdown('<span class="lab-chip ok">✓ Gemini</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip ok">{_icon("check")} Gemini</span>', unsafe_allow_html=True)
             elif mistral_key:
-                st.markdown('<span class="lab-chip warn">⚠ Mistral</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip warn">{_icon("warning")} Mistral</span>', unsafe_allow_html=True)
             else:
-                st.markdown('<span class="lab-chip err">✗ No API key</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip err">{_icon("close")} No API key</span>', unsafe_allow_html=True)
 
             if use_local:
-                st.markdown('<span class="lab-chip ok">✓ JinaCLIP-v2 local</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip ok">{_icon("check")} JinaCLIP-v2 local</span>', unsafe_allow_html=True)
             if OCR_ENGINE:
-                st.markdown(f'<span class="lab-chip">📝 OCR · {OCR_ENGINE}</span>', unsafe_allow_html=True)
+                st.markdown(f'<span class="lab-chip">{_icon("text_fields")} OCR · {OCR_ENGINE}</span>', unsafe_allow_html=True)
 
             st.markdown("---")
 
@@ -3068,7 +3109,8 @@ def _render_sidebar():
             st.markdown(f"**{title}**")
             if st.session_state.demo_category:
                 sidebar_cat = category_style(st.session_state.demo_category)
-                st.caption(f"Category: {sidebar_cat['icon']} {sidebar_cat['label']}")
+                st.caption(f"Category: :material/{sidebar_cat['icon']}: "
+                           f"{sidebar_cat['label']}")
             # A frame count is a fact about the index, not about the
             # video, and it invites a participant to reason about why one
             # video has nine and another four hundred.
@@ -3103,7 +3145,7 @@ def _render_sidebar():
         # way to split one person's data across two codes by accident.
         who = st.session_state.get("study_participant", "").strip() or "anonymous"
         if who == "dev":
-            st.caption("🛠 Development session. Nothing you do here is "
+            st.caption(":material/build: Development session. Nothing you do here is "
                        "recorded, so there is nothing to delete afterwards.")
         else:
             st.caption(f"Participant **{who}** · condition "
@@ -3180,7 +3222,7 @@ def _render_video_card(video: dict, container):
                                 color: {accent['fg']}; border-radius: 6px;
                                 display: flex; align-items: center; justify-content: center;
                                 font-size: 12px; font-weight: 500;">
-                        {accent['icon']} {accent['label']}
+                        {_icon(accent['icon'])} {accent['label']}
                     </div>
                     """,
                     unsafe_allow_html=True,
@@ -3196,8 +3238,11 @@ def _render_video_card(video: dict, container):
                 )
 
             # Category badge + status
-            status_label = "✓ Loaded" if is_loaded else (
-                "● Indexed" if video.get("has_index") else "📦 Build needed"
+            status_label = (
+                f"{_icon('play_circle')} Loaded" if is_loaded else (
+                    f"{_icon('check_circle')} Indexed" if video.get("has_index")
+                    else f"{_icon('build')} Build needed"
+                )
             )
             status_colour = ACCENT if is_loaded else (
                 SUCCESS if video.get("has_index") else WARN
@@ -3210,7 +3255,7 @@ def _render_video_card(video: dict, container):
                                  border: 1px solid {accent['line']};
                                  padding: 2px 9px; border-radius: var(--r-pill);
                                  font-size: var(--fs-xs); font-weight: 600;
-                                 white-space: nowrap;">{accent['icon']} {accent['label']}</span>
+                                 white-space: nowrap;">{_icon(accent['icon'])} {accent['label']}</span>
                     <span style="color: {status_colour}; font-size: 11px; font-weight: 500;">
                         {status_label}
                     </span>
@@ -3286,7 +3331,7 @@ def _render_video_player_column():
             jump_col, reset_col = st.columns([3, 1])
             with jump_col:
                 st.markdown(
-                    f'<div class="frame-caption">▶ Playing moment at '
+                    f'<div class="frame-caption">{_icon("play_arrow")} Playing moment at '
                     f'{st.session_state.get("play_label", "")}</div>',
                     unsafe_allow_html=True,
                 )
@@ -3322,7 +3367,7 @@ def _render_video_player_column():
             f'<h3 class="video-title">{html.escape(title)}</h3>'
             f'<span class="video-title-cat" style="background:{cat_style["bg"]};'
             f'color:{cat_style["fg"]};border-color:{cat_style["line"]};">'
-            f'{cat_style["icon"]} {cat_style["label"]}</span>'
+            f'{_icon(cat_style["icon"])} {cat_style["label"]}</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -3610,7 +3655,7 @@ def _render_ask_column():
     st.markdown(
         f"""
         <div class="suggest-hint">
-            <span class="suggest-hint-icon">💡</span>
+            <span class="suggest-hint-icon">{_icon("lightbulb")}</span>
             <span class="suggest-hint-label">Suggested questions</span>
         </div>
         <p class="suggest-hint-desc">Click a question to start, or write your own below.</p>
@@ -3643,7 +3688,7 @@ def _render_ask_column():
     st.markdown(
         f"""
         <div class="suggest-hint">
-            <span class="suggest-hint-icon">✏️</span>
+            <span class="suggest-hint-icon">{_icon("edit")}</span>
             <span class="suggest-hint-label">Your question</span>
         </div>
         """,
@@ -3730,7 +3775,7 @@ def _render_answer_section():
         st.markdown(
             f"""
             <div class="user-bubble">
-                <div class="user-avatar">👤</div>
+                <div class="user-avatar">{_icon("person")}</div>
                 <div class="user-content">
                     <div class="answer-label">You</div>
                     <div class="user-text">{safe_q}</div>
@@ -3830,14 +3875,14 @@ def _render_answer_section():
                                 start = _moment_start(meta)
                                 if is_playing:
                                     if st.button(
-                                        "▣  Back to the frame",
+                                        ":material/image: Back to the frame",
                                         key=f"play_{st.session_state.session_query_count}_{i}",
                                         width="stretch",
                                     ):
                                         st.session_state.inline_play = None
                                         st.rerun()
                                 elif st.button(
-                                    f"▶  Play from {_fmt_ts(start)}",
+                                    f":material/play_arrow: Play from {_fmt_ts(start)}",
                                     key=f"play_{st.session_state.session_query_count}_{i}",
                                     width="stretch",
                                     help="Plays the video here, from this moment",
@@ -3857,8 +3902,8 @@ def _render_answer_section():
             # measures, and a refusal that looks like an error gets judged
             # as an error.
             st.markdown(
-                '''<div class="abstain">
-                     <div class="abstain-mark">∅</div>
+                f'''<div class="abstain">
+                     <div class="abstain-mark">{_icon("search_off")}</div>
                      <div>
                        <div class="abstain-title">No matching moment in this video</div>
                        <div class="abstain-body">Nothing on screen answers this, so
@@ -4021,7 +4066,7 @@ def _render_answer_section():
             st.session_state.get("demo_video_file")
             and os.path.exists(st.session_state.get("demo_video_file", ""))
         )
-        with st.expander("📌 Source of answer"):
+        with st.expander(":material/fact_check: Source of answer"):
             st.caption(
                 "Frames and video positions this answer is based on. "
                 "Each on-screen interval can be played directly."
@@ -4047,7 +4092,7 @@ def _render_answer_section():
                     if video_playable:
                         with btn_col:
                             if st.button(
-                                "▶ Play",
+                                ":material/play_arrow: Play",
                                 key=f"srcplay_{st.session_state.session_query_count}_{pi}_{si}",
                                 width="stretch",
                             ):
@@ -4066,7 +4111,7 @@ def _render_answer_section():
     # trying to have them judge from the outside. It stays for `dev`,
     # where it is still the quickest way to see a bad retrieval.
     if _is_facilitator():
-        with st.expander("🔬 Retrieval details (advanced)"):
+        with st.expander(":material/manage_search: Retrieval details (advanced)"):
             st.caption("Matched moment-document text used for ranking:")
             for i, txt in enumerate(
                 st.session_state.get("last_matched_texts", [])[:5]
@@ -4193,11 +4238,13 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     if st.session_state.demo_loaded:
         # A video is still loaded from before, so offer the way back rather
         # than making the user load it again.
-        if st.button("↩ Return to the loaded video", key="back_to_session"):
+        if st.button(":material/undo: Return to the loaded video",
+                     key="back_to_session"):
             st.session_state.view = "session"
             st.rerun()
     else:
-        st.info("👆 Load a video to start asking questions.")
+        st.info("Load a video to start asking questions.",
+                icon=":material/touch_app:")
 
 
 def _render_session_view(catalog: dict, cat_options: list):
@@ -4205,7 +4252,7 @@ def _render_session_view(catalog: dict, cat_options: list):
     title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
     cat_style = category_style(cat)
-    cat_label = f"{cat_style['icon']} {cat_style['label']}"
+    cat_label = f"{_icon(cat_style['icon'])} {cat_style['label']}"
 
     # Top bar. The category buttons return to the library already filtered,
     # so a different kind of video is always one click away.
@@ -4217,14 +4264,15 @@ def _render_session_view(catalog: dict, cat_options: list):
     n_cats = min(len(cat_options) - 1, 6)
     bar_cols = st.columns([1.3] + [1.1] * n_cats + [max(1.0, 7.5 - n_cats)])
     with bar_cols[0]:
-        if st.button("← All videos", key="back_to_library", width="stretch"):
+        if st.button(":material/arrow_back: All videos", key="back_to_library",
+                     width="stretch"):
             st.session_state.view = "library"
             st.session_state.selected_category = "All"
             st.rerun()
     for col, option in zip(bar_cols[1:], cat_options[1:]):
         with col:
             st_ = category_style(option)
-            if st.button(f"{st_['icon']} {st_['label']}",
+            if st.button(f":material/{st_['icon']}: {st_['label']}",
                          key=f"jumpcat_{category_slug(option)}",
                          width="stretch"):
                 st.session_state.view = "library"
@@ -4321,7 +4369,7 @@ def _run_query(query: str):
     )
     with status_slot.status("Searching the video…", expanded=True) as status:
         try:
-            status.write("🔍 Retrieving relevant moments…")
+            status.write(":material/search: Retrieving relevant moments…")
             # When OpenAI is the active provider, run reranking through it too
             # (fast + strong judge). Otherwise rerank stays on free GWDG.
             rerank_client = None
@@ -4348,7 +4396,8 @@ def _run_query(query: str):
                 rerank_vision_model=rerank_vision_model,
                 enable_abstention=st.session_state.get("enable_abstention", True),
             )
-            status.write(f"🤖 Generating answer from {len(imgs)} frame(s)…")
+            status.write(f":material/auto_awesome: Generating answer from "
+                         f"{len(imgs)} frame(s)…")
             response = st.session_state.generator.generate(
                 query, custom_prompt, txts, imgs, video_metadata,
             )
@@ -4573,7 +4622,7 @@ def _render_upload_tab():
         return
 
     st.markdown(
-        f'<span class="lab-chip">📁 {uploaded.name} · '
+        f'<span class="lab-chip">{_icon("folder")} {uploaded.name} · '
         f'{uploaded.size / (1024 * 1024):.1f} MB</span>',
         unsafe_allow_html=True,
     )
@@ -4643,7 +4692,7 @@ def _render_upload_tab():
         proc = st.session_state.processor
 
         with st.status("Processing video…", expanded=True) as status:
-            status.write("🎞️ Extracting frames and running OCR…")
+            status.write(":material/movie: Extracting frames and running OCR…")
             success = proc.process_uploaded_video(
                 uploaded, progress,
                 hist_threshold=hist_thresh,
@@ -4659,7 +4708,7 @@ def _render_upload_tab():
                 status.update(label="Failed", state="error")
                 return
 
-            status.write("🔗 Building vector index…")
+            status.write(":material/link: Building vector index…")
             progress.progress(0.85)
             transcription = proc.video_metadata.get("transcription", "")
             idx, ret = create_multimodal_index(
@@ -4742,7 +4791,7 @@ def _render_settings_tab():
         st.session_state.generator.llm_provider = selected
         if selected == "openai":
             st.success(
-                "⚡ Generation and reranking via OpenAI (paid). "
+                ":material/bolt: Generation and reranking via OpenAI (paid). "
                 "Embeddings are unchanged — see the System table below."
             )
     elif st.session_state.get("openai_available"):
@@ -4845,7 +4894,7 @@ def _render_settings_tab():
             st.session_state.openai_vision_model = custom.strip()
             st.session_state.generator.openai_vision_model = custom.strip()
         st.caption(
-            "💡 If you get a 'model not found' error, the exact API name may "
+            "If you get a 'model not found' error, the exact API name may "
             "differ for your account — set it in the custom field above."
         )
     st.markdown("### Retrieval")
@@ -5152,9 +5201,9 @@ def main():
     # facilitator needs is harder to reach.
     if _is_facilitator():
         watch_tab, upload_tab, settings_tab = st.tabs([
-            "🎬 Watch & Ask",
-            "📤 Upload new video",
-            "⚙️ Settings",
+            ":material/play_circle: Watch & Ask",
+            ":material/upload: Upload new video",
+            ":material/settings: Settings",
         ])
         with watch_tab:
             _render_watch_and_ask()
