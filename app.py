@@ -1023,12 +1023,25 @@ div[role="radiogroup"] label > div:first-child {{
 /* List-like buttons stay left aligned. A suggested question and a
    sibling video are entries in a list, and a list is read down its left
    edge. Every other secondary button is an action and centres its label,
-   which "Finish session" and "Clear" were not doing before. */
+   which "Finish session" and "Clear" were not doing before.
+
+   The label has to be caught on Streamlit's own wrapper, not on the
+   button. Streamlit puts every button label in a div of its own that is
+   "display: flex; justify-content: center; width: 100%", so the label is
+   a flex item centred inside a full width box, and text-align on the
+   button never reaches it. Any label narrower than its button has always
+   sat in the middle regardless of what the button asked for. It shows on
+   a wide screen, where a question 377px wide sat in a 596px button with
+   110px of nothing on either side. */
 [class*="st-key-sug_btn_"] .stButton > button,
 [class*="st-key-sib_"] .stButton > button {{
     text-align: left;
     justify-content: flex-start;
     font-weight: 400;
+}}
+[class*="st-key-sug_btn_"] .stButton > button > div,
+[class*="st-key-sib_"] .stButton > button > div {{
+    justify-content: flex-start;
 }}
 .stButton > button[kind="secondary"]:hover {{
     background: {ACCENT_TINT};
