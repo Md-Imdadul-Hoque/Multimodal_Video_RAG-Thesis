@@ -566,7 +566,7 @@ ERROR_LINE = "#FECACA"
 # written to exercise a different retrieval path (on-screen text, speech,
 # visual content, and temporal grounding).
 DEFAULT_QUESTIONS = {
-    "Lecture Slides": [
+    "Lecture": [
         "What is the main topic of this lecture?",
         "What key terms are defined on the slides?",
         "Summarise the main points the lecturer explains.",
@@ -578,23 +578,29 @@ DEFAULT_QUESTIONS = {
         "Summarise the diagram drawn in this video.",
         "What conclusion does the presenter reach?",
     ],
-    "Coding Tutorial": [
-        "What is being built in this tutorial?",
-        "Which functions or commands are shown on screen?",
-        "What problem does the code solve?",
-        "Summarise the main steps demonstrated.",
+    "News": [
+        "What is the main news story?",
+        "What headlines appear on screen?",
+        "What facts are reported?",
+        "Where is the key development explained?",
     ],
-    "Conference Talk": [
+    "Product review": [
+        "Which model is being reviewed?",
+        "What does the reviewer say it costs?",
+        "Which specifications are shown on screen?",
+        "What does the reviewer say is its biggest drawback?",
+    ],
+    "Talks": [
         "What is the speaker's main argument?",
         "What examples does the speaker give?",
         "What text or title appears on the slides?",
         "Where does the speaker state the key idea?",
     ],
-    "Cooking": [
-        "What ingredients are used in this recipe?",
-        "What are the main cooking steps?",
-        "What dish is being prepared?",
-        "Where does the cook explain the technique?",
+    "How-to": [
+        "What is being made or fixed in this video?",
+        "Which materials, tools or ingredients are listed?",
+        "What are the main steps, in order?",
+        "Where does the presenter explain the tricky part?",
     ],
     "Documentary": [
         "What is this documentary about?",
@@ -602,11 +608,11 @@ DEFAULT_QUESTIONS = {
         "What evidence is shown on screen?",
         "Where is the main claim explained?",
     ],
-    "News Report": [
-        "What is the main news story?",
-        "What headlines appear on screen?",
-        "What facts are reported?",
-        "Where is the key development explained?",
+    "Vlog": [
+        "Where is the presenter in this video?",
+        "What does the presenter say they are doing?",
+        "Which places, products or people are named?",
+        "What does the presenter recommend?",
     ],
 }
 
@@ -688,25 +694,28 @@ def _icon(name: str, cls: str = "") -> str:
     return f'<span class="mi{extra}" aria-hidden="true">{name}</span>'
 
 
+# Eight genres, and the ladder runs in the order of how much text they
+# put on screen, measured across the corpus: lecture slides 142 characters
+# a frame, whiteboard 107, news 34, talks 22, how-to 9, documentary 5.
+# Product review and vlog are new and unmeasured; they are placed where
+# the genre suggests they will land and should be checked once indexed.
 CATEGORY_COLOURS = [
     ("lecture",    {"bg": "#EDF3FA", "fg": "#12314F", "line": "#CFE0F2",
                      "icon": "menu_book", "label": "Lecture"}),
-    ("documentary",{"bg": "#D8E6F5", "fg": "#12314F", "line": "#BAD1EB",
-                     "icon": "movie", "label": "Documentary"}),
-    ("conference", {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
-                     "icon": "mic", "label": "Conference"}),
-    ("news",       {"bg": "#ACCAE7", "fg": "#0C2440", "line": "#8EB5DD",
-                     "icon": "newspaper", "label": "News"}),
-    ("whiteboard", {"bg": "#96BCE0", "fg": "#0C2440", "line": "#78A7D6",
+    ("whiteboard", {"bg": "#E1ECF8", "fg": "#12314F", "line": "#C6DCF1",
                      "icon": "draw", "label": "Whiteboard"}),
-    ("cooking",    {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
-                     "icon": "restaurant", "label": "Cooking"}),
-    # Not in the current corpus. They take the two ends of the ladder so
-    # they stay distinguishable if a video of either kind is added.
-    ("coding",     {"bg": "#6BA1D3", "fg": "#0C2440", "line": "#4F8DC7",
-                     "icon": "computer", "label": "Coding"}),
-    ("science",    {"bg": "#F5F9FD", "fg": "#12314F", "line": "#DDE9F5",
-                     "icon": "science", "label": "Science"}),
+    ("news",       {"bg": "#D2E3F5", "fg": "#12314F", "line": "#B5D0EC",
+                     "icon": "newspaper", "label": "News"}),
+    ("product",    {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
+                     "icon": "reviews", "label": "Product review"}),
+    ("talks",      {"bg": "#B2CDE9", "fg": "#0C2440", "line": "#93B9E1",
+                     "icon": "mic", "label": "Talks"}),
+    ("how-to",     {"bg": "#A1C2E3", "fg": "#0C2440", "line": "#82AFDA",
+                     "icon": "handyman", "label": "How-to"}),
+    ("documentary",{"bg": "#90B7DE", "fg": "#0C2440", "line": "#71A4D5",
+                     "icon": "movie", "label": "Documentary"}),
+    ("vlog",       {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
+                     "icon": "videocam", "label": "Vlog"}),
 ]
 
 CATEGORY_FALLBACK = {"bg": SURFACE_SOFT, "fg": INK_BODY,
@@ -727,8 +736,8 @@ def category_style(name: str) -> dict:
 # the most text-heavy genre to the least, which is the axis RQ1 asks
 # about, so a participant working left to right meets the categories in
 # the order the thesis discusses them.
-CATEGORY_ORDER = ["lecture", "documentary", "conference",
-                  "news", "whiteboard", "cooking"]
+CATEGORY_ORDER = ["lecture", "whiteboard", "news", "product",
+                  "talks", "how-to", "documentary", "vlog"]
 
 
 def category_rank(name: str) -> int:

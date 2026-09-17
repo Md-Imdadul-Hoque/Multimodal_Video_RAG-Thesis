@@ -11,26 +11,79 @@ import shutil
 from typing import Tuple
 
 # ── Category display names ───────────────────────────────
+# What a participant sees, and the only place a category is renamed.
+#
+# The folder names on disk are deliberately left alone. Each indexed video
+# records absolute paths to its own frames in frame_metadata.json, in the
+# llama-index store and in about a hundred rows of its Chroma database, so
+# renaming a folder invalidates all of them and the evidence frames stop
+# loading. Re-extracting to repair that costs hours and the paid OCR and
+# embedding calls again. Renaming here costs nothing and is what a
+# participant actually reads.
+#
+# Two folders may share one display name, which is how a category grows
+# without disturbing what is already indexed: the two recipes stay in
+# "Cooking Video" and every new practical video goes into "how_to", and
+# the two appear as one category.
+#
+# The emoji are gone. Icons come from CATEGORY_COLOURS in app.py now, so
+# an emoji here was a second, inconsistent icon riding along in the name.
 FOLDER_TO_CATEGORY = {
-    # The corpus folders are named inconsistently, some with spaces and a
-    # trailing "Video" and some with underscores. Without the first two
-    # entries those two genres fell through to their raw folder name and
-    # appeared in the filter row without an icon while the others had one.
-    "cooking video": "🍳 Cooking",
-    "documentary video": "🎬 Documentary",
-    "lecture_slides": "📚 Lecture Slides",
-    "coding_tutorial": "💻 Coding Tutorial",
-    "conference_talk": "🎤 Conference Talk",
-    "documentary": "🎬 Documentary",
-    "howto_cooking": "🍳 Cooking",
-    "cooking": "🍳 Cooking",
-    "science_medical": "🔬 Science / Medical",
-    "news_report": "📰 News Report",
-    "whiteboard": "✏️ Whiteboard",
+    # Lecture and slides
+    "lecture_slides": "Lecture and slides",
+    # Whiteboard and explainer
+    "whiteboard": "Whiteboard and explainer",
+    # News and current affairs
+    "news_report": "News and current affairs",
+    "news": "News and current affairs",
+    # Product review
+    "product_review": "Product review",
+    # Talks, interviews and podcasts
+    "conference_talk": "Talks and interviews",
+    "talks": "Talks and interviews",
+    # How-to and practical, which cooking is a case of
+    "cooking video": "How-to and practical",
+    "howto_cooking": "How-to and practical",
+    "cooking": "How-to and practical",
+    "how_to": "How-to and practical",
+    "coding_tutorial": "How-to and practical",
+    # Documentary
+    "documentary video": "Documentary",
+    "documentary": "Documentary",
+    # Vlog and influencer
+    "vlog": "Vlog and influencer",
 }
 
 # ── Sample questions per category (always available) ─────
 CATEGORY_QUESTIONS = {
+    "product_review": [
+        "Which model is being reviewed?",
+        "What does the reviewer say it costs?",
+        "Which specifications are shown on screen?",
+        "What does the reviewer say is the biggest drawback?",
+        "What is the final verdict?",
+    ],
+    "vlog": [
+        "Where is the presenter in this video?",
+        "What does the presenter say they are doing?",
+        "What is shown on screen at the start?",
+        "Which places or things are named?",
+        "What does the presenter recommend?",
+    ],
+    "how_to": [
+        "What is being made or fixed in this video?",
+        "Which materials or tools are listed?",
+        "What is the first step the presenter takes?",
+        "What does the presenter warn against?",
+        "How long does the process take?",
+    ],
+    "talks": [
+        "What is the speaker's main argument?",
+        "Which examples does the speaker give?",
+        "What is written on the slide behind the speaker?",
+        "What does the speaker recommend the audience do?",
+        "How does the speaker open the talk?",
+    ],
     "lecture_slides": [
         "What title or heading is shown on the slides?",
         "What did the professor verbally explain about the main topic?",

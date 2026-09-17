@@ -125,7 +125,7 @@ VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 
 CATEGORY_INFO = {
     "lecture_slides": {
-        "display": "Lecture Slides",
+        "display": "Lecture and slides",
         "description": "Professor with PowerPoint/slides (OCR: High, Audio: High)",
         "sample_questions": [
             "What title or heading is shown on the slides?",
@@ -136,7 +136,7 @@ CATEGORY_INFO = {
         ],
     },
     "coding_tutorial": {
-        "display": "Coding Tutorial",
+        "display": "How-to and practical",
         "description": "Code editor on screen with narration (OCR: High, Audio: High)",
         "sample_questions": [
             "What code or function is visible on the screen?",
@@ -147,7 +147,7 @@ CATEGORY_INFO = {
         ],
     },
     "conference_talk": {
-        "display": "Conference Talk",
+        "display": "Talks and interviews",
         "description": "Speaker on stage with slides behind them (OCR: Medium, Audio: High)",
         "sample_questions": [
             "What text or title is displayed on the presentation slides?",
@@ -158,7 +158,7 @@ CATEGORY_INFO = {
         ],
     },
     "documentary": {
-        "display": "Documentary / Narration",
+        "display": "Documentary",
         "description": "Fast narration with animations, minimal text (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text or label shown on screen during the narration?",
@@ -169,7 +169,7 @@ CATEGORY_INFO = {
         ],
     },
     "howto_cooking": {
-        "display": "How-to / Cooking",
+        "display": "How-to and practical",
         "description": "Physical actions with spoken instructions (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text overlay showing recipe name or measurements?",
@@ -180,7 +180,7 @@ CATEGORY_INFO = {
         ],
     },
     "cooking": {
-        "display": "Cooking",
+        "display": "How-to and practical",
         "description": "Physical actions with spoken instructions (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text overlay showing recipe name or measurements?",
@@ -191,7 +191,7 @@ CATEGORY_INFO = {
         ],
     },
     "news_report": {
-        "display": "News Report",
+        "display": "News and current affairs",
         "description": "News anchor with ticker text and headlines (OCR: Medium, Audio: High)",
         "sample_questions": [
             "What text is shown in the headline, ticker, or lower third?",
@@ -202,7 +202,7 @@ CATEGORY_INFO = {
         ],
     },
     "whiteboard": {
-        "display": "Whiteboard Teaching",
+        "display": "Whiteboard and explainer",
         "description": "Handwritten text on board with explanation (OCR: Medium, Audio: High)",
         "sample_questions": [
             "What text, formula, or diagram is written on the whiteboard?",
