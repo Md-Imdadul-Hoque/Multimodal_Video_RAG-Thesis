@@ -38,6 +38,7 @@ FOLDER_TO_CATEGORY = {
     "news": "News and current affairs",
     # Product review
     "product_review": "Product review",
+    "product review": "Product review",
     # Talks, interviews and podcasts
     "conference_talk": "Talks and interviews",
     "talks": "Talks and interviews",
@@ -52,6 +53,7 @@ FOLDER_TO_CATEGORY = {
     "documentary": "Documentary",
     # Vlog and influencer
     "vlog": "Vlog and influencer",
+    "vlog and influencer": "Vlog and influencer",
 }
 
 # ── Sample questions per category (always available) ─────
