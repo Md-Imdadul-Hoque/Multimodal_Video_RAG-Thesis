@@ -33,9 +33,11 @@ FOLDER_TO_CATEGORY = {
     "lecture_slides": "Lecture and slides",
     # Whiteboard and explainer
     "whiteboard": "Whiteboard and explainer",
-    # News and current affairs
-    "news_report": "News and current affairs",
-    "news": "News and current affairs",
+    # News was merged into Documentary. Both spellings stay mapped so an
+    # older folder, or a new one named for either genre, lands in the
+    # merged category rather than appearing as a category of its own.
+    "news_report": "Documentary and News",
+    "news": "Documentary and News",
     # Product review
     "product_review": "Product review",
     "product review": "Product review",
@@ -48,9 +50,9 @@ FOLDER_TO_CATEGORY = {
     "cooking": "How-to and practical",
     "how_to": "How-to and practical",
     "coding_tutorial": "How-to and practical",
-    # Documentary
-    "documentary video": "Documentary",
-    "documentary": "Documentary",
+    # Documentary and News
+    "documentary video": "Documentary and News",
+    "documentary": "Documentary and News",
     # Vlog and influencer
     "vlog": "Vlog and influencer",
     "vlog and influencer": "Vlog and influencer",

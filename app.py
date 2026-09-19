@@ -602,7 +602,7 @@ DEFAULT_QUESTIONS = {
         "What are the main steps, in order?",
         "Where does the presenter explain the tricky part?",
     ],
-    "Documentary": [
+    "Documentary and News": [
         "What is this documentary about?",
         "What key facts or figures are mentioned?",
         "What evidence is shown on screen?",
@@ -704,16 +704,19 @@ CATEGORY_COLOURS = [
                      "icon": "menu_book", "label": "Lecture"}),
     ("whiteboard", {"bg": "#E1ECF8", "fg": "#12314F", "line": "#C6DCF1",
                      "icon": "draw", "label": "Whiteboard"}),
-    ("news",       {"bg": "#D2E3F5", "fg": "#12314F", "line": "#B5D0EC",
-                     "icon": "newspaper", "label": "News"}),
     ("product",    {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
                      "icon": "reviews", "label": "Product review"}),
     ("talks",      {"bg": "#B2CDE9", "fg": "#0C2440", "line": "#93B9E1",
                      "icon": "mic", "label": "Talks"}),
     ("how-to",     {"bg": "#A1C2E3", "fg": "#0C2440", "line": "#82AFDA",
                      "icon": "handyman", "label": "How-to"}),
-    ("documentary",{"bg": "#90B7DE", "fg": "#0C2440", "line": "#71A4D5",
-                     "icon": "movie", "label": "Documentary"}),
+    # News and documentary were merged into one category. The needle has
+    # to be the whole merged name: "news" and "documentary" are each a
+    # substring of it, so a shorter needle would match here by accident
+    # from wherever it sat in this list.
+    ("documentary and news",
+                   {"bg": "#90B7DE", "fg": "#0C2440", "line": "#71A4D5",
+                     "icon": "newspaper", "label": "Documentary"}),
     ("vlog",       {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
                      "icon": "videocam", "label": "Vlog"}),
 ]
@@ -736,8 +739,8 @@ def category_style(name: str) -> dict:
 # the most text-heavy genre to the least, which is the axis RQ1 asks
 # about, so a participant working left to right meets the categories in
 # the order the thesis discusses them.
-CATEGORY_ORDER = ["lecture", "whiteboard", "news", "product",
-                  "talks", "how-to", "documentary", "vlog"]
+CATEGORY_ORDER = ["lecture", "whiteboard", "product", "talks",
+                  "how-to", "documentary and news", "vlog"]
 
 
 def category_rank(name: str) -> int:
