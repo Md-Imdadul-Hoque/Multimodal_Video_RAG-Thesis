@@ -136,7 +136,7 @@ CATEGORY_INFO = {
         ],
     },
     "coding_tutorial": {
-        "display": "How-to and practical",
+        "display": "How-to guides",
         "description": "Code editor on screen with narration (OCR: High, Audio: High)",
         "sample_questions": [
             "What code or function is visible on the screen?",
@@ -169,7 +169,7 @@ CATEGORY_INFO = {
         ],
     },
     "howto_cooking": {
-        "display": "How-to and practical",
+        "display": "How-to guides",
         "description": "Physical actions with spoken instructions (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text overlay showing recipe name or measurements?",
@@ -180,7 +180,7 @@ CATEGORY_INFO = {
         ],
     },
     "cooking": {
-        "display": "How-to and practical",
+        "display": "How-to guides",
         "description": "Physical actions with spoken instructions (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text overlay showing recipe name or measurements?",

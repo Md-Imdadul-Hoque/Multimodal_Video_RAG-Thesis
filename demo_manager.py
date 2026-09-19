@@ -44,12 +44,12 @@ FOLDER_TO_CATEGORY = {
     # Talks, interviews and podcasts
     "conference_talk": "Talks and interviews",
     "talks": "Talks and interviews",
-    # How-to and practical, which cooking is a case of
-    "cooking video": "How-to and practical",
-    "howto_cooking": "How-to and practical",
-    "cooking": "How-to and practical",
-    "how_to": "How-to and practical",
-    "coding_tutorial": "How-to and practical",
+    # How-to guides, which a recipe is one case of
+    "cooking video": "How-to guides",
+    "howto_cooking": "How-to guides",
+    "cooking": "How-to guides",
+    "how_to": "How-to guides",
+    "coding_tutorial": "How-to guides",
     # Documentary and News
     "documentary video": "Documentary and News",
     "documentary": "Documentary and News",
