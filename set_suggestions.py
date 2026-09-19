@@ -34,13 +34,6 @@ SUGGESTIONS = {
         "What are the three ingredients of the whipped cream frosting?",
         "How much does it cost to make this cake?",
     ],
-    "artemis_ii_to_the_moon": [
-        "Which four astronauts appear in the name cards?",
-        "How tall is the SLS rocket, and from which launchpad does it fly?",
-        "How fast does Orion enter the atmosphere?",
-        "Where does Orion splash down, and how far from land?",
-        "What do the astronauts eat during the ten days?",
-    ],
     "how_ai_uses_our_drinking_water": [
         "Which expert is named on screen, and at which university does he work?",
         "How much water does Sam Altman say one ChatGPT interaction uses?",
