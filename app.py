@@ -1075,6 +1075,11 @@ section.main > div.block-container,
 /* ─── Radio (used as category filter pills) ────────────────── */
 div[role="radiogroup"] {{
     gap: 6px !important;
+    /* Streamlit lays a horizontal radio out in a row and lets it overflow.
+       Five options like "A few times a month" run past the card at 1280px,
+       so the row wraps the way the multi-select pills already do. On a
+       vertical radio the container is a column and this changes nothing. */
+    flex-wrap: wrap !important;
 }}
 div[role="radiogroup"] label {{
     background: #FFFFFF !important;
@@ -2193,6 +2198,7 @@ summary:focus-visible {{
     z-index: 0;
     gap: 14px !important;
     padding: 4px 0;
+    flex-wrap: nowrap !important;  /* the fill widths below assume one line */
 }}
 [class*="st-key-likert_"] div[role="radiogroup"]::before {{
     content: "";
@@ -3006,7 +3012,7 @@ def _render_background_page():
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_background", clear_on_submit=False):
-            picked = _ask_items(BACKGROUND_QUESTIONS, "bg")
+            picked = _ask_items(BACKGROUND_QUESTIONS, "bg", horizontal=True)
             submitted = st.form_submit_button("Start", type="primary",
                                               width="stretch")
 
