@@ -3101,18 +3101,6 @@ CLOSING_ITEMS = [
      "Seeing the exact frames an answer came from made me trust the answer "
      "more.",
      AGREE_SCALE, AGREE_HINT, "one"),
-    ("verify_habit",
-     "In general, when an AI assistant answers a question for you, how "
-     "often do you check the answer against the original source?",
-     ["Always", "Usually", "About half the time", "Rarely", "Never"],
-     "There is no right answer here. Most people say rarely.",
-     "one"),
-    ("preferred_types",
-     "For which kinds of video would you most want to use a system like "
-     "this?",
-     VIDEO_TYPE_OPTIONS,
-     "Select all that apply.",
-     "many"),
     ("open_best",
      "What worked best for you?",
      None, "A sentence is plenty. Leave it empty if nothing comes to mind.",

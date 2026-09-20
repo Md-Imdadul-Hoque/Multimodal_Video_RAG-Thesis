@@ -268,8 +268,11 @@ FROM (
         MAX(CASE WHEN question_key = 'bi_recommend'    THEN CAST(answer AS INTEGER) END) AS bi_recommend,
         MAX(CASE WHEN question_key = 'usefulness'      THEN CAST(answer AS INTEGER) END) AS usefulness,
         MAX(CASE WHEN question_key = 'trust_frames'    THEN CAST(answer AS INTEGER) END) AS trust_frames,
-        MAX(CASE WHEN question_key = 'verify_habit'    THEN answer END) AS verify_habit,
-        MAX(CASE WHEN question_key = 'preferred_types' THEN answer END) AS preferred_types,
+        -- 'verify_habit' and 'preferred_types' were asked here until they
+        -- were dropped from the closing questionnaire. Any rows already
+        -- written under those keys stay in post_study_answers and simply
+        -- stop appearing in this view, the same way 'english' was handled
+        -- in v_background. Nothing is deleted.
         MAX(CASE WHEN question_key = 'open_best'       THEN answer END) AS open_best,
         MAX(CASE WHEN question_key = 'open_improve'    THEN answer END) AS open_improve,
         MIN(answered_at) AS answered_at

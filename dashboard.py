@@ -316,8 +316,6 @@ def dashboard():
             ("bi_recommend", "Would recommend"),
             ("usefulness", "Faster than now"),
             ("trust_frames", "Frames raised trust"),
-            ("verify_habit", "Checks the source"),
-            ("preferred_types", "Would use it for"),
         ]
         cols = [c for c, _ in labels if c in post]
         if cols:
