@@ -24,7 +24,9 @@ _mock = types.ModuleType("streamlit")
 for _attr in ["info", "success", "warning", "error", "text", "markdown",
               "write", "caption", "progress", "empty", "spinner"]:
     setattr(_mock, _attr, lambda *a, **k: None)
-sys.modules.setdefault("streamlit", _mock)
+_mock.sidebar = _mock
+_mock.session_state = {}
+sys.modules["streamlit"] = _mock
 
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_data")
 
@@ -73,9 +75,11 @@ def main():
         print("\nDry run. Pass --apply to build them.")
         return 0
 
-    from config import setup_embedding_model
-    from demo_manager import load_demo_data
+    from dotenv import load_dotenv
+    load_dotenv()
+    from rag.embeddings import setup_embedding_model
     from rag.indexer import create_multimodal_index
+    from demo_manager import load_demo_data
 
     provider, _ = setup_embedding_model()
     print(f"\nEmbedding provider: {provider}\n")
