@@ -273,8 +273,10 @@ FROM (
         -- written under those keys stay in post_study_answers and simply
         -- stop appearing in this view, the same way 'english' was handled
         -- in v_background. Nothing is deleted.
-        MAX(CASE WHEN question_key = 'open_best'       THEN answer END) AS open_best,
-        MAX(CASE WHEN question_key = 'open_improve'    THEN answer END) AS open_improve,
+        -- 'open_best' and 'open_improve' were one box each until they were
+        -- merged into 'open_comments'. Rows under the old keys stay in
+        -- post_study_answers and stop appearing here, as above.
+        MAX(CASE WHEN question_key = 'open_comments'   THEN answer END) AS open_comments,
         MIN(answered_at) AS answered_at
     FROM post_study_answers
     GROUP BY participant_id

@@ -327,8 +327,7 @@ def dashboard():
                 "The first four are 1 to 5, where 5 is strong agreement."
             )
 
-        opens = [(c, n) for c, n in (("open_best", "What worked best"),
-                                     ("open_improve", "What they would change"))
+        opens = [(c, n) for c, n in (("open_comments", "Comments"),)
                  if c in post]
         if opens:
             words = post[["participant"] + [c for c, _ in opens]].copy()

@@ -2994,7 +2994,7 @@ def _ask_items(items, prefix, horizontal=False):
             picked[key] = "; ".join(o for o in options if o in (chosen or []))
         elif kind == "text":
             picked[key] = (st.text_area(question, key=widget_key,
-                                        height=80, placeholder=hint or None)
+                                        height=110, placeholder=hint or None)
                            or "").strip()
         else:
             picked[key] = st.radio(question, options, index=None,
@@ -3101,13 +3101,16 @@ CLOSING_ITEMS = [
      "Seeing the exact frames an answer came from made me trust the answer "
      "more.",
      AGREE_SCALE, AGREE_HINT, "one"),
-    ("open_best",
-     "What worked best for you?",
-     None, "A sentence is plenty. Leave it empty if nothing comes to mind.",
-     "text"),
-    ("open_improve",
-     "What would you change or add?",
-     None, "A sentence is plenty. Leave it empty if nothing comes to mind.",
+    # One box rather than two. Asking separately for what worked and what
+    # to change reads as two obligations at the end of a long page, and
+    # the second was usually the one left blank. The prompts survive as
+    # examples inside the box, where they invite an answer without
+    # demanding two.
+    ("open_comments",
+     "Any comments about the system?",
+     None,
+     "For example: what worked best for you, and what you would change "
+     "or add. Leave it empty if nothing comes to mind.",
      "text"),
 ]
 
