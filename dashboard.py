@@ -313,7 +313,6 @@ def dashboard():
 
         labels = [
             ("bi_future", "Would use again"),
-            ("bi_recommend", "Would recommend"),
             ("usefulness", "Faster than now"),
             ("trust_frames", "Frames raised trust"),
         ]

@@ -265,9 +265,10 @@ FROM (
         MAX(CASE WHEN question_key = 'sus_09' THEN CAST(answer AS INTEGER) END) AS sus_09,
         MAX(CASE WHEN question_key = 'sus_10' THEN CAST(answer AS INTEGER) END) AS sus_10,
         MAX(CASE WHEN question_key = 'bi_future'       THEN CAST(answer AS INTEGER) END) AS bi_future,
-        MAX(CASE WHEN question_key = 'bi_recommend'    THEN CAST(answer AS INTEGER) END) AS bi_recommend,
         MAX(CASE WHEN question_key = 'usefulness'      THEN CAST(answer AS INTEGER) END) AS usefulness,
         MAX(CASE WHEN question_key = 'trust_frames'    THEN CAST(answer AS INTEGER) END) AS trust_frames,
+        -- 'bi_recommend' was a second behavioural intention item and is
+        -- gone too; intention now rests on 'bi_future' alone.
         -- 'verify_habit' and 'preferred_types' were asked here until they
         -- were dropped from the closing questionnaire. Any rows already
         -- written under those keys stay in post_study_answers and simply

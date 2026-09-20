@@ -3090,9 +3090,6 @@ CLOSING_ITEMS = [
      "I would use a system like this in the future to find information "
      "inside videos.",
      AGREE_SCALE, AGREE_HINT, "one"),
-    ("bi_recommend",
-     "I would recommend a system like this to a fellow student or colleague.",
-     AGREE_SCALE, AGREE_HINT, "one"),
     ("usefulness",
      "With a system like this I would find things in videos faster than I "
      "do now.",
