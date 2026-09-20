@@ -20,10 +20,15 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# The indexer reports its failures through st.error and st.warning. A mock
+# that silently drops those turns a real error into the bare word FAILED,
+# which is how four videos failed for an unknown reason on the first run.
 _mock = types.ModuleType("streamlit")
-for _attr in ["info", "success", "warning", "error", "text", "markdown",
+for _attr in ["info", "success", "text", "markdown",
               "write", "caption", "progress", "empty", "spinner"]:
     setattr(_mock, _attr, lambda *a, **k: None)
+for _attr in ["error", "warning"]:
+    setattr(_mock, _attr, lambda *a, **k: print("      " + " ".join(str(x) for x in a), flush=True))
 _mock.sidebar = _mock
 _mock.session_state = {}
 sys.modules["streamlit"] = _mock
@@ -84,20 +89,40 @@ def main():
     provider, _ = setup_embedding_model()
     print(f"\nEmbedding provider: {provider}\n")
 
-    ok = 0
+    # A video is hundreds of embedding calls in a burst, which exhausts the
+    # per-minute budget and gets everything after it rejected until the
+    # window resets. That is how the first run indexed one video and failed
+    # the next four, each of which then succeeded when run on its own.
+    # Waiting between videos and retrying is the whole fix.
+    import time
+    ok, failed = 0, []
     for i, (c, n, d, _, m, _dsk) in enumerate(todo, 1):
-        print(f"[{i}/{len(todo)}] {n[:56]}", flush=True)
+        print(f"[{i}/{len(todo)}] {n[:56]}  ({m} frames)", flush=True)
         fm, vm, trans = load_demo_data(d)
-        idx, _ = create_multimodal_index(
-            fm, trans, vector_store_type="chroma", persist_dir=d,
-            transcription_segments=vm.get("transcription_segments", []),
-        )
-        if idx:
-            print("    indexed", flush=True)
-            ok += 1
+        for attempt in range(1, 4):
+            idx, _ = create_multimodal_index(
+                fm, trans, vector_store_type="chroma", persist_dir=d,
+                transcription_segments=vm.get("transcription_segments", []),
+            )
+            if idx:
+                print("    indexed", flush=True)
+                ok += 1
+                break
+            if attempt < 3:
+                wait = 60 * attempt
+                print(f"    attempt {attempt} failed, waiting {wait}s",
+                      flush=True)
+                time.sleep(wait)
         else:
-            print("    FAILED", flush=True)
+            print("    FAILED after 3 attempts", flush=True)
+            failed.append(n)
+        if i < len(todo):
+            print("    pausing 30s so the next video starts with a fresh "
+                  "rate budget", flush=True)
+            time.sleep(30)
     print(f"\n{ok}/{len(todo)} indexed")
+    for bad in failed:
+        print(f"   still failing: {bad}")
     return 0 if ok == len(todo) else 1
 
 
