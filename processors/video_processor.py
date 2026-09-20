@@ -451,7 +451,17 @@ class VideoProcessor:
                     else:
                         filename = f"frame_{saved_count:04d}.png"
                         filepath = os.path.join(output_folder, filename)
-                        cv2.imwrite(filepath, frame)
+                        # imwrite returns False instead of raising when it
+                        # cannot write, which on Windows happens for any path
+                        # outside the ANSI codepage. Recording the frame in
+                        # the metadata anyway is what produced videos with a
+                        # full frame_metadata.json and an empty frames folder.
+                        if not cv2.imwrite(filepath, frame):
+                            raise OSError(
+                                f"OpenCV could not write {filepath!r}. On "
+                                f"Windows this is usually a non-ASCII "
+                                f"character in the path."
+                            )
 
                         ocr_result = {"text": "", "confidence": 0, "word_count": 0, "has_text": False}
                         # If the OCR-aware trigger just ran OCR on this frame,

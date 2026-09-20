@@ -248,7 +248,7 @@ def scan_videos():
             ext = os.path.splitext(filename)[1].lower()
             if ext in VIDEO_EXTENSIONS:
                 video_name = os.path.splitext(filename)[0]
-                safe_name = video_name.replace(" ", "_").replace("-", "_").lower()
+                safe_name = _ascii_folder_name(video_name)
                 found.append({
                     "video_path": os.path.join(cat_path, filename),
                     "category": cat_folder,
@@ -257,6 +257,44 @@ def scan_videos():
                     "filename": filename,
                 })
     return found
+
+
+def _ascii_folder_name(video_name: str) -> str:
+    """Fold a video title to a folder name OpenCV can actually write to.
+
+    cv2.imwrite and cv2.imread go through the Windows ANSI codepage, so a
+    path holding an a-umlaut, an en dash, a curly apostrophe or an emoji
+    cannot be written or read. imwrite returns False and writes nothing
+    rather than raising, which is how five videos reached a state of
+    having full frame metadata and an empty frames folder while every
+    plain-ASCII video in the corpus came through untouched.
+
+    Only the characters that break are changed. Everything already ASCII
+    passes through the same two replaces the folder names were always
+    built with, so the folders already on disk keep matching and are not
+    re-processed as new videos. The title a participant reads is stored
+    separately and keeps its real spelling, umlauts and all.
+    """
+    import unicodedata
+
+    swaps = {
+        "\u2013": "-", "\u2014": "-",   # en and em dash to hyphen
+        "\u2018": "'", "\u2019": "'",   # curly single quotes
+        "\u201c": '"', "\u201d": '"',   # curly double quotes
+        "\u00df": "ss",                 # sharp s
+        "\u00e6": "ae", "\u0153": "oe",
+    }
+    for bad, good in swaps.items():
+        video_name = video_name.replace(bad, good)
+
+    # NFKD splits an accented letter into its base letter plus a combining
+    # mark; encoding to ASCII then drops the marks, and anything else that
+    # is not ASCII at all, such as an emoji.
+    folded = (unicodedata.normalize("NFKD", video_name)
+              .encode("ascii", "ignore").decode("ascii"))
+
+    folded = folded.replace(" ", "_").replace("-", "_").lower()
+    return folded.strip("_") or "video"
 
 
 def is_already_processed(category, name):
