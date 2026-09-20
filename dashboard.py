@@ -29,11 +29,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 DB = os.path.join("study_logs", "study.db")
 
-# The counterbalancing table in the study script plans for twelve, three
-# categories each, so every category is seen six times.
-TARGET_PARTICIPANTS = 12
-CATEGORIES = ["Lecture", "Documentary", "Conference", "News",
-              "Whiteboard", "Cooking"]
+# The counterbalancing table in the study script plans for twenty-one,
+# three categories each, so every category is seen nine times. The count
+# has to divide participants times three by the number of categories:
+# twenty-one and twenty-eight do for seven categories, twenty-four does
+# not, which is why this is not the round number it looks like it should
+# be.
+TARGET_PARTICIPANTS = 21
+CATEGORIES = ["Lecture and slides", "Whiteboard and explainer",
+              "Product review", "Talks and interviews", "How-to guides",
+              "Documentary and News", "Vlog and influencer"]
 
 INK = "#0C2440"
 ACCENT = "#2563EB"

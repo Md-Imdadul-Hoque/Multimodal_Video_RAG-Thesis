@@ -2583,7 +2583,7 @@ def _init_state():
 #
 # Every scale is labelled at all five points rather than only at the ends
 # and the middle. An unlabelled 2 or 4 leaves each participant to decide
-# privately what it means, and with twelve people that variation is not
+# privately what it means, and with twenty-one people that variation is not
 # something the analysis can absorb.
 
 # One option per corpus category, in the same order, plus the kinds
