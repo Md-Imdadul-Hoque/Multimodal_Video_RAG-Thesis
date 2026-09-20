@@ -2586,18 +2586,28 @@ def _init_state():
 # privately what it means, and with twelve people that variation is not
 # something the analysis can absorb.
 
-# The video kinds are the corpus categories plus the kinds people watch
-# that the corpus does not hold. A participant who watches only the
-# latter is worth knowing about; the list would be dishonest without
-# them.
+# One option per corpus category, in the same order, plus the kinds
+# people watch that the corpus does not hold. A participant who watches
+# only the latter is worth knowing about; the list would be dishonest
+# without them.
+#
+# The one-to-one part is what makes the answer usable. The question is
+# here so the analysis can ask whether someone rated the categories they
+# already watch differently from the ones they do not, and that join only
+# works if every category a participant can be shown is also something
+# they can say they watch. This list had drifted: it was written for six
+# categories and no product reviews, and by the time the corpus reached
+# seven categories, Whiteboard and Product review had no option at all
+# while Documentary and News had one each for what is now one category.
 VIDEO_TYPE_OPTIONS = [
     "Lectures and course recordings",
-    "Tutorials and how-to videos",
-    "Documentaries",
-    "News and current affairs",
+    "Whiteboard and explainer videos",
+    "Product reviews",
     "Talks, interviews and podcasts",
-    "Cooking and recipes",
-    "Entertainment, vlogs and gaming",
+    "Tutorials, how-to and recipes",
+    "Documentaries and news",
+    "Vlogs and influencers",
+    # Not in the corpus, which excludes anything under two minutes.
     "Short clips (Shorts, Reels, TikTok)",
     "Something else",
 ]
