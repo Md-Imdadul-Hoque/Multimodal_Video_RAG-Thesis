@@ -555,7 +555,16 @@ class VideoProcessor:
                     pass
                 st.info(f"🎤 Transcribing on {device.upper()}")
                 model = whisper.load_model("base", device=device)
-                result = model.transcribe(audio_path, fp16=(device == "cuda"))
+                # Whisper guesses the language from the first thirty seconds,
+                # and on a talk that opens with music it guesses badly. One
+                # video in the corpus was detected as Welsh and transcribed
+                # into 3,500 characters of nonsense; the same audio with the
+                # language pinned came back as clean English. The corpus is
+                # English by inclusion criterion, so there is nothing to
+                # detect and pinning it removes the whole failure mode.
+                result = model.transcribe(
+                    audio_path, fp16=(device == "cuda"), language="en",
+                )
 
                 # Store segments with timestamps
                 if "segments" in result:
