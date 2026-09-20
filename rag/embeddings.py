@@ -90,12 +90,36 @@ def _build_gemini_multimodal_embedding(
             self._types = _gtypes
             self._use_prefix = use_prefix
 
+        # ── rate limiting ────────────────────────────────────
+        # Indexing one video is two embedding calls per frame with nothing
+        # between them, and llama-index issues them in a plain loop. A
+        # 1,371-frame video is 2,742 calls in a burst, which passes
+        # whatever per-minute quota the key has and comes back 429
+        # RESOURCE_EXHAUSTED. The video is fine, the corpus is fine, and
+        # the request simply has to be made again a moment later.
+        #
+        # The google client already retries internally and gives up while
+        # the window is still closed, so the wait has to be longer than
+        # anything it does: roughly 4, 8, 16, 32 and 64 seconds.
+        def _embed_with_backoff(self, contents, cfg, attempts: int = 6):
+            import time as _time
+            for attempt in range(attempts):
+                try:
+                    return self._client.models.embed_content(
+                        model=self._model, contents=contents, config=cfg,
+                    )
+                except Exception as exc:
+                    text = str(exc)
+                    exhausted = "429" in text or "RESOURCE_EXHAUSTED" in text
+                    if not exhausted or attempt == attempts - 1:
+                        raise
+                    _time.sleep(4 * (2 ** attempt))
+            raise RuntimeError("unreachable")
+
         # ── shared low-level call ────────────────────────────
         def _embed(self, contents) -> List[float]:
             cfg = self._types.EmbedContentConfig(output_dimensionality=self._dim)
-            resp = self._client.models.embed_content(
-                model=self._model, contents=contents, config=cfg,
-            )
+            resp = self._embed_with_backoff(contents, cfg)
             vals = list(resp.embeddings[0].values)
             # MRL truncation below 3072 returns un-normalized vectors.
             if self._dim != 3072:
