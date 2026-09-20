@@ -299,6 +299,14 @@ def save_demo_data(
     frames_dir = os.path.join(demo_dir, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
+    # A frame whose source has gone is not a frame to skip. Skipping it
+    # silently is what produced videos that looked complete, with a full
+    # frame_metadata.json and an empty frames/ folder, whose evidence
+    # images then failed to load in front of a participant with nothing
+    # anywhere reporting why. The extraction temp folder is deleted after
+    # every video, so anything that disturbs it mid-run loses the frames,
+    # and the only honest response is to refuse to write the video at all.
+    missing = []
     for meta in frame_metadata:
         src = meta["file_path"]
         if os.path.exists(src):
@@ -306,6 +314,15 @@ def save_demo_data(
             dst = os.path.join(frames_dir, filename)
             shutil.copy2(src, dst)
             meta["file_path"] = dst
+        else:
+            missing.append(src)
+    if missing:
+        raise RuntimeError(
+            f"{len(missing)} of {len(frame_metadata)} extracted frames were "
+            f"gone before they could be saved, the first being {missing[0]!r}. "
+            f"Nothing was written for this video. The usual cause is a second "
+            f"preparation run clearing demo_data/_temp/ underneath this one."
+        )
 
     if source_video_path and os.path.exists(source_video_path):
         ext = os.path.splitext(source_video_path)[1]

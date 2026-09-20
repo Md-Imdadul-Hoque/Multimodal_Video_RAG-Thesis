@@ -321,16 +321,28 @@ def process_video(video_info):
     print(f"\n  ✅ Done in {elapsed:.0f}s | Frames: {proc.extracted_frames_count} | With text: {ft} | Transcription: {tl} chars")
 
     print(f"  💾 Saving...")
-    demo_path = save_demo_data(
-        category_folder=cat, video_name=name,
-        frame_metadata=proc.frame_metadata,
-        video_metadata=proc.video_metadata,
-        source_frames_dir=temp,
-        source_video_path=vp,
-        video_title=title,
-        description=cat_info.get("description", ""),
-        sample_questions=cat_info.get("sample_questions", []),
-    )
+    try:
+        demo_path = save_demo_data(
+            category_folder=cat, video_name=name,
+            frame_metadata=proc.frame_metadata,
+            video_metadata=proc.video_metadata,
+            source_frames_dir=temp,
+            source_video_path=vp,
+            video_title=title,
+            description=cat_info.get("description", ""),
+            sample_questions=cat_info.get("sample_questions", []),
+        )
+    except RuntimeError as exc:
+        # Half a video is worse than none of it. A folder holding metadata
+        # for frames that were never copied reads as a finished video
+        # everywhere that counts them, and only fails when a participant
+        # is looking at it, so the partial folder goes too.
+        print(f"  ❌ {exc}")
+        partial = os.path.join(DEMO_DATA_DIR, cat, name)
+        if os.path.isdir(partial):
+            shutil.rmtree(partial, ignore_errors=True)
+            print(f"  🧹 Removed the partial folder at {partial}")
+        return False
     print(f"  ✅ Saved to demo_data/{cat}/{name}/")
 
     # Build and persist vector index
