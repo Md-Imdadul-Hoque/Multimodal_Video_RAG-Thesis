@@ -114,13 +114,13 @@ def report_participants(people, rows):
         asked[r["participant_id"]] += 1
 
     print(f"{'Code':<10}{'Age':>4}  {'Condition':<10}{'Asked':>6}"
-          f"  {'Field':<22}{'Finished':<10}")
+          f"  {'Gender':<22}{'Finished':<10}")
     for p in people:
         print(f"{p['participant_id']:<10}"
               f"{p['age'] if p['age'] is not None else '—':>4}  "
               f"{(p['condition'] or ''):<10}"
               f"{asked.get(p['participant_id'], 0):>6}  "
-              f"{(p['field'] or '')[:20]:<22}"
+              f"{(p['gender'] or '')[:20]:<22}"
               f"{'yes' if p['finished_at'] else 'no':<10}")
 
     ages = [p["age"] for p in people if p["age"] is not None]
@@ -198,8 +198,8 @@ def report_post_study(post):
         # About 68 to 70 is the mean across large pools of studies: 70 in
         # the 2,324 questionnaires Bangor, Kortum and Miller (2008)
         # collected, 68 in the roughly 500 studies Sauro (2011) pooled.
-        # With twelve participants the interval around the mean is wide,
-        # so the number is a position rather than a verdict.
+        # With twenty-one participants the interval around the mean is
+        # wide, so the number is a position rather than a verdict.
         print("   reference: about 68 to 70 is the average across large "
               "pools of studies (Bangor et al. 2008; Sauro 2011)")
 

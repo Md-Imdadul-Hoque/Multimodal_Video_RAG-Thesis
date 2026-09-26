@@ -17,3 +17,11 @@ maxUploadSize = 1000
 [client]
 toolbarMode = "minimal"
 showErrorDetails = "stacktrace"
+
+[browser]
+# Streamlit sends anonymous usage statistics from the browser to its own
+# servers unless told not to. The privacy policy promises participants
+# that the session stays at the University of Bremen apart from the two
+# AI services it names, and a third, unnamed destination would make that
+# promise untrue.
+gatherUsageStats = false

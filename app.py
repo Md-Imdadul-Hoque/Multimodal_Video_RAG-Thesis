@@ -2670,9 +2670,6 @@ BACKGROUND_QUESTIONS = [
 # declining from forgetting, and the difference matters when reporting
 # who took part.
 GENDER_OPTIONS = ["Male", "Female", "Diverse", "Prefer not to say"]
-EDUCATION_OPTIONS = ["Secondary school", "Bachelor's degree",
-                     "Master's degree", "Doctorate", "Other",
-                     "Prefer not to say"]
 
 
 def _study_intake_header(step: str, caption: str):
@@ -2879,15 +2876,6 @@ def _render_login_page():
                     gender = st.selectbox("Gender", GENDER_OPTIONS,
                                           index=None, placeholder="Select",
                                           filter_mode=None)
-                c3, c4 = st.columns(2)
-                with c3:
-                    education = st.selectbox("Highest completed education",
-                                             EDUCATION_OPTIONS,
-                                             index=None, placeholder="Select",
-                                             filter_mode=None)
-                with c4:
-                    field = st.text_input("Field of study or work",
-                                          placeholder="e.g. Biology, Nursing")
 
                 # What is collected, stated before the box that agrees to
                 # it, so the agreement is to something the participant
@@ -2899,22 +2887,26 @@ def _render_login_page():
                     <div class="privacy-box">
                       <div class="privacy-title">Data security and privacy</div>
                       <ul>
-                        <li><b>Recorded:</b> your participant code, the
-                          optional details above, your questionnaire
-                          answers, and everything in the session: the
-                          questions you ask, the answers you get, the
-                          frames shown, the moments you play, your
+                        <li><b>Recorded:</b> your participant code, your
+                          age and gender if you give them, your
+                          questionnaire answers, and what you do in the
+                          session: the questions you ask, the answers and
+                          frames you see, the moments you play, your
                           ratings and how long each answer took.</li>
-                        <li><b>Not recorded:</b> your name, e-mail, IP
+                        <li><b>Never recorded:</b> your name, e-mail, IP
                           address, or any audio, video or screen
                           recording of you.</li>
-                        <li><b>Stored:</b> on University of Bremen
-                          infrastructure only. The text of a question is
-                          sent to the AI services that write the answer;
-                          your code and ratings never are.</li>
+                        <li><b>Kept:</b> at the University of Bremen, and
+                          seen only by the study team, always under your
+                          code.</li>
+                        <li><b>Shared:</b> the text of your questions is
+                          sent to OpenAI and Google so the system can
+                          answer them. Nothing that identifies you goes
+                          with it, so please do not type personal
+                          information into the question box.</li>
                         <li><b>Your rights:</b> taking part is voluntary.
-                          You can stop at any time and have the data under
-                          your code deleted.</li>
+                          You can stop at any time and have everything
+                          under your code deleted.</li>
                       </ul>
                     </div>
                     """,
@@ -2946,8 +2938,6 @@ def _render_login_page():
                         condition=st.session_state.get("study_condition", "full"),
                         age=int(age) if age else None,
                         gender=gender or "",
-                        education=education or "",
-                        field=field.strip(),
                         consent=True,
                     )
                     if not ok:

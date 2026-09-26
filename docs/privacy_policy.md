@@ -1,42 +1,82 @@
-# Data security and privacy policy
+# Privacy and data protection
 
-**Study:** What's in That Frame — multimodal question answering for video
-**Conducted by:** Md Imdadul Hoque, Master's student, University of Bremen
-**Supervised by:** Dr. Nina Wenig, University of Bremen
+**What's in That Frame: asking questions about videos**
+A Master's thesis study at the University of Bremen
 
-This study is part of a Master's thesis. Taking part is voluntary. You can stop at any time without giving a reason, and stopping has no disadvantage for you.
+- **Researcher:** Md Imdadul Hoque
+- **Supervisor:** Dr. Nina Wenig
 
-## What is recorded
+Thank you for considering taking part. This page explains, in plain language, what the study collects, where it goes, who can see it, and what you can ask us to do with it.
 
-- **A participant code**, given to you by the facilitator. Your name is never stored, and nobody outside the study team can connect the code to you.
-- **Optional details** you choose to give at sign in: age, gender, highest completed education, and field of study or work. Each of these can be left blank.
-- **Your answers** to the short questionnaire before the session and the one after it.
-- **What happens during the session:** every question you type or select, the answer the system generates, which video frames it shows as evidence, which moments you play, how you rate each answer, and how long each answer took.
+Taking part is entirely voluntary. You can stop at any moment without giving a reason, and stopping has no consequences for you.
 
-## What is not recorded
+## In short
 
-No name, e-mail address, postal address or telephone number. No IP address or device identifier. No audio, video or screen recording of you. No login to any account of yours.
+- You are identified only by a code. We never learn your name.
+- We record what you do in the system, so that we can study how well it works.
+- Your data is kept at the University of Bremen.
+- The text of the questions you type is sent to two AI services, OpenAI and Google, so that the system can answer them. Nothing that identifies you is sent with it.
+- You can have everything stored under your code deleted.
 
-## Where your data goes
+## What we record
 
-Everything listed above is stored on the study computer and on University of Bremen infrastructure only. It is not uploaded to a cloud service.
+**Your participant code.** The facilitator gives you a code such as P07. It is the only thing that links your answers together. Your name is never written down anywhere in the study, so nobody outside the study team can connect the code to you.
 
-There is one exception you should know about. To generate an answer, the **text of your question** and a few still frames from the video are sent over an encrypted connection to two commercial AI services, OpenAI and Google. Your participant code, your details and your ratings are never sent to them. Please do not type personal information about yourself or anyone else into the question box.
+**Your age and gender, if you choose to give them.** Both are optional. Leave them blank and nothing changes.
 
-## Who can see it
+**Your questionnaire answers,** from the short questionnaire before the session and the one after it.
 
-Only the student conducting the study and the supervising researcher. Results appear in the thesis, and possibly in a scientific publication, either in aggregated form or under participant codes. A question you typed may be quoted as an example, without any code or other identifier attached.
+**What happens during the session.** Each question you ask, the answer the system gives, the video frames it shows as evidence, the moments you choose to play, how you rate each answer, and how long each answer took to arrive.
 
-## How long it is kept
+## What we never record
 
-The raw data is kept until the thesis has been assessed, and is then deleted. The anonymised, aggregated results remain in the thesis.
+Your name, e-mail address, postal address or telephone number. Your IP address or any identifier of your device. Any audio, video, photo or screen recording of you. Any login to an account of yours.
+
+## Where your data is kept, and who can see it
+
+Everything listed above is stored at the University of Bremen, on the study computer and on university infrastructure. None of it is placed on public cloud storage.
+
+The University of Bremen is responsible for this study. Inside the university, your data can be seen only by the researcher, the supervising researcher and, where they need it to assess the thesis, its examiners. All of them see participant codes, never names.
+
+## The AI services that answer your questions
+
+The system answers questions with the help of two commercial AI services. To do that, some information has to be sent to them, and we want to be exact about what.
+
+| Service | What it receives | Why |
+|---|---|---|
+| **Google** (Gemini) | the text of your questions | to find the parts of the video that match what you asked |
+| **OpenAI** (GPT) | the text of your questions, together with still frames and text taken from the video | to write the answer, and to check which frames support it |
+
+A few things are worth knowing about this.
+
+- **Nothing that identifies you is sent.** Your code, your age and gender, your questionnaire answers and your ratings never leave the university. The frames come from the video you are watching, never from a camera, so they never show you.
+- **Both services are used through their paid business interfaces.** Under those terms, what we send is not used to train their AI models. The providers may keep it for a short time to detect misuse, and then delete it.
+- **Both companies are based in the United States,** so the text of your questions may be processed outside the European Union, under the safeguards these providers offer for international data transfers.
+- **Please do not type personal information** about yourself or anyone else into the question box. Ask about the video, and nothing you type will say anything about you.
+
+Everything is sent over encrypted connections.
+
+## How the results are used
+
+The findings will appear in the Master's thesis and possibly in a scientific publication. They are reported as totals and averages, or under participant codes. A question you typed may be quoted as an example, but never with your code or anything else that could point to you.
+
+## How long we keep it
+
+The raw data is kept until the thesis has been assessed, and is then deleted. Only the anonymous, combined results remain, inside the thesis itself.
 
 ## Your rights
 
-Under the General Data Protection Regulation (GDPR) you have the right to access, correct and delete the data stored under your code, to withdraw your consent at any time (Art. 7(3) GDPR), and to complain to a data protection authority. To withdraw, tell the facilitator or contact the study team and give your participant code. The data stored under that code will then be deleted. This is possible until the results have been aggregated for the thesis, after which individual data can no longer be separated out.
+Under the EU General Data Protection Regulation (GDPR) you have the right to
 
-The legal basis for processing your data is your consent (Art. 6(1)(a) GDPR).
+- see the data stored under your code, and have it corrected,
+- have it deleted,
+- withdraw your consent at any time, which does not affect anything processed before you withdrew (Art. 7(3) GDPR),
+- complain to a data protection supervisory authority.
+
+To use any of these rights, tell the facilitator or contact the study team and give your participant code. We will then delete everything stored under it. This is possible until the results have been combined for the thesis, after which your individual data can no longer be picked out.
+
+We process your data on the basis of your consent (Art. 6(1)(a) GDPR).
 
 ## Contact
 
-The facilitator will give you the contact details of the study team and of the university's data protection officer on request.
+The facilitator will give you the contact details of the study team, and of the University of Bremen's data protection officer, whenever you ask.

@@ -90,9 +90,11 @@ def log_participant(
     condition: str,
     age: Optional[int],
     gender: str,
-    education: str,
-    field: str,
     consent: bool,
+    # No longer asked at sign in. Kept as optional arguments so sessions
+    # recorded before they were dropped still replay from their log files.
+    education: str = "",
+    field: str = "",
 ) -> bool:
     """Record who is doing this session, written once at login."""
     if is_dev(participant):

@@ -205,8 +205,9 @@ SELECT
     p.condition                          AS condition,
     p.age                                AS age,
     p.gender                             AS gender,
-    p.education                          AS education,
-    p.field                              AS field,
+    -- Education and field of study were asked at sign in until they were
+    -- dropped. The columns stay in the participants table, so nothing
+    -- recorded earlier is lost; they simply stop appearing here.
     COUNT(i.query_id)                    AS questions_asked,
     SUM(CASE WHEN i.rating_helpfulness IS NOT NULL THEN 1 ELSE 0 END)
                                          AS answers_rated,
@@ -426,9 +427,9 @@ def upsert_participant(
     condition: str,
     age: Optional[int],
     gender: str,
-    education: str,
-    field: str,
     consent: bool,
+    education: str = "",
+    field: str = "",
 ) -> bool:
     """Create or update the participant row written at login.
 
