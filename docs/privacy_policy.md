@@ -14,7 +14,7 @@ Taking part is entirely voluntary. You can stop at any moment without giving a r
 
 - You are identified only by a code. We never learn your name.
 - We record what you do in the system, so that we can study how well it works.
-- Your data is kept at the University of Bremen.
+- Your data is kept at the University of Bremen for ten years, as German research rules require, under your code and never your name.
 - The text of the questions you type is sent to two AI services, OpenAI and Google, so that the system can answer them. Nothing that identifies you is sent with it.
 - You can have everything stored under your code deleted.
 
@@ -62,7 +62,11 @@ The findings will appear in the Master's thesis and possibly in a scientific pub
 
 ## How long we keep it
 
-The raw data is kept until the thesis has been assessed, and is then deleted. Only the anonymous, combined results remain, inside the thesis itself.
+Research findings can only be trusted if they can be checked later. For that reason, the German Research Foundation's rules for good research practice ask universities to keep the data behind a study for ten years, and this study follows them.
+
+What is kept is your participant code and what you did under it: your questions, your ratings and your questionnaire answers, with your age and gender if you gave them. It never includes your name. It stays at the University of Bremen, with the same restricted access as during the study, and is deleted after ten years.
+
+Anything that could connect your code to you as a person, such as the message that arranged your session, is deleted as soon as the thesis has been assessed. From then on the study team has no record of whose data is whose, and the stored data can no longer be traced back to you.
 
 ## Your rights
 
@@ -73,7 +77,7 @@ Under the EU General Data Protection Regulation (GDPR) you have the right to
 - withdraw your consent at any time, which does not affect anything processed before you withdrew (Art. 7(3) GDPR),
 - complain to a data protection supervisory authority.
 
-To use any of these rights, tell the facilitator or contact the study team and give your participant code. We will then delete everything stored under it. This is possible until the results have been combined for the thesis, after which your individual data can no longer be picked out.
+To use any of these rights, tell the facilitator or contact the study team and give your participant code. We will then delete everything stored under it. You can do this at any time during the ten years, so keep your code if you think you might want to. Results already published in the thesis as totals and averages cannot be changed afterwards, but nothing in them identifies you.
 
 We process your data on the basis of your consent (Art. 6(1)(a) GDPR).
 

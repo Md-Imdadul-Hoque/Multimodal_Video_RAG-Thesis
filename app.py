@@ -2896,9 +2896,10 @@ def _render_login_page():
                         <li><b>Never recorded:</b> your name, e-mail, IP
                           address, or any audio, video or screen
                           recording of you.</li>
-                        <li><b>Kept:</b> at the University of Bremen, and
-                          seen only by the study team, always under your
-                          code.</li>
+                        <li><b>Kept:</b> at the University of Bremen for
+                          ten years, as German research rules require.
+                          Always under your code, never your name, and
+                          seen only by the study team.</li>
                         <li><b>Shared:</b> the text of your questions is
                           sent to OpenAI and Google so the system can
                           answer them. Nothing that identifies you goes
