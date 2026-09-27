@@ -261,22 +261,27 @@ def dashboard():
     if post.empty:
         st.caption("No one has reached it yet.")
     else:
-        sus = post["sus_score"].dropna()
+        prag = post["ueq_pragmatic"].dropna()
+        hedo = post["ueq_hedonic"].dropna()
         future = post["bi_future"].dropna()
-        recommend = post["bi_recommend"].dropna()
         q1, q2, q3, q4 = st.columns(4)
         q1.metric("Completed", f"{len(post)} of {n_people}")
-        q2.metric("SUS score", f"{sus.mean():.1f}" if len(sus) else "—",
-                  help="0 to 100. About 68 to 70 is the average across "
-                       "large pools of studies (Bangor, Kortum and "
-                       "Miller 2008; Sauro 2011).")
-        q3.metric("Would use again", f"{future.mean():.2f} of 5"
+        q2.metric("UEQ-S pragmatic", f"{prag.mean():+.2f}" if len(prag)
+                  else "—",
+                  help="Does the system help get the task done. -3 to +3; "
+                       "above +0.8 is a positive evaluation.")
+        q3.metric("UEQ-S hedonic", f"{hedo.mean():+.2f}" if len(hedo)
+                  else "—",
+                  help="Is it engaging to use. -3 to +3; above +0.8 is a "
+                       "positive evaluation.")
+        q4.metric("Would use again", f"{future.mean():.2f} of 5"
                   if len(future) else "—")
-        q4.metric("Would recommend", f"{recommend.mean():.2f} of 5"
-                  if len(recommend) else "—")
         st.caption(
-            "SUS is the ten standard usability items, scored 0 to 100. The "
-            "two intentions are single agreement items, 1 to 5."
+            "UEQ-S is eight pairs of opposite words (Schrepp, Hinderks and "
+            "Thomaschewski 2017), each scored -3 to +3. Pragmatic quality "
+            "is the first four pairs, hedonic the last four. The handbook "
+            "reads a mean above +0.8 as positive and below -0.8 as "
+            "negative. Would use again is one agreement item, 1 to 5."
         )
 
         # Everything each person actually chose, not just what it averages
@@ -287,13 +292,15 @@ def dashboard():
         # nobody can act on.
         st.markdown("**Every answer, participant by participant**")
 
-        sus_cols = [c for c in (f"sus_{i:02d}" for i in range(1, 11))
+        ueq_cols = [c for c in (f"ueq_{i:02d}" for i in range(1, 9))
                     if c in post]
-        if sus_cols:
-            items = post[["participant"] + sus_cols + ["sus_score"]].copy()
+        if ueq_cols:
+            items = post[["participant"] + ueq_cols
+                         + ["ueq_pragmatic", "ueq_hedonic",
+                            "ueq_overall"]].copy()
             items.columns = (["participant"]
-                             + [f"S{i}" for i in range(1, len(sus_cols) + 1)]
-                             + ["SUS score"])
+                             + [f"U{i}" for i in range(1, len(ueq_cols) + 1)]
+                             + ["Pragmatic", "Hedonic", "Overall"])
             st.dataframe(items, width="stretch", hide_index=True)
 
             # The wording comes from the database rather than from a copy
@@ -307,13 +314,13 @@ def dashboard():
             if not wording.empty:
                 said = dict(zip(wording["question_key"],
                                 wording["question_text"]))
-                with st.expander("What S1 to S10 say"):
-                    for i, key in enumerate(sus_cols, start=1):
-                        st.markdown(f"**S{i}.** {said.get(key, key)}")
+                with st.expander("What U1 to U8 say"):
+                    for i, key in enumerate(ueq_cols, start=1):
+                        st.markdown(f"**U{i}.** {said.get(key, key)}")
                     st.caption(
-                        "Odd items are worded positively and even ones "
-                        "negatively, which is why a low number is a good "
-                        "answer on the even rows."
+                        "U1 to U8 are the raw positions, 1 to 7, with the "
+                        "negative word at 1. The three scores are those "
+                        "positions minus four, averaged."
                     )
 
         labels = [

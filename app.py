@@ -2203,6 +2203,41 @@ summary:focus-visible {{
    scale rather than five separate buttons, and the chosen point swells
    for a beat so the click is seen to land. Fill widths are arithmetic
    on the fixed point width and gap, which is why both are pinned. */
+/* UEQ-S: seven equal circles between two opposite words. No numbers are
+   shown, because a number on each point turns a semantic differential into
+   a rating scale. The number stays in the markup, clipped out of sight, so
+   a screen reader still reads it. One line always: the seven points are
+   the scale, and a wrapped row would split it. */
+[class*="st-key-ueq_"] div[role="radiogroup"] {{
+    flex-wrap: nowrap !important;
+    justify-content: space-between;
+    gap: 6px !important;
+}}
+[class*="st-key-ueq_"] div[role="radiogroup"] label {{
+    position: relative;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    justify-content: center;
+}}
+[class*="st-key-ueq_"] div[role="radiogroup"] label > div:last-child {{
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}}
+.ueq-pole {{
+    font-size: var(--fs-sm);
+    color: {INK_BODY};
+    line-height: 1.25;
+}}
+.ueq-left {{ text-align: right; }}
+.ueq-right {{ text-align: left; }}
 [class*="st-key-likert_"] div[role="radiogroup"] {{
     position: relative;
     z-index: 0;
@@ -3049,38 +3084,68 @@ def _render_background_page():
 # ═══════════════════════════════════════════════════════════════
 # Closing questionnaire — after the session, before goodbye
 # ═══════════════════════════════════════════════════════════════
-# The supervisor asked for at least ten standard questions after the
-# session, about behaviour and about whether people would use a system like
-# this again. The ten are the System Usability Scale (Brooke 1996), taken
-# verbatim apart from "this system", because a standard instrument is
-# comparable across studies and has a published reference point (about 68
-# to 70 is the average across large pools of studies: Bangor, Kortum and
-# Miller 2008; Sauro 2011), and a scale written for this thesis would have
-# neither.
+# The standard instrument is the short User Experience Questionnaire,
+# UEQ-S (Schrepp, Hinderks and Thomaschewski 2017). It replaced the System
+# Usability Scale at the supervisor's request, because the SUS measures
+# usability alone and this study asks about the experience of using the
+# system, which the UEQ family is built for.
 #
-# The items after it are the behavioural ones. Two are intention to use,
-# the construct the technology acceptance literature (Davis 1989;
-# Venkatesh et al. 2003) finds predicts actual use, one is perceived
-# usefulness, and one is specific to this thesis: whether seeing the
-# frames an answer came from changed trust in it, which is the mechanism
-# the whole evidence display exists for. The source checking habit sits
-# here rather than in the intake so that it cannot prime the session.
-SUS_ITEMS = [
-    ("sus_01", "I think that I would like to use this system frequently."),
-    ("sus_02", "I found the system unnecessarily complex."),
-    ("sus_03", "I thought the system was easy to use."),
-    ("sus_04", "I think that I would need the support of a technical person "
-               "to be able to use this system."),
-    ("sus_05", "I found the various functions in this system were well "
-               "integrated."),
-    ("sus_06", "I thought there was too much inconsistency in this system."),
-    ("sus_07", "I would imagine that most people would learn to use this "
-               "system very quickly."),
-    ("sus_08", "I found the system very cumbersome to use."),
-    ("sus_09", "I felt very confident using the system."),
-    ("sus_10", "I needed to learn a lot of things before I could get going "
-               "with this system."),
+# Eight pairs of opposite words on a seven point scale. The first four are
+# pragmatic quality, whether the system helps get the task done; the last
+# four are hedonic quality, whether it is engaging to use. The wording and
+# the order are the published English version and must not be edited: a
+# changed item is no longer the UEQ-S and has nothing to be compared with.
+# A German version exists and is validated too, if the study is ever run
+# in German.
+#
+# Scoring subtracts four from each answer, so every item runs from -3 to
+# +3 and the midpoint is zero. The two scale means and the overall mean are
+# computed in v_post_study. The handbook reads a mean above +0.8 as a
+# positive evaluation and below -0.8 as a negative one.
+#
+# The items after it are the behavioural ones: intention to use, the
+# construct the technology acceptance literature (Davis 1989; Venkatesh et
+# al. 2003) finds predicts actual use, perceived usefulness, and one
+# specific to this thesis, whether seeing the frames an answer came from
+# changed trust in it.
+UEQ_ITEMS = [
+    ("ueq_01", "obstructive", "supportive"),
+    ("ueq_02", "complicated", "easy"),
+    ("ueq_03", "inefficient", "efficient"),
+    ("ueq_04", "confusing", "clear"),
+    ("ueq_05", "boring", "exciting"),
+    ("ueq_06", "not interesting", "interesting"),
+    ("ueq_07", "conventional", "inventive"),
+    ("ueq_08", "usual", "leading edge"),
 ]
+UEQ_SCALE = ["1", "2", "3", "4", "5", "6", "7"]
+
+
+def _ask_ueq(items):
+    """Seven circles between two opposite words, one row per pair.
+
+    The circles carry no visible number, because the UEQ is a semantic
+    differential and a number on each point turns it into a rating scale.
+    The numbers stay in the markup as hidden text, so a screen reader still
+    announces them and the answer stored is the position, 1 to 7.
+    """
+    picked = {}
+    for key, left, right in items:
+        c1, c2, c3 = st.columns([2, 5, 2], vertical_alignment="center")
+        with c1:
+            st.markdown(f'<div class="ueq-pole ueq-left">{left}</div>',
+                        unsafe_allow_html=True)
+        with c2:
+            picked[key] = st.radio(
+                f"{left} or {right}", UEQ_SCALE, index=None,
+                horizontal=True, key=key, label_visibility="collapsed",
+            )
+        with c3:
+            st.markdown(f'<div class="ueq-pole ueq-right">{right}</div>',
+                        unsafe_allow_html=True)
+    return picked
+
+
 AGREE_SCALE = ["1", "2", "3", "4", "5"]
 AGREE_HINT = "1 = strongly disagree · 5 = strongly agree"
 
@@ -3130,12 +3195,13 @@ def _render_closing_page():
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_closing", clear_on_submit=False):
-            st.markdown('<div class="closing-legend">Ten short statements. '
-                        'For each one, 1 means you strongly disagree and 5 '
-                        'means you strongly agree.</div>',
+            st.markdown('<div class="closing-legend">Eight pairs of '
+                        'opposite words. For each pair, click the circle '
+                        'closest to the word that describes the system '
+                        'better. The middle circle means neither. Go with '
+                        'your first impression.</div>',
                         unsafe_allow_html=True)
-            sus_items = [(k, q, AGREE_SCALE, "", "one") for k, q in SUS_ITEMS]
-            picked = _ask_items(sus_items, "sus", horizontal=True)
+            picked = _ask_ueq(UEQ_ITEMS)
             st.markdown('<div class="closing-legend">And a few about you '
                         'and the future.</div>', unsafe_allow_html=True)
             picked.update(_ask_items(CLOSING_ITEMS, "close", horizontal=True))
@@ -3143,14 +3209,18 @@ def _render_closing_page():
                                               width="stretch")
 
         if submitted:
-            required = [(k, q) for k, q in SUS_ITEMS] + [
+            # The pair is stored as the question text, so the database
+            # records exactly which two words the participant chose between.
+            ueq_text = {k: f"{l} – {r}" for k, l, r in UEQ_ITEMS}
+            required = [(k, ueq_text[k]) for k, _, _ in UEQ_ITEMS] + [
                 (k, q) for k, q, _, _, kind in CLOSING_ITEMS if kind != "text"]
             missing = [q for k, q in required if not picked.get(k)]
             if missing:
-                st.error(f"Please answer every question except the two "
-                         f"open ones. {len(missing)} still open.")
+                st.error(f"Please answer every question except the comment "
+                         f"box. {len(missing)} still open.")
             else:
-                answers = [(k, q, picked[k]) for k, q in SUS_ITEMS]
+                answers = [(k, ueq_text[k], picked[k])
+                           for k, _, _ in UEQ_ITEMS]
                 answers += [(k, q, picked[k])
                             for k, q, _, _, _ in CLOSING_ITEMS]
                 ok = study_logger.log_post_study(

@@ -249,22 +249,27 @@ DROP VIEW IF EXISTS v_post_study;
 CREATE VIEW v_post_study AS
 SELECT
     *,
-    ROUND(2.5 * ((sus_01 - 1) + (5 - sus_02) + (sus_03 - 1) + (5 - sus_04)
-               + (sus_05 - 1) + (5 - sus_06) + (sus_07 - 1) + (5 - sus_08)
-               + (sus_09 - 1) + (5 - sus_10)), 1) AS sus_score
+    -- UEQ-S (Schrepp, Hinderks and Thomaschewski 2017). Each answer is a
+    -- position from 1 to 7 and scores that minus four, -3 to +3. Pragmatic
+    -- quality is the first four items, hedonic the last four, overall all
+    -- eight. A scale left incomplete scores NULL rather than a mean of
+    -- whatever was answered. Rows written under the old SUS keys, sus_01
+    -- to sus_10, stay in post_study_answers and no longer appear here.
+    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04) / 4.0 - 4, 2) AS ueq_pragmatic,
+    ROUND((ueq_05 + ueq_06 + ueq_07 + ueq_08) / 4.0 - 4, 2) AS ueq_hedonic,
+    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04
+         + ueq_05 + ueq_06 + ueq_07 + ueq_08) / 8.0 - 4, 2) AS ueq_overall
 FROM (
     SELECT
         participant_id AS participant,
-        MAX(CASE WHEN question_key = 'sus_01' THEN CAST(answer AS INTEGER) END) AS sus_01,
-        MAX(CASE WHEN question_key = 'sus_02' THEN CAST(answer AS INTEGER) END) AS sus_02,
-        MAX(CASE WHEN question_key = 'sus_03' THEN CAST(answer AS INTEGER) END) AS sus_03,
-        MAX(CASE WHEN question_key = 'sus_04' THEN CAST(answer AS INTEGER) END) AS sus_04,
-        MAX(CASE WHEN question_key = 'sus_05' THEN CAST(answer AS INTEGER) END) AS sus_05,
-        MAX(CASE WHEN question_key = 'sus_06' THEN CAST(answer AS INTEGER) END) AS sus_06,
-        MAX(CASE WHEN question_key = 'sus_07' THEN CAST(answer AS INTEGER) END) AS sus_07,
-        MAX(CASE WHEN question_key = 'sus_08' THEN CAST(answer AS INTEGER) END) AS sus_08,
-        MAX(CASE WHEN question_key = 'sus_09' THEN CAST(answer AS INTEGER) END) AS sus_09,
-        MAX(CASE WHEN question_key = 'sus_10' THEN CAST(answer AS INTEGER) END) AS sus_10,
+        MAX(CASE WHEN question_key = 'ueq_01' THEN CAST(answer AS INTEGER) END) AS ueq_01,
+        MAX(CASE WHEN question_key = 'ueq_02' THEN CAST(answer AS INTEGER) END) AS ueq_02,
+        MAX(CASE WHEN question_key = 'ueq_03' THEN CAST(answer AS INTEGER) END) AS ueq_03,
+        MAX(CASE WHEN question_key = 'ueq_04' THEN CAST(answer AS INTEGER) END) AS ueq_04,
+        MAX(CASE WHEN question_key = 'ueq_05' THEN CAST(answer AS INTEGER) END) AS ueq_05,
+        MAX(CASE WHEN question_key = 'ueq_06' THEN CAST(answer AS INTEGER) END) AS ueq_06,
+        MAX(CASE WHEN question_key = 'ueq_07' THEN CAST(answer AS INTEGER) END) AS ueq_07,
+        MAX(CASE WHEN question_key = 'ueq_08' THEN CAST(answer AS INTEGER) END) AS ueq_08,
         MAX(CASE WHEN question_key = 'bi_future'       THEN CAST(answer AS INTEGER) END) AS bi_future,
         MAX(CASE WHEN question_key = 'usefulness'      THEN CAST(answer AS INTEGER) END) AS usefulness,
         MAX(CASE WHEN question_key = 'trust_frames'    THEN CAST(answer AS INTEGER) END) AS trust_frames,

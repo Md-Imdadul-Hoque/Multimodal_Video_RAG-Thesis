@@ -158,22 +158,33 @@ def report_background(background):
     _print_distribution(background)
 
 
-SUS_KEYS = [f"sus_{i:02d}" for i in range(1, 11)]
+UEQ_KEYS = [f"ueq_{i:02d}" for i in range(1, 9)]
+PRAGMATIC, HEDONIC = UEQ_KEYS[:4], UEQ_KEYS[4:]
 
 
-def sus_score(answers: dict):
-    """Brooke's (1996) scoring: 0 to 100, or None until all ten are in.
+def ueq_scores(answers: dict):
+    """UEQ-S scoring: (pragmatic, hedonic, overall), or None if incomplete.
 
-    Odd items are worded positively and score answer minus one; even items
-    are worded negatively and score five minus answer. The sum of the ten
-    contributions, each 0 to 4, is multiplied by 2.5.
+    Each answer is a position from 1 to 7 and scores that minus four, so
+    every item runs from -3 to +3. Pragmatic quality is the mean of the
+    first four items, hedonic quality of the last four, overall of all
+    eight (Schrepp, Hinderks and Thomaschewski 2017).
     """
     try:
-        values = [int(answers[k]) for k in SUS_KEYS]
+        v = {k: int(answers[k]) - 4 for k in UEQ_KEYS}
     except (KeyError, ValueError, TypeError):
         return None
-    total = sum((v - 1) if i % 2 == 0 else (5 - v) for i, v in enumerate(values))
-    return 2.5 * total
+    return (mean([v[k] for k in PRAGMATIC]), mean([v[k] for k in HEDONIC]),
+            mean(list(v.values())))
+
+
+def ueq_reading(value: float) -> str:
+    """The handbook's reading: above +0.8 positive, below -0.8 negative."""
+    if value > 0.8:
+        return "positive"
+    if value < -0.8:
+        return "negative"
+    return "neutral"
 
 
 def report_post_study(post):
@@ -185,27 +196,36 @@ def report_post_study(post):
     for a in post:
         by_person[a["participant_id"]][a["question_key"]] = a["answer"]
 
-    scores = [(who, sus_score(a)) for who, a in by_person.items()]
+    scores = [(who, ueq_scores(a)) for who, a in by_person.items()]
     scored = [sc for _, sc in scores if sc is not None]
     print(f"{len(by_person)} participant(s) answered, {len(scored)} with a "
-          f"complete SUS")
+          f"complete UEQ-S")
+    print(f"   {'':<10}{'pragmatic':>10}{'hedonic':>10}{'overall':>10}")
     for who, sc in scores:
-        print(f"   {who:<10}SUS {'incomplete' if sc is None else f'{sc:.1f}'}")
+        if sc is None:
+            print(f"   {who:<10}incomplete")
+        else:
+            print(f"   {who:<10}{sc[0]:>10.2f}{sc[1]:>10.2f}{sc[2]:>10.2f}")
     if scored:
-        sd = statistics.stdev(scored) if len(scored) > 1 else 0.0
-        print(f"\n   SUS mean {fmt(mean(scored), 1)}  sd {fmt(sd, 1)}  "
-              f"n {len(scored)}")
-        # About 68 to 70 is the mean across large pools of studies: 70 in
-        # the 2,324 questionnaires Bangor, Kortum and Miller (2008)
-        # collected, 68 in the roughly 500 studies Sauro (2011) pooled.
-        # With twenty-one participants the interval around the mean is
+        print()
+        for i, name in enumerate(("Pragmatic", "Hedonic", "Overall")):
+            vals = [sc[i] for sc in scored]
+            sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
+            m = mean(vals)
+            print(f"   {name:<10}mean {fmt(m, 2):>6}  sd {fmt(sd, 2):>5}  "
+                  f"n {len(vals)}  ({ueq_reading(m)})")
+        # The UEQ handbook reads a scale mean above +0.8 as positive and
+        # below -0.8 as negative. For where a mean sits against other
+        # products, excellent to bad, use the official UEQ-S analysis tool
+        # rather than a copy of its benchmark table typed into this file.
+        # With twenty-one participants the interval around each mean is
         # wide, so the number is a position rather than a verdict.
-        print("   reference: about 68 to 70 is the average across large "
-              "pools of studies (Bangor et al. 2008; Sauro 2011)")
+        print("   reading: above +0.8 positive, below -0.8 negative "
+              "(Schrepp, Hinderks and Thomaschewski 2017)")
 
-    # Everything that is not a SUS item, as a distribution. The free text
+    # Everything that is not a UEQ item, as a distribution. The free text
     # answers appear one per line, since counting them is meaningless.
-    rest = [a for a in post if a["question_key"] not in SUS_KEYS
+    rest = [a for a in post if a["question_key"] not in UEQ_KEYS
             and not a["question_key"].startswith("open_")]
     if rest:
         _print_distribution(rest)
