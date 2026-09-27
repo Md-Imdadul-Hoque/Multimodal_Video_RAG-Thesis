@@ -1,6 +1,6 @@
 # Privacy and data protection
 
-**What's in That Frame: asking questions about videos**
+**What's in That Video: asking questions about videos**
 A Master's thesis study at the University of Bremen
 
 - **Researcher:** Md Imdadul Hoque

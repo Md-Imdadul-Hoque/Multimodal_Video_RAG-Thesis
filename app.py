@@ -480,8 +480,19 @@ def _moment_start(meta: dict) -> float:
     return float(meta.get("timestamp_sec", 0.0))
 
 
+# What a participant sees, which is deliberately not the thesis title.
+# The thesis is "What's in That Frame" because frames are what the system
+# retrieves and what the research is about. A participant is not thinking
+# about frames; they are exploring a video and asking it things, so the
+# study interface names the thing they are looking at. The supervisor
+# suggested the change after the first demo.
+APP_TITLE = "What's in That Video"
+APP_TITLE_HTML = "What&#39;s in That Video"
+AUTHOR = "Md Imdadul Hoque"
+SUPERVISOR = "Dr. Nina Wenig"
+
 st.set_page_config(
-    page_title="Multimodal Video Question Answering",
+    page_title=APP_TITLE,
     page_icon="🎥",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -2826,7 +2837,7 @@ def _render_login_page():
                 f"""
                 <div class="signin-hero">
                   <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
-                  <h1 class="signin-title">What's in That Frame</h1>
+                  <h1 class="signin-title">{APP_TITLE_HTML}</h1>
                   <p class="signin-sub">
                     Ask a video a question in your own words. Get an answer
                     back with the exact moments it came from.
@@ -3209,14 +3220,16 @@ def _render_header():
     participant sitting in front of it, and both are already in Settings.
     """
     st.markdown(
-        """
+        f"""
         <div class="lab-header">
             <div class="lab-brand">
                 <div class="lab-logo">MRAG</div>
-                <h1 class="lab-title">What&#39;s in That Frame</h1>
+                <h1 class="lab-title">{APP_TITLE_HTML}</h1>
                 <div class="lab-subtitle">
                     Multimodal video question answering
-                    <span class="lab-byline">· Master&#39;s thesis, University of Bremen</span>
+                    <span class="lab-byline">· Master&#39;s thesis by
+                    <b>{AUTHOR}</b>, supervised by {SUPERVISOR} ·
+                    University of Bremen</span>
                 </div>
             </div>
         </div>
@@ -5394,7 +5407,7 @@ def _render_footer():
         <div class="lab-footer">
           <div class="lab-footer-grid">
             <div>
-              <div class="lab-footer-title">What&#39;s in That Frame</div>
+              <div class="lab-footer-title">{APP_TITLE_HTML}</div>
               <p>Ask a video a question in your own words and get the
                  answer with the exact moments it came from.</p>
             </div>
