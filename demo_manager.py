@@ -29,10 +29,16 @@ from typing import Tuple
 # The emoji are gone. Icons come from CATEGORY_COLOURS in app.py now, so
 # an emoji here was a second, inconsistent icon riding along in the name.
 FOLDER_TO_CATEGORY = {
-    # Lecture and slides
-    "lecture_slides": "Lecture and slides",
-    # Whiteboard and explainer
-    "whiteboard": "Whiteboard and explainer",
+    # Lessons and lectures. The whiteboard videos were moved into the
+    # lecture_slides folder when the two categories merged, and each one's
+    # demo_metadata.json records origin_category so printed slides and
+    # handwriting can still be reported apart. "whiteboard" stays mapped
+    # so a folder by that name would land here rather than alone.
+    "lecture_slides": "Lessons and lectures",
+    "whiteboard": "Lessons and lectures",
+    # Sports
+    "sports": "Sports",
+    "sport": "Sports",
     # News was merged into Documentary. Both spellings stay mapped so an
     # older folder, or a new one named for either genre, lands in the
     # merged category rather than appearing as a category of its own.
@@ -73,6 +79,13 @@ CATEGORY_QUESTIONS = {
         "What is shown on screen at the start?",
         "Which places or things are named?",
         "What does the presenter recommend?",
+    ],
+    "sports": [
+        "Which moment is ranked number one?",
+        "Which players or teams are named on screen?",
+        "In which year and competition did this moment happen?",
+        "What makes this moment remarkable, according to the narrator?",
+        "What was the score, according to the video?",
     ],
     "how_to": [
         "What is being made or fixed in this video?",

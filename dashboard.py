@@ -36,7 +36,7 @@ DB = os.path.join("study_logs", "study.db")
 # not, which is why this is not the round number it looks like it should
 # be.
 TARGET_PARTICIPANTS = 21
-CATEGORIES = ["Lecture and slides", "Whiteboard and explainer",
+CATEGORIES = ["Lessons and lectures", "Sports",
               "Product review", "Talks and interviews", "How-to guides",
               "Documentary and News", "Vlog and influencer"]
 

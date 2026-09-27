@@ -125,7 +125,7 @@ VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 
 CATEGORY_INFO = {
     "lecture_slides": {
-        "display": "Lecture and slides",
+        "display": "Lessons and lectures",
         "description": "Professor with PowerPoint/slides (OCR: High, Audio: High)",
         "sample_questions": [
             "What title or heading is shown on the slides?",
@@ -158,7 +158,7 @@ CATEGORY_INFO = {
         ],
     },
     "documentary": {
-        "display": "Documentary",
+        "display": "Documentary and News",
         "description": "Fast narration with animations, minimal text (OCR: Low, Audio: High)",
         "sample_questions": [
             "Is there any text or label shown on screen during the narration?",
@@ -191,7 +191,7 @@ CATEGORY_INFO = {
         ],
     },
     "news_report": {
-        "display": "News and current affairs",
+        "display": "Documentary and News",
         "description": "News anchor with ticker text and headlines (OCR: Medium, Audio: High)",
         "sample_questions": [
             "What text is shown in the headline, ticker, or lower third?",
@@ -201,8 +201,19 @@ CATEGORY_INFO = {
             "Summarize the main news story covered in this report.",
         ],
     },
+    "sports": {
+        "display": "Sports",
+        "description": "Narrated sports countdowns and stories, a number, a name and a club on screen for each item (OCR: Medium, Audio: High)",
+        "sample_questions": [
+            "Which moment is ranked number one?",
+            "Which players or teams are named on screen?",
+            "In which year and competition did this moment happen?",
+            "What makes this moment remarkable, according to the narrator?",
+            "What was the score, according to the video?",
+        ],
+    },
     "whiteboard": {
-        "display": "Whiteboard and explainer",
+        "display": "Lessons and lectures",
         "description": "Handwritten text on board with explanation (OCR: Medium, Audio: High)",
         "sample_questions": [
             "What text, formula, or diagram is written on the whiteboard?",

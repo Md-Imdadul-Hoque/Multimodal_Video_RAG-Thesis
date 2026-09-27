@@ -576,23 +576,22 @@ ERROR_LINE = "#FECACA"
 # written to exercise a different retrieval path (on-screen text, speech,
 # visual content, and temporal grounding).
 DEFAULT_QUESTIONS = {
-    "Lecture": [
-        "What is the main topic of this lecture?",
-        "What key terms are defined on the slides?",
-        "Summarise the main points the lecturer explains.",
-        "Where does the lecturer introduce the core concept?",
+    # Keys are matched as a substring of the category name, first match
+    # wins. There used to be a "News" key here as well, and because "news"
+    # is inside "Documentary and News" and came earlier in this list, the
+    # documentary set below was never served. Nothing here may be a
+    # substring of another category's name.
+    "Lessons and lectures": [
+        "What is the main topic of this lesson?",
+        "What key terms are defined on the slides or the board?",
+        "What steps does the teacher write out or explain?",
+        "What conclusion does the lesson reach?",
     ],
-    "Whiteboard": [
-        "What is being explained on the whiteboard?",
-        "What steps does the presenter write out?",
-        "Summarise the diagram drawn in this video.",
-        "What conclusion does the presenter reach?",
-    ],
-    "News": [
-        "What is the main news story?",
-        "What headlines appear on screen?",
-        "What facts are reported?",
-        "Where is the key development explained?",
+    "Sports": [
+        "Which moment is ranked number one?",
+        "Which players or teams are named on screen?",
+        "In which year and competition did this moment happen?",
+        "What makes this moment remarkable, according to the narrator?",
     ],
     "Product review": [
         "Which model is being reviewed?",
@@ -704,16 +703,17 @@ def _icon(name: str, cls: str = "") -> str:
     return f'<span class="mi{extra}" aria-hidden="true">{name}</span>'
 
 
-# Eight genres, and the ladder runs in the order of how much text they
-# put on screen, measured across the corpus: lecture slides 142 characters
-# a frame, whiteboard 107, news 34, talks 22, how-to 9, documentary 5.
-# Product review and vlog are new and unmeasured; they are placed where
-# the genre suggests they will land and should be checked once indexed.
+# Seven genres, and the ladder runs broadly in the order of how much text
+# they put on screen. Lessons and lectures is far ahead of everything else,
+# printed slides and handwriting together. Sports is placed second on a
+# guess and has not been measured: its countdowns put a number, a name and
+# a club on screen for every item, but that should be checked once the
+# videos are indexed and the order moved if the guess was wrong.
 CATEGORY_COLOURS = [
     ("lecture",    {"bg": "#EDF3FA", "fg": "#12314F", "line": "#CFE0F2",
-                     "icon": "menu_book", "label": "Lecture"}),
-    ("whiteboard", {"bg": "#E1ECF8", "fg": "#12314F", "line": "#C6DCF1",
-                     "icon": "draw", "label": "Whiteboard"}),
+                     "icon": "school", "label": "Lessons"}),
+    ("sports",     {"bg": "#E1ECF8", "fg": "#12314F", "line": "#C6DCF1",
+                     "icon": "sports_soccer", "label": "Sports"}),
     ("product",    {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
                      "icon": "reviews", "label": "Product review"}),
     ("talks",      {"bg": "#B2CDE9", "fg": "#0C2440", "line": "#93B9E1",
@@ -749,7 +749,7 @@ def category_style(name: str) -> dict:
 # the most text-heavy genre to the least, which is the axis RQ1 asks
 # about, so a participant working left to right meets the categories in
 # the order the thesis discusses them.
-CATEGORY_ORDER = ["lecture", "whiteboard", "product", "talks",
+CATEGORY_ORDER = ["lecture", "sports", "product", "talks",
                   "how-to", "documentary and news", "vlog"]
 
 
@@ -2605,13 +2605,11 @@ def _init_state():
 # here so the analysis can ask whether someone rated the categories they
 # already watch differently from the ones they do not, and that join only
 # works if every category a participant can be shown is also something
-# they can say they watch. This list had drifted: it was written for six
-# categories and no product reviews, and by the time the corpus reached
-# seven categories, Whiteboard and Product review had no option at all
-# while Documentary and News had one each for what is now one category.
+# they can say they watch. It has drifted twice as the categories
+# changed, so any change to the categories must change this list too.
 VIDEO_TYPE_OPTIONS = [
-    "Lectures and course recordings",
-    "Whiteboard and explainer videos",
+    "Lessons and lectures",
+    "Sports",
     "Product reviews",
     "Talks, interviews and podcasts",
     "Tutorials, how-to and recipes",
