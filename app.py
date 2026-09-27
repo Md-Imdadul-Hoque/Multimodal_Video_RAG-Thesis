@@ -489,7 +489,6 @@ def _moment_start(meta: dict) -> float:
 APP_TITLE = "What's in That Video"
 APP_TITLE_HTML = "What&#39;s in That Video"
 AUTHOR = "Md Imdadul Hoque"
-SUPERVISOR = "Dr. Nina Wenig"
 
 st.set_page_config(
     page_title=APP_TITLE,
@@ -3226,10 +3225,7 @@ def _render_header():
                 <div class="lab-logo">MRAG</div>
                 <h1 class="lab-title">{APP_TITLE_HTML}</h1>
                 <div class="lab-subtitle">
-                    Multimodal video question answering
-                    <span class="lab-byline">· Master&#39;s thesis by
-                    <b>{AUTHOR}</b>, supervised by {SUPERVISOR} ·
-                    University of Bremen</span>
+                    Master&#39;s thesis by <b>{AUTHOR}</b> · University of Bremen
                 </div>
             </div>
         </div>
