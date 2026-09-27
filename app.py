@@ -3225,7 +3225,9 @@ def _render_header():
                 <div class="lab-logo">MRAG</div>
                 <h1 class="lab-title">{APP_TITLE_HTML}</h1>
                 <div class="lab-subtitle">
-                    Master&#39;s thesis by <b>{AUTHOR}</b> · University of Bremen
+                    Multimodal video question answering
+                    <span class="lab-byline">· Master&#39;s thesis by
+                    <b>{AUTHOR}</b> · University of Bremen</span>
                 </div>
             </div>
         </div>
