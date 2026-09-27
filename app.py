@@ -3574,7 +3574,7 @@ def _render_video_player_column():
         # Rendered plainly and never rebuilt. Jumping to a moment seeks this
         # element instead of replacing it, which is what keeps playback
         # working after the viewer has paused.
-        st.video(video_file)
+        st.video(_video_source(video_file))
         if st.session_state.get("play_label"):
             jump_col, reset_col = st.columns([3, 1])
             with jump_col:
@@ -4190,7 +4190,8 @@ def _render_answer_section():
                                 # participant has just clicked on the page,
                                 # which is the activation browsers require.
                                 st.video(
-                                    st.session_state.demo_video_file,
+                                    _video_source(
+                                        st.session_state.demo_video_file),
                                     start_time=int(playing["start"]),
                                     autoplay=True,
                                 )
@@ -4883,6 +4884,34 @@ def _run_query(query: str):
 # ═══════════════════════════════════════════════════════════════
 # Load demo video helper
 # ═══════════════════════════════════════════════════════════════
+@st.cache_resource(show_spinner=False, max_entries=2)
+def _video_bytes(path: str, mtime: float) -> bytes:
+    """The video file, read from disk once rather than on every rerun.
+
+    Given a path, st.video reads the whole file into memory every time the
+    script runs, and only then fingerprints it to see whether it already
+    holds a copy. Streamlit reruns on nearly every click, so a 636 MB video
+    was read and copied again for each rating and each question. Handed
+    the same bytes object from this cache, st.video only fingerprints it,
+    which reads a few kilobytes.
+
+    mtime is part of the key so a video re-processed while the server runs
+    is read again rather than served stale. Two entries: the video on
+    screen and the one before it, so switching back is free without
+    holding the whole corpus in memory.
+    """
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def _video_source(path: str):
+    """What to hand st.video: cached bytes when the file is there."""
+    try:
+        return _video_bytes(path, os.path.getmtime(path))
+    except OSError:
+        return path
+
+
 def _load_demo_video(video_info: dict):
     with st.spinner(f"Loading {video_info['name'][:50]}…"):
         frame_metadata, video_metadata, transcription = load_demo_data(

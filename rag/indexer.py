@@ -289,24 +289,22 @@ def _cache_resource(**kwargs):
     return real(**kwargs)
 
 
-# Deserialising one saved index costs seconds, not milliseconds, and the
-# cost is almost entirely one file. Measured on School Math, 411 frames:
+# Opening a saved index took about three seconds whatever its size: nine
+# frames took 3.3 s and 1,431 frames 3.0 s. A profile put almost all of it
+# in building an OpenAI CLIP model. LlamaIndex's multimodal index defaults
+# its image model to the string "clip:ViT-B/32" and resolves it inside the
+# constructor, so every load built CLIP, a network of around 150 million
+# weights initialised on the CPU plus a SHA-256 check of its 340 MB file,
+# and this code then threw it away and attached the Gemini model. That was
+# the wait and the fan noise when a video opened. Passing the right model
+# into the loader means CLIP is never built.
 #
-#     docstore.json               0.1 MB    0.00 s
-#     image__vector_store.json   17.6 MB    7.65 s
+# What is left is parsing image__vector_store.json, which grows with the
+# number of frames: 0.01 s for nine frames, 0.8 s for 1,431.
 #
-# Text vectors live in Chroma, which memory maps and opens in under a
-# second, but image vectors were persisted to LlamaIndex's plain JSON
-# store, so every image embedding is parsed out of text and rebuilt as
-# Python floats on each load. The largest video in the corpus carries a
-# 31 MB store and takes about thirteen seconds, which is the whole of the
-# "Load this video" wait.
-#
-# Caching does not make the first load of a video faster. It makes every
-# load after the first one free, which is what a participant who moves
-# between videos and comes back actually experiences. Fixing the first
-# load means moving image vectors into Chroma, which needs the corpus
-# reindexed.
+# Caching still matters on top of that: every load after the first is
+# free, which is what a participant who moves between videos and comes
+# back actually experiences.
 #
 # Keyed on the directory alone. top_k belongs to the retriever, which is
 # rebuilt per call below and costs nothing, so a settings change must not
@@ -330,13 +328,17 @@ def _load_index_cached(persist_dir: str):
     else:
         storage_ctx = StorageContext.from_defaults(persist_dir=index_store_path)
 
-    index = load_index_from_storage(storage_context=storage_ctx)
-
-    # Critical for multimodal mode: a persisted MultiModalVectorStoreIndex
-    # does not preserve its image_embed_model. Without re-attaching it,
-    # image queries fall back to LlamaIndex's default CLIP — which would
-    # silently undo the local JinaCLIP-v2 setup. So we set it explicitly.
+    # A persisted MultiModalVectorStoreIndex does not remember its image
+    # model. Handed in here, the constructor uses it instead of building
+    # the CLIP default and discarding it. When the configured embedder is
+    # text only there is no model to hand in, and the default is left to
+    # apply, which is the old behaviour for that configuration.
     image_embed_model = _get_image_embed_model()
+    extra = {"image_embed_model": image_embed_model} if image_embed_model else {}
+    index = load_index_from_storage(storage_context=storage_ctx, **extra)
+
+    # Belt and braces: if a loader ever ignores the argument, image queries
+    # must still go to the same model the image vectors were made with.
     if image_embed_model is not None and hasattr(index, "_image_embed_model"):
         index._image_embed_model = image_embed_model
 

@@ -80,6 +80,11 @@ GRAY_ZONE_HIST_FLOOR = 0.80
 # similarity in frame_extractor.text_similarity.
 
 
+# Marks an OCR reader not yet loaded, as distinct from None, which means
+# OCR has been turned off.
+_NOT_LOADED = object()
+
+
 class VideoProcessor:
     """Orchestrates the complete video → frames → text pipeline."""
 
@@ -91,8 +96,24 @@ class VideoProcessor:
         self.video_metadata: dict = {}
         self.use_ocr = True
 
-        # OCR processor
-        self.ocr_processor = OCRProcessor() if OCR_ENGINE else None
+        # The OCR reader is loaded on first use, not here. Loading it pulls
+        # EasyOCR's detection and recognition networks into memory, about
+        # two seconds of CPU, and the app builds a VideoProcessor for every
+        # session, including every participant's, although OCR only ever
+        # runs when a new video is uploaded and processed.
+        self._ocr_processor = _NOT_LOADED
+
+    @property
+    def ocr_processor(self):
+        if self._ocr_processor is _NOT_LOADED:
+            self._ocr_processor = OCRProcessor() if OCR_ENGINE else None
+        return self._ocr_processor
+
+    @ocr_processor.setter
+    def ocr_processor(self, value):
+        # An explicit None stays None: a caller turning OCR off must not
+        # have it quietly loaded again on the next access.
+        self._ocr_processor = value
 
     # ── Directory management ─────────────────────────────────
     def set_output_folder(self, folder_path: str):
