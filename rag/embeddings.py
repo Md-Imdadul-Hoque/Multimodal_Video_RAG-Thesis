@@ -111,7 +111,16 @@ def _build_gemini_multimodal_embedding(
                 except Exception as exc:
                     text = str(exc)
                     exhausted = "429" in text or "RESOURCE_EXHAUSTED" in text
-                    if not exhausted or attempt == attempts - 1:
+                    # A dropped connection or a 5xx is as passing as a rate
+                    # limit. Retrying only on 429 meant one "Server
+                    # disconnected without sending a response", among the
+                    # thousands of calls a long video makes, threw away
+                    # that video's whole index.
+                    import httpx as _httpx
+                    from google.genai import errors as _gerrors
+                    transient = isinstance(
+                        exc, (_httpx.TransportError, _gerrors.ServerError))
+                    if not (exhausted or transient) or attempt == attempts - 1:
                         raise
                     _time.sleep(4 * (2 ** attempt))
             raise RuntimeError("unreachable")
