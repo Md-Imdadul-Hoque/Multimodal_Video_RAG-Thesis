@@ -305,7 +305,13 @@ def _ascii_folder_name(video_name: str) -> str:
               .encode("ascii", "ignore").decode("ascii"))
 
     folded = folded.replace(" ", "_").replace("-", "_").lower()
-    return folded.strip("_") or "video"
+
+    # Windows drops dots and spaces from the end of a folder name when it
+    # creates the folder, but not from a path that passes through it. A
+    # title ending "Broken..." got a folder named "broken" on disk while
+    # every frame was written to "broken..\frame_0000.png", a folder that
+    # does not exist, so not one frame was saved and the run stopped.
+    return folded.rstrip(". ").strip("_") or "video"
 
 
 def is_already_processed(category, name):
