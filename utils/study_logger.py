@@ -177,6 +177,47 @@ def log_post_study(
     return ok_db and ok_file
 
 
+def log_category_feedback(
+    *,
+    session_id: str,
+    participant: str,
+    category: str,
+    position: int,
+    n_answers: int,
+    n_videos: int,
+    answers: list,
+) -> bool:
+    """Record the questionnaire asked when a participant leaves a category.
+
+    ``answers`` is a list of (key, question_text, answer). ``position`` is
+    1 for the first category the participant gave feedback on, and so on;
+    ``n_answers`` and ``n_videos`` say how much of the category they saw,
+    so a brief visit can be told from a full block afterwards.
+    """
+    if is_dev(participant):
+        return True
+    ok_db = study_db.save_category_feedback(
+        participant_id=participant,
+        session_id=session_id,
+        category=category,
+        position=position,
+        n_answers=n_answers,
+        n_videos=n_videos,
+        answers=answers,
+    )
+    ok_file = _write({
+        "event": "category_feedback",
+        "session": session_id,
+        "participant": participant,
+        "category": category,
+        "position": position,
+        "n_answers": n_answers,
+        "n_videos": n_videos,
+        "answers": [{"key": k, "question": q, "answer": a} for k, q, a in answers],
+    })
+    return ok_db and ok_file
+
+
 # ── During the session ───────────────────────────────────────────
 
 def log_answer(
@@ -387,7 +428,7 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
     path = path or os.path.join(LOG_DIR, LOG_FILE)
     stats = {"read": 0, "participants": 0, "background": 0,
              "answers": 0, "ratings": 0, "playbacks": 0, "post_study": 0,
-             "skipped": 0}
+             "category_feedback": 0, "skipped": 0}
     if not os.path.exists(path):
         return stats
 
@@ -405,7 +446,8 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
 
     # Answers before ratings and playbacks, which both reference them.
     order = {"participant": 0, "background": 1, "answer": 2,
-             "rating": 3, "play_moment": 4, "post_study": 5, "session_end": 6}
+             "rating": 3, "play_moment": 4, "category_feedback": 5,
+             "post_study": 6, "session_end": 7}
     events.sort(key=lambda e: order.get(e.get("event"), 9))
 
     for e in events:
@@ -434,6 +476,16 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
                 participant_id=who, session_id=sess, answers=rows,
             ):
                 stats["post_study"] += 1
+        elif kind == "category_feedback":
+            rows = [(a.get("key", ""), a.get("question", ""), a.get("answer", ""))
+                    for a in e.get("answers", [])]
+            if rows and study_db.save_category_feedback(
+                participant_id=who, session_id=sess,
+                category=e.get("category", ""), position=e.get("position"),
+                n_answers=e.get("n_answers"), n_videos=e.get("n_videos"),
+                answers=rows,
+            ):
+                stats["category_feedback"] += 1
         elif kind == "answer":
             if study_db.record_answer(
                 query_id=e.get("query_id", ""), session_id=sess,

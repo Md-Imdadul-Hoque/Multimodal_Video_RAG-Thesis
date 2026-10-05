@@ -13,6 +13,8 @@ Tables, normalised on the grain of the thing being recorded:
                         text itself, and the three ratings given to it
     retrieved_frames    one row per frame shown in support of an answer
     playbacks           one row per click on "Play this moment"
+    category_feedback   one row per item of the short questionnaire asked
+                        when a participant leaves a video category
 
 Nina asked for the first three. ``playbacks`` exists because a participant
 may play zero, one or several moments for a single answer, which cannot fit
@@ -50,7 +52,7 @@ DB_FILE = "study.db"
 
 # Bumped whenever the table shapes change. ``_migrate`` brings an older file
 # up to this without losing what is already in it.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -145,6 +147,28 @@ CREATE TABLE IF NOT EXISTS playbacks (
     start_s        REAL,
     source         TEXT,
     clicked_at     TEXT
+);
+
+-- The questionnaire asked each time a participant leaves a video category,
+-- so the judgement is about that category while it is still fresh. One row
+-- per item, the same shape as the two other questionnaires, plus the
+-- category it is about and two facts about the visit: how many answers the
+-- participant got in it, and in which position the category came. A brief
+-- visit and a warm up can then be told from a full block in the analysis
+-- rather than being guessed at.
+CREATE TABLE IF NOT EXISTS category_feedback (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id TEXT NOT NULL,
+    session_id     TEXT,
+    category       TEXT NOT NULL,
+    position       INTEGER,
+    n_answers      INTEGER,
+    n_videos       INTEGER,
+    question_key   TEXT NOT NULL,
+    question_text  TEXT,
+    answer         TEXT,
+    answered_at    TEXT,
+    UNIQUE (participant_id, category, question_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_interactions_participant
@@ -289,6 +313,50 @@ FROM (
     GROUP BY participant_id
 );
 
+-- One row per participant per category they gave feedback on, items as
+-- columns. position says whether the category came first, second or third
+-- in the session, which is what an order effect would be checked against.
+-- cat_key_info is worded differently in each category, so it is read
+-- within a category and not compared across them; the six before it are
+-- worded the same everywhere and can be.
+DROP VIEW IF EXISTS v_category_feedback;
+CREATE VIEW v_category_feedback AS
+SELECT
+    participant_id AS participant,
+    category,
+    MAX(position)  AS position,
+    MAX(n_answers) AS n_answers,
+    MAX(n_videos)  AS n_videos,
+    MAX(CASE WHEN question_key = 'cat_correct'  THEN CAST(answer AS INTEGER) END) AS cat_correct,
+    MAX(CASE WHEN question_key = 'cat_find'     THEN CAST(answer AS INTEGER) END) AS cat_find,
+    MAX(CASE WHEN question_key = 'cat_verify'   THEN CAST(answer AS INTEGER) END) AS cat_verify,
+    MAX(CASE WHEN question_key = 'cat_easy'     THEN CAST(answer AS INTEGER) END) AS cat_easy,
+    MAX(CASE WHEN question_key = 'cat_rely'     THEN CAST(answer AS INTEGER) END) AS cat_rely,
+    MAX(CASE WHEN question_key = 'cat_suited'   THEN CAST(answer AS INTEGER) END) AS cat_suited,
+    MAX(CASE WHEN question_key = 'cat_key_info' THEN CAST(answer AS INTEGER) END) AS cat_key_info,
+    MAX(CASE WHEN question_key = 'cat_comment'  THEN answer END) AS cat_comment,
+    MIN(answered_at) AS answered_at
+FROM category_feedback
+GROUP BY participant_id, category;
+
+-- The same, averaged per category: the participants' side of RQ1, next to
+-- the per answer means in v_by_category.
+DROP VIEW IF EXISTS v_category_feedback_summary;
+CREATE VIEW v_category_feedback_summary AS
+SELECT
+    category,
+    COUNT(*)                    AS participants,
+    ROUND(AVG(n_answers), 1)    AS mean_answers,
+    ROUND(AVG(cat_correct), 2)  AS correct,
+    ROUND(AVG(cat_find), 2)     AS find,
+    ROUND(AVG(cat_verify), 2)   AS verify,
+    ROUND(AVG(cat_easy), 2)     AS easy,
+    ROUND(AVG(cat_rely), 2)     AS rely,
+    ROUND(AVG(cat_suited), 2)   AS suited,
+    ROUND(AVG(cat_key_info), 2) AS key_info
+FROM v_category_feedback
+GROUP BY category;
+
 DROP VIEW IF EXISTS v_by_category;
 CREATE VIEW v_by_category AS
 SELECT
@@ -333,7 +401,8 @@ def _migrate(conn):
     rating, which judges the evidence rather than the answer. Version 5 adds
     the ``post_study_answers`` table for the closing questionnaire; the
     CREATE IF NOT EXISTS in ``SCHEMA`` brings it in on an older file, so
-    nothing here has to move data.
+    nothing here has to move data. Version 6 adds ``category_feedback`` the
+    same way.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
@@ -510,6 +579,40 @@ def save_post_study(*, participant_id: str, session_id: str,
     """Store the closing questionnaire asked after the session."""
     return _save_answers("post_study_answers", participant_id=participant_id,
                          session_id=session_id, answers=answers)
+
+
+def save_category_feedback(*, participant_id: str, session_id: str,
+                           category: str, position: int, n_answers: int,
+                           n_videos: int, answers: list) -> bool:
+    """Store the questionnaire asked when a participant leaves a category.
+
+    ``answers`` is a list of (key, question_text, answer), as for the other
+    two questionnaires. Keyed on participant, category and item, so
+    submitting the same category twice overwrites rather than duplicates.
+    """
+    try:
+        with _session() as conn:
+            conn.executemany(
+                """
+                INSERT INTO category_feedback
+                    (participant_id, session_id, category, position,
+                     n_answers, n_videos, question_key, question_text,
+                     answer, answered_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(participant_id, category, question_key)
+                DO UPDATE SET
+                    answer      = excluded.answer,
+                    position    = excluded.position,
+                    n_answers   = excluded.n_answers,
+                    n_videos    = excluded.n_videos,
+                    answered_at = excluded.answered_at
+                """,
+                [(participant_id, session_id, category, position, n_answers,
+                  n_videos, k, q, str(a), _now()) for k, q, a in answers],
+            )
+        return True
+    except sqlite3.Error:
+        return False
 
 
 def record_answer(

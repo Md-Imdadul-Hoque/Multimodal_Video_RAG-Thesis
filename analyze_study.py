@@ -67,9 +67,17 @@ def load(db_path):
         plays = [dict(r) for r in conn.execute("SELECT * FROM playbacks")]
         frames = [dict(r) for r in conn.execute(
             "SELECT * FROM v_frames")]
+        # A database written before category feedback existed has no such
+        # view until the app opens it once, so its absence means none yet.
+        has_catfb = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='v_category_feedback'"
+        ).fetchone()
+        catfb = ([dict(r) for r in conn.execute(
+            "SELECT * FROM v_category_feedback ORDER BY participant, position")]
+            if has_catfb else [])
     finally:
         conn.close()
-    return rows, people, background, post, plays, frames
+    return rows, people, background, post, plays, frames, catfb
 
 
 # ── Small helpers ────────────────────────────────────────────────
@@ -283,6 +291,73 @@ def report_by_category(rows):
               f"{abst:>6.0f}%{play:>6.0f}%")
 
 
+# The six items worded the same in every category, in the order asked.
+# cat_key_info is worded per category, so it is shown but its column is
+# read down a category, never across.
+CATFB_ITEMS = [
+    ("cat_correct", "Correct"),
+    ("cat_find", "Find"),
+    ("cat_key_info", "Key info"),
+    ("cat_verify", "Verify"),
+    ("cat_easy", "Easy"),
+    ("cat_rely", "Rely"),
+    ("cat_suited", "Suited"),
+]
+
+
+def report_category_feedback(catfb, rows):
+    """The questionnaire asked on leaving each category, per category.
+
+    Next to it, the mean per answer correctness for the same participant
+    and category. cat_correct is a judgement of the whole category and the
+    per answer rating is a judgement of one answer at a time; how far the
+    two sit apart is reported rather than assumed to be zero.
+    """
+    rule("Category feedback (1 to 5 agreement, asked on leaving a category)")
+    if not catfb:
+        print("None yet.")
+        return
+    groups = defaultdict(list)
+    for f in catfb:
+        groups[f["category"] or "unknown"].append(f)
+    header = "".join(f"{label:>9}" for _, label in CATFB_ITEMS)
+    print(f"{'Category':<22}{'n':>3}{header}")
+    for cat in sorted(groups):
+        g = groups[cat]
+        cells = "".join(f"{fmt(mean([f[k] for f in g])):>9}"
+                        for k, _ in CATFB_ITEMS)
+        print(f"{cat[:21]:<22}{len(g):>3}{cells}")
+    print("\n  Key info is worded differently in each category; compare it "
+          "within a\n  category, not across them.")
+
+    per_answer = defaultdict(list)
+    for r in rows:
+        if r.get("rating_correctness") is not None:
+            per_answer[(r["participant_id"], r["category"])].append(
+                r["rating_correctness"])
+    gaps = []
+    for f in catfb:
+        answers = per_answer.get((f["participant"], f["category"]))
+        if answers and f.get("cat_correct") is not None:
+            gaps.append(f["cat_correct"] - mean(answers))
+    if gaps:
+        print(f"\n  Whole category correctness minus mean per answer "
+              f"correctness: {fmt(mean(gaps))} (n {len(gaps)})")
+
+    brief = [f for f in catfb if (f.get("n_answers") or 0) < 3]
+    if brief:
+        print(f"\n  {len(brief)} row(s) come from a category with fewer than "
+              f"three answers,\n  a warm up or a short visit. Check them "
+              f"against the assignment table.")
+
+    comments = [(f["participant"], f["category"], f["cat_comment"])
+                for f in catfb if (f.get("cat_comment") or "").strip()]
+    if comments:
+        print("\n  Comments:")
+        for who, cat, text in comments:
+            print(f"   [{who}, {cat}] {text}")
+
+
 def report_abstention(rows):
     rule("Abstention")
     if not rows:
@@ -390,7 +465,8 @@ def write_csv(rows, path):
     return path
 
 
-def write_spreadsheet(rows, people, background, post, frames, path):
+def write_spreadsheet(rows, people, background, post, frames, path,
+                      catfb=None):
     """One sheet per table, if pandas and an Excel writer are installed."""
     try:
         import pandas as pd
@@ -415,6 +491,11 @@ def write_spreadsheet(rows, people, background, post, frames, path):
                     index="participant_id", columns="question_key",
                     values="answer").reset_index().to_excel(
                     writer, sheet_name="closing", index=False)
+            if catfb:
+                # Already one row per participant and category, which is the
+                # long format a repeated measures analysis wants.
+                pd.DataFrame(catfb).to_excel(
+                    writer, sheet_name="category_feedback", index=False)
             if frames:
                 pd.DataFrame(frames).to_excel(
                     writer, sheet_name="frames_shown", index=False)
@@ -440,8 +521,9 @@ def main():
         print("Run a session first, then this script.")
         return
 
-    rows, people, background, post, plays, frames = load(db_path)
+    rows, people, background, post, plays, frames, catfb = load(db_path)
     if args.exclude_dev:
+        catfb = [f for f in catfb if f["participant"] != "dev"]
         rows = [r for r in rows if r["participant_id"] != "dev"]
         people = [p for p in people if p["participant_id"] != "dev"]
         background = [b for b in background if b["participant_id"] != "dev"]
@@ -462,6 +544,7 @@ def main():
     report_post_study(post)
     report_ratings(rows)
     report_by_category(rows)
+    report_category_feedback(catfb, rows)
     report_abstention(rows)
     report_frame_rating(rows)
     report_playback(rows, plays)
@@ -472,7 +555,8 @@ def main():
     rule("Files written")
     print(f"  {csv_path}")
     xlsx = write_spreadsheet(rows, people, background, post, frames,
-                             os.path.join(out_dir, "study_data.xlsx"))
+                             os.path.join(out_dir, "study_data.xlsx"),
+                             catfb=catfb)
     if xlsx:
         print(f"  {xlsx}")
     else:

@@ -2,7 +2,7 @@
 
 Everything a session records lives in two files under ``study_logs/``:
 
-    study.db             SQLite. Five tables plus v_ views, and what the
+    study.db             SQLite. Seven tables plus v_ views, and what the
                          analysis reads.
     study_events.jsonl   The same events as plain text, one per line.
 
@@ -41,7 +41,19 @@ JSONL_PATH = os.path.join(LOG_DIR, "study_events.jsonl")
 BACKUP_DIR = os.path.join(LOG_DIR, "backups")
 
 TABLES = ["participants", "background_answers", "post_study_answers",
-          "interactions", "retrieved_frames", "playbacks"]
+          "category_feedback", "interactions", "retrieved_frames",
+          "playbacks"]
+
+
+def _has_table(conn, name):
+    """True when the database already has this table.
+
+    A file written before category feedback existed has no such table until
+    the app opens it once, and a count or delete must not fail on it.
+    """
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,)).fetchone() is not None
 
 
 def setup_console():
@@ -102,6 +114,8 @@ def summary():
     conn = connect()
     try:
         for table in TABLES:
+            if not _has_table(conn, table):
+                continue
             n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             print(f"  {table:<20}{n:>5} rows")
 
@@ -151,9 +165,17 @@ def show(participant=None):
         post = conn.execute(
             "SELECT participant_id, question_text, answer "
             "FROM post_study_answers" + where + " ORDER BY id", params).fetchall()
-        sus = conn.execute(
-            "SELECT participant, sus_score FROM v_post_study" +
+        # The closing page scores the UEQ-S now. This read the SUS score,
+        # which v_post_study stopped computing when the SUS was replaced,
+        # so --show failed on any database holding a closing questionnaire.
+        ueq = conn.execute(
+            "SELECT participant, ueq_pragmatic, ueq_hedonic FROM v_post_study" +
             (" WHERE participant = ?" if participant else ""), params).fetchall()
+        catfb = (conn.execute(
+            "SELECT participant_id, category, position, n_answers, "
+            "question_text, answer FROM category_feedback" + where +
+            " ORDER BY participant_id, position, id", params).fetchall()
+            if _has_table(conn, "category_feedback") else [])
     finally:
         conn.close()
 
@@ -163,11 +185,24 @@ def show(participant=None):
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")
 
+    if catfb:
+        rule("Category feedback")
+        last = None
+        for c in catfb:
+            head = (c["participant_id"], c["category"])
+            if head != last:
+                print(f"  [{c['participant_id']}] {c['category']} "
+                      f"(position {c['position']}, {c['n_answers']} answers)")
+                last = head
+            print(f"      {c['question_text']}")
+            print(f"        → {c['answer']}")
+
     if post:
         rule("Closing questionnaire")
-        for who, score in sus:
-            print(f"  [{who}] SUS score: "
-                  f"{'incomplete' if score is None else score}")
+        for who, prag, hed in ueq:
+            print(f"  [{who}] UEQ-S pragmatic "
+                  f"{'incomplete' if prag is None else prag}, hedonic "
+                  f"{'incomplete' if hed is None else hed}")
         for b in post:
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")
@@ -245,7 +280,7 @@ def delete_participant(participant):
                 (participant,))
             removed["retrieved_frames"] = cur.rowcount
             for table in TABLES:
-                if table == "retrieved_frames":
+                if table == "retrieved_frames" or not _has_table(conn, table):
                     continue
                 cur = conn.execute(
                     f"DELETE FROM {table} WHERE participant_id = ?",
