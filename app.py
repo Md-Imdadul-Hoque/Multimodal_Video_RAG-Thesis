@@ -3408,16 +3408,49 @@ def _awaiting_feedback(category: str) -> bool:
     )
 
 
-def _open_category_feedback(category: str, next_video=None):
-    """Put the feedback page up for a category, then continue to next_video.
+def _open_category_feedback(category: str, next_step=None):
+    """Put the feedback page up for a category, then continue to next_step.
 
-    With no next video the session is ending, and the closing page follows
-    once every used category has its feedback.
+    next_step is {"video": video_info} to open a video afterwards, or
+    {"library": category} to show that category's videos. With none the
+    session is ending, and the closing page follows once every used
+    category has its feedback.
     """
     st.session_state.cat_feedback_for = category
-    st.session_state.cat_feedback_next = next_video
+    st.session_state.cat_feedback_next = next_step
     st.session_state.study_stage = "category_feedback"
     _request_scroll("top")
+
+
+def _owed_before(target: str) -> str:
+    """The category owed feedback before moving to target, or ''.
+
+    Moving within the same category owes nothing. The category on screen
+    is asked about first if more than one is owed.
+    """
+    owed = [c for c in st.session_state.get("cat_answers", {})
+            if _awaiting_feedback(c) and c != target]
+    if not owed:
+        return ""
+    current = st.session_state.get("demo_category") or ""
+    return current if current in owed else owed[0]
+
+
+def _go_to_category(category: str):
+    """Show a category's videos, asking about the category being left first.
+
+    This is the click that most reads as "I am moving on", a category
+    button or filter, so it asks there and not only once a video from the
+    new category is opened. A participant who clicked a category to look
+    around and was not asked until they opened a video thought the
+    feature was missing.
+    """
+    owed = _owed_before(category)
+    if owed:
+        _open_category_feedback(owed, {"library": category})
+        return
+    st.session_state.view = "library"
+    st.session_state.selected_category = category
 
 
 def _go_to_closing():
@@ -3443,13 +3476,18 @@ def _finish_category_feedback():
     cat = st.session_state.get("cat_feedback_for") or ""
     if cat and cat not in done:
         done.append(cat)
-    next_video = st.session_state.get("cat_feedback_next")
+    next_step = st.session_state.get("cat_feedback_next") or {}
     st.session_state.cat_feedback_for = ""
     st.session_state.cat_feedback_next = None
-    if next_video:
+    if next_step.get("video"):
         st.session_state.study_stage = "app"
         # The category just left is now done, so this load goes through.
-        _load_demo_video(next_video)
+        _load_demo_video(next_step["video"])
+    elif next_step.get("library"):
+        st.session_state.study_stage = "app"
+        st.session_state.view = "library"
+        st.session_state.selected_category = next_step["library"]
+        _request_scroll("top")
     else:
         _go_to_closing()
 
@@ -4849,6 +4887,14 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
         key="cat_filter",
         label_visibility="collapsed",
     )
+    # Picking a different category in the filter is moving on too, so the
+    # category being left is asked about first. "All" is not a category
+    # and asks nothing; opening a video from it is caught on loading.
+    if (selected_cat != "All"
+            and selected_cat != st.session_state.selected_category
+            and _owed_before(selected_cat)):
+        _go_to_category(selected_cat)
+        st.rerun()
     st.session_state.selected_category = selected_cat
 
     videos_to_show = (
@@ -4899,8 +4945,7 @@ def _render_session_view(catalog: dict, cat_options: list):
             if st.button(f":material/{st_['icon']}: {st_['label']}",
                          key=f"jumpcat_{category_slug(option)}",
                          width="stretch"):
-                st.session_state.view = "library"
-                st.session_state.selected_category = option
+                _go_to_category(option)
                 st.rerun()
 
     # The video's name used to sit in the top right of this header, far
@@ -5187,12 +5232,12 @@ def _video_source(path: str):
 def _load_demo_video(video_info: dict):
     # Leaving a category for a different one asks about the category being
     # left, once, before the new video opens. Another video in the same
-    # category goes straight through.
-    leaving = (st.session_state.get("demo_category") or ""
-               if st.session_state.get("demo_loaded") else "")
-    if (leaving and video_info.get("category", "") != leaving
-            and _awaiting_feedback(leaving)):
-        _open_category_feedback(leaving, next_video=video_info)
+    # category goes straight through. Usually the question has already
+    # been put when the category button was clicked; this catches a video
+    # opened from the "All" list instead.
+    owed = _owed_before(video_info.get("category", ""))
+    if owed:
+        _open_category_feedback(owed, {"video": video_info})
         return
 
     with st.spinner(f"Loading {video_info['name'][:50]}…"):
