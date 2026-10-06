@@ -316,9 +316,11 @@ FROM (
 -- One row per participant per category they gave feedback on, items as
 -- columns. position says whether the category came first, second or third
 -- in the session, which is what an order effect would be checked against.
--- cat_key_info is worded differently in each category, so it is read
--- within a category and not compared across them; the six before it are
--- worded the same everywhere and can be.
+-- Each statement is worded for its category, but the three ask the same
+-- three things everywhere: whether the answers got this category's content
+-- right (cat_correct), whether the frames led to the right place
+-- (cat_find), and whether they would rely on the system for this kind of
+-- video (cat_rely).
 DROP VIEW IF EXISTS v_category_feedback;
 CREATE VIEW v_category_feedback AS
 SELECT
@@ -327,14 +329,10 @@ SELECT
     MAX(position)  AS position,
     MAX(n_answers) AS n_answers,
     MAX(n_videos)  AS n_videos,
-    MAX(CASE WHEN question_key = 'cat_correct'  THEN CAST(answer AS INTEGER) END) AS cat_correct,
-    MAX(CASE WHEN question_key = 'cat_find'     THEN CAST(answer AS INTEGER) END) AS cat_find,
-    MAX(CASE WHEN question_key = 'cat_verify'   THEN CAST(answer AS INTEGER) END) AS cat_verify,
-    MAX(CASE WHEN question_key = 'cat_easy'     THEN CAST(answer AS INTEGER) END) AS cat_easy,
-    MAX(CASE WHEN question_key = 'cat_rely'     THEN CAST(answer AS INTEGER) END) AS cat_rely,
-    MAX(CASE WHEN question_key = 'cat_suited'   THEN CAST(answer AS INTEGER) END) AS cat_suited,
-    MAX(CASE WHEN question_key = 'cat_key_info' THEN CAST(answer AS INTEGER) END) AS cat_key_info,
-    MAX(CASE WHEN question_key = 'cat_comment'  THEN answer END) AS cat_comment,
+    MAX(CASE WHEN question_key = 'cat_correct' THEN CAST(answer AS INTEGER) END) AS cat_correct,
+    MAX(CASE WHEN question_key = 'cat_find'    THEN CAST(answer AS INTEGER) END) AS cat_find,
+    MAX(CASE WHEN question_key = 'cat_rely'    THEN CAST(answer AS INTEGER) END) AS cat_rely,
+    MAX(CASE WHEN question_key = 'cat_comment' THEN answer END) AS cat_comment,
     MIN(answered_at) AS answered_at
 FROM category_feedback
 GROUP BY participant_id, category;
@@ -345,15 +343,11 @@ DROP VIEW IF EXISTS v_category_feedback_summary;
 CREATE VIEW v_category_feedback_summary AS
 SELECT
     category,
-    COUNT(*)                    AS participants,
-    ROUND(AVG(n_answers), 1)    AS mean_answers,
-    ROUND(AVG(cat_correct), 2)  AS correct,
-    ROUND(AVG(cat_find), 2)     AS find,
-    ROUND(AVG(cat_verify), 2)   AS verify,
-    ROUND(AVG(cat_easy), 2)     AS easy,
-    ROUND(AVG(cat_rely), 2)     AS rely,
-    ROUND(AVG(cat_suited), 2)   AS suited,
-    ROUND(AVG(cat_key_info), 2) AS key_info
+    COUNT(*)                   AS participants,
+    ROUND(AVG(n_answers), 1)   AS mean_answers,
+    ROUND(AVG(cat_correct), 2) AS correct,
+    ROUND(AVG(cat_find), 2)    AS find,
+    ROUND(AVG(cat_rely), 2)    AS rely
 FROM v_category_feedback
 GROUP BY category;
 

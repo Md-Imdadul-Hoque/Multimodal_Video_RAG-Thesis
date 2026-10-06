@@ -291,17 +291,13 @@ def report_by_category(rows):
               f"{abst:>6.0f}%{play:>6.0f}%")
 
 
-# The six items worded the same in every category, in the order asked.
-# cat_key_info is worded per category, so it is shown but its column is
-# read down a category, never across.
+# Worded for each category, but the same three questions in every one:
+# this category's content right, the frames led to the right place, and
+# would rely on the system for this kind of video.
 CATFB_ITEMS = [
     ("cat_correct", "Correct"),
     ("cat_find", "Find"),
-    ("cat_key_info", "Key info"),
-    ("cat_verify", "Verify"),
-    ("cat_easy", "Easy"),
     ("cat_rely", "Rely"),
-    ("cat_suited", "Suited"),
 ]
 
 
@@ -327,8 +323,9 @@ def report_category_feedback(catfb, rows):
         cells = "".join(f"{fmt(mean([f[k] for f in g])):>9}"
                         for k, _ in CATFB_ITEMS)
         print(f"{cat[:21]:<22}{len(g):>3}{cells}")
-    print("\n  Key info is worded differently in each category; compare it "
-          "within a\n  category, not across them.")
+    print("\n  Each statement is worded for its category. The three ask the "
+          "same\n  things everywhere, so compare across categories with that "
+          "in mind.")
 
     per_answer = defaultdict(list)
     for r in rows:

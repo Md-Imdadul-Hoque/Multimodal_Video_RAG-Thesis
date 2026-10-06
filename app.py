@@ -2310,6 +2310,22 @@ summary:focus-visible {{
     color: {INK_BODY};
     margin: 0 0 14px;
 }}
+/* The category a feedback window is about, named above its questions in
+   the same pill the intake steps use. */
+.catfb-chip {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: {ACCENT};
+    background: {ACCENT_TINT};
+    border-radius: var(--r-pill);
+    padding: 5px 12px;
+    margin-bottom: 10px;
+}}
 .done-card {{
     text-align: center;
     background: #FFFFFF;
@@ -3266,25 +3282,34 @@ def _render_closing_page():
 # ═══════════════════════════════════════════════════════════════
 # The supervisor asked for a short questionnaire after each video category,
 # so a participant judges a category while it is still fresh instead of
-# only once at the end, when three categories have run together. She asked
-# for the items to come from the research questions, so each one below
-# answers to RQ1 (how the system does across categories with different
-# mixes of on-screen text and speech) or RQ3 (whether people can find and
-# verify information, and how they judge correctness, usefulness and
-# trust), and most to both, because asking them per category is exactly
-# what turns an RQ3 judgement into an RQ1 comparison.
+# only once at the end, when three categories have run together, and for
+# the items to come from the research questions.
 #
-# Six items are worded the same in every category, so the categories can be
-# compared on them. One per category names the kind of information that
-# category is made of, which is the RQ1 axis itself, and is read within its
-# category only. The comment box is optional.
+# Three statements and an optional comment, in a window over the page like
+# the reminder to rate. Every statement is written for its category, so
+# someone leaving a lecture is never asked about goals and scores. The
+# three are the same three questions in every category, though, each put
+# in that category's terms, so the categories can still be set side by
+# side:
+#
+#   cat_correct  RQ1, with RQ3 correctness. Did the answers get this
+#                category's own kind of content right: what is written on
+#                slides, what a speaker said, the steps of a guide. That is
+#                the mix of on-screen text and speech RQ1 is about.
+#   cat_find     RQ3 finding and verifying. Did the frames shown lead to the
+#                right slide, moment or step, which is what lets an answer
+#                be checked against the video.
+#   cat_rely     RQ3 usefulness and trust. Would they ask the system rather
+#                than watch, for the task people actually do with this kind
+#                of video. Trust measured as reliance (Lee and See 2004).
+#
+# Nina's three examples map onto them: "the results were correct", "the
+# answers helped find the most relevant part of the video", and "in this
+# category, asking questions is helpful".
 #
 # What is deliberately not asked here, because it is asked elsewhere: the
-# per answer ratings (correctness, trust, helpfulness, right frame), and
-# the closing page (the UEQ-S, future use, usefulness, trust in the frames).
-# cat_correct overlaps with the per answer correctness on purpose, and Nina
-# proposed it: a judgement of the whole category is not the mean of the
-# single answers, and the gap between the two is worth reporting.
+# per answer ratings (correctness, trust, helpfulness, right frame), and the
+# closing page (the UEQ-S, future use, usefulness, trust in the frames).
 #
 # Agreement on the same five point scale as the closing items, so the
 # participant meets one scale for every statement in the study.
@@ -3296,89 +3321,75 @@ def _render_closing_page():
 # feedback cannot be repaired; an extra row can be filtered.
 CAT_FEEDBACK_MIN_ANSWERS = 1
 
-# How each category is named inside a sentence.
-CATEGORY_NOUNS = [
-    ("lecture", "lessons and lectures"),
-    ("sports", "sports videos"),
-    ("product", "product reviews"),
-    ("talks", "talks and interviews"),
-    ("how-to", "how-to guides"),
-    ("documentary and news", "documentaries and news reports"),
-    ("vlog", "vlogs"),
+# (category needle, [cat_correct, cat_find, cat_rely])
+CATEGORY_FEEDBACK_STATEMENTS = [
+    ("lecture", [
+        "The answers correctly explained what was on the slides or the "
+        "board.",
+        "The frames shown took me to the right slide or part of the board.",
+        "To go over a lesson again, I would ask the system instead of "
+        "re-watching the whole video.",
+    ]),
+    ("sports", [
+        "The answers got the facts right, such as players, teams, scores or "
+        "years.",
+        "The frames shown took me to the right moment in the video.",
+        "To find a particular moment in a sports video, I would ask the "
+        "system instead of scrolling through it.",
+    ]),
+    ("product", [
+        "The answers got the product details right, such as specifications, "
+        "prices or test scores.",
+        "The frames shown took me to the part of the review I asked about.",
+        "Before buying something, I would ask the system about a review "
+        "instead of watching all of it.",
+    ]),
+    ("talks", [
+        "The answers correctly reflected what the speaker said.",
+        "The frames shown took me to the moment the speaker said it.",
+        "To find a point made in a talk or interview, I would ask the system "
+        "instead of listening to all of it.",
+    ]),
+    ("how-to", [
+        "The answers got the steps right, such as the order, amounts or "
+        "settings.",
+        "The frames shown took me to the right step in the video.",
+        "While following a guide, I would ask the system instead of "
+        "searching back and forth for a step.",
+    ]),
+    ("documentary and news", [
+        "The answers got the facts right, such as names, dates or numbers.",
+        "The frames shown took me to the part of the report I asked about.",
+        "To check a fact from a documentary or news report, I would rely on "
+        "the system's answer.",
+    ]),
+    ("vlog", [
+        "The answers got the details right, such as the places, prices or "
+        "tips the presenter gave.",
+        "The frames shown took me to the moment the presenter showed or "
+        "mentioned it.",
+        "To pick out a tip or detail from a vlog, I would ask the system "
+        "instead of watching all of it.",
+    ]),
 ]
-
-# The one item worded per category: whether the system found the kind of
-# information that category is made of. Lessons are written text, talks
-# are speech, sports are moments, how-to guides are steps, and so on, which
-# is the mix RQ1 is about.
-CATEGORY_KEY_INFO = [
-    ("lecture",
-     "The system picked up what was written on the slides or the board."),
-    ("sports",
-     "The system found the right moment, such as a goal, a player's name "
-     "or a score."),
-    ("product",
-     "The system found specific details about the products, such as "
-     "prices, scores or specifications."),
-    ("talks",
-     "The system picked up what the speaker said, not only what was on "
-     "screen."),
-    ("how-to",
-     "The system helped me find the step I needed, at the right point in "
-     "the video."),
-    ("documentary and news",
-     "The system found the facts, names or numbers reported in the video."),
-    ("vlog",
-     "The system found details the presenter mentioned or showed, such as "
-     "places, prices or tips."),
+CATEGORY_FEEDBACK_FALLBACK = [
+    "The answers I got about these videos were correct.",
+    "The frames shown took me to the right part of the video.",
+    "For videos like these, I would ask the system instead of watching all "
+    "of them.",
 ]
-CATEGORY_KEY_INFO_FALLBACK = ("The system found the details I was looking "
-                              "for in these videos.")
-
-
-def _category_lookup(table, category, fallback):
-    key = (category or "").lower()
-    for needle, value in table:
-        if needle in key:
-            return value
-    return fallback
 
 
 def _category_feedback_items(category: str) -> list:
     """The questionnaire for one category, in the shape _ask_items takes."""
-    noun = _category_lookup(CATEGORY_NOUNS, category, "videos like these")
-    key_info = _category_lookup(CATEGORY_KEY_INFO, category,
-                                CATEGORY_KEY_INFO_FALLBACK)
+    key = (category or "").lower()
+    statements = next((s for needle, s in CATEGORY_FEEDBACK_STATEMENTS
+                       if needle in key), CATEGORY_FEEDBACK_FALLBACK)
     agree = (AGREE_SCALE, AGREE_HINT, "one")
-    return [
-        # RQ3 correctness, and RQ1 once compared across categories.
-        ("cat_correct",
-         "The answers I got about these videos were correct.", *agree),
-        # RQ3 finding.
-        ("cat_find",
-         "The answers helped me find the most relevant part of the video.",
-         *agree),
-        # RQ1, the category's own kind of information.
-        ("cat_key_info", key_info, *agree),
-        # RQ3 verifying.
-        ("cat_verify",
-         "The frames shown with the answers made it easy to check them "
-         "against the video.", *agree),
-        # RQ3 using the system successfully, after the post task ease items
-        # (Sauro and Dumas 2009; Lewis 1991).
-        ("cat_easy",
-         "It was easy to get the information I wanted from these videos by "
-         "asking questions.", *agree),
-        # RQ3 trust, as reliance (Lee and See 2004).
-        ("cat_rely",
-         f"For {noun}, I would rely on the system's answers instead of "
-         f"watching the whole video.", *agree),
-        # RQ1 and RQ3 usefulness: is this kind of video worth asking at all.
-        ("cat_suited",
-         f"For {noun}, asking questions about the content is helpful.",
-         *agree),
+    keys = ("cat_correct", "cat_find", "cat_rely")
+    return [(k, text, *agree) for k, text in zip(keys, statements)] + [
         ("cat_comment",
-         "Anything about this kind of video that worked well or badly?",
+         "Anything about these videos that worked well or badly?",
          None,
          "Optional. For example, a question it handled well, or something "
          "it missed.",
@@ -3409,17 +3420,16 @@ def _awaiting_feedback(category: str) -> bool:
 
 
 def _open_category_feedback(category: str, next_step=None):
-    """Put the feedback page up for a category, then continue to next_step.
+    """Open the feedback window for a category, then continue to next_step.
 
     next_step is {"video": video_info} to open a video afterwards, or
     {"library": category} to show that category's videos. With none the
     session is ending, and the closing page follows once every used
-    category has its feedback.
+    category has its feedback. The page underneath stays as it is; the
+    window is drawn over it on every run until it is answered.
     """
     st.session_state.cat_feedback_for = category
     st.session_state.cat_feedback_next = next_step
-    st.session_state.study_stage = "category_feedback"
-    _request_scroll("top")
 
 
 def _owed_before(target: str) -> str:
@@ -3492,72 +3502,65 @@ def _finish_category_feedback():
         _go_to_closing()
 
 
-def _render_category_feedback_page():
+@st.dialog("Before you move on", width="medium", dismissible=False)
+def _category_feedback_dialog():
     """The short questionnaire about the category a participant just left.
 
-    A page of its own rather than a window over the session. A window can be
-    closed by clicking beside it, and this must be answered; a page also
-    matches the closing questionnaire, so the participant meets one look
-    for every questionnaire in the study.
+    A window over the page, like the reminder to rate, so the participant
+    stays where they were and sees it as a short stop rather than a new
+    step. It cannot be closed by clicking beside it or by the corner cross,
+    because the answers are needed; Continue is the only way on.
     """
     cat = st.session_state.get("cat_feedback_for") or ""
     style = category_style(cat)
     items = _category_feedback_items(cat)
     slug = category_slug(cat)
     st.markdown(
-        f"""
-        <div class="intake-head">
-          <span class="intake-step">{_icon(style['icon'])} {html.escape(cat)}</span>
-          <h2>Before you move on</h2>
-          <p>A few quick questions about the {html.escape(cat)} videos you
-             just used, while they are fresh. Think only of these videos.</p>
-        </div>
-        """,
+        f'<div class="catfb-chip">{_icon(style["icon"])} '
+        f'{html.escape(cat)}</div>'
+        f'<div class="thanks-body">You are leaving the {html.escape(cat)} '
+        f'videos. Three quick questions about them, while they are fresh.'
+        f'</div>',
         unsafe_allow_html=True,
     )
+    with st.form(f"catfb_form_{slug}", clear_on_submit=False, border=False):
+        picked = _ask_items(items, f"catfb_{slug}", horizontal=True)
+        submitted = st.form_submit_button("Continue", type="primary",
+                                          width="stretch")
 
-    _, mid, _ = st.columns([1, 3, 1])
-    with mid:
-        with st.form(f"catfb_form_{slug}", clear_on_submit=False):
-            st.markdown('<div class="closing-legend">How much do you agree '
-                        'with each statement?</div>', unsafe_allow_html=True)
-            picked = _ask_items(items, f"catfb_{slug}", horizontal=True)
-            submitted = st.form_submit_button("Continue", type="primary",
-                                              width="stretch")
+    if submitted:
+        missing = [q for k, q, _, _, kind in items
+                   if kind != "text" and not picked.get(k)]
+        if missing:
+            st.error(f"Please answer the {len(missing)} question"
+                     f"{'s' if len(missing) > 1 else ''} still open. The "
+                     f"comment box is optional.")
+        else:
+            ok = study_logger.log_category_feedback(
+                session_id=st.session_state.study_session_id,
+                participant=st.session_state.study_participant,
+                category=cat,
+                position=len(st.session_state.get(
+                    "cat_feedback_done", [])) + 1,
+                n_answers=st.session_state.get(
+                    "cat_answers", {}).get(cat, 0),
+                n_videos=len(st.session_state.get(
+                    "cat_videos", {}).get(cat, set())),
+                answers=[(k, q, picked[k]) for k, q, _, _, _ in items],
+            )
+            if not ok:
+                st.session_state.catfb_save_failed = True
+            _finish_category_feedback()
+            st.rerun()
 
-        if submitted:
-            missing = [q for k, q, _, _, kind in items
-                       if kind != "text" and not picked.get(k)]
-            if missing:
-                st.error(f"Please answer every statement except the comment "
-                         f"box. {len(missing)} still open.")
-            else:
-                ok = study_logger.log_category_feedback(
-                    session_id=st.session_state.study_session_id,
-                    participant=st.session_state.study_participant,
-                    category=cat,
-                    position=len(st.session_state.get(
-                        "cat_feedback_done", [])) + 1,
-                    n_answers=st.session_state.get(
-                        "cat_answers", {}).get(cat, 0),
-                    n_videos=len(st.session_state.get(
-                        "cat_videos", {}).get(cat, set())),
-                    answers=[(k, q, picked[k]) for k, q, _, _, _ in items],
-                )
-                if not ok:
-                    st.warning("Your answers could not be fully saved. "
-                               "Tell the facilitator before continuing.")
+    if _is_facilitator():
+        with st.expander("Facilitator"):
+            st.caption("Skip this window. Under `dev` nothing is recorded "
+                       "either way.")
+            if st.button("Skip (development)", width="stretch",
+                         key=f"catfb_skip_{slug}"):
                 _finish_category_feedback()
                 st.rerun()
-
-        if _is_facilitator():
-            with st.expander("Facilitator"):
-                st.caption("Skip this page. Under `dev` nothing is recorded "
-                           "either way.")
-                if st.button("Skip (development)", width="stretch",
-                             key=f"catfb_skip_{slug}"):
-                    _finish_category_feedback()
-                    st.rerun()
 
 
 def _render_done_page():
@@ -4335,7 +4338,8 @@ def _render_ask_column():
     # it when the box takes focus; this is the only way a script can tell
     # Python that something happened on the page.
     if _rating_outstanding():
-        if st.button("Rate first", key="rate_nag_trigger"):
+        if (st.button("Rate first", key="rate_nag_trigger")
+                and not st.session_state.get("cat_feedback_for")):
             _rate_first_dialog()
 
     query = st.text_area(
@@ -4602,7 +4606,8 @@ def _render_answer_section():
         # Set by the Submit handler on the run before this one, so the
         # window opens over the freshly saved state. Popped rather than
         # read, so dismissing the window does not bring it straight back.
-        if st.session_state.pop("show_thanks", None) == query_id and query_id:
+        if (st.session_state.pop("show_thanks", None) == query_id and query_id
+                and not st.session_state.get("cat_feedback_for")):
             _thanks_dialog()
 
         # All four questions on one row. The frame question sat on a row
@@ -4892,6 +4897,7 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     # and asks nothing; opening a video from it is caught on loading.
     if (selected_cat != "All"
             and selected_cat != st.session_state.selected_category
+            and not st.session_state.get("cat_feedback_for")
             and _owed_before(selected_cat)):
         _go_to_category(selected_cat)
         st.rerun()
@@ -5881,10 +5887,6 @@ def main():
         _render_background_page()
         _emit_page_actions()
         return
-    if st.session_state.study_stage == "category_feedback":
-        _render_category_feedback_page()
-        _emit_page_actions()
-        return
     if st.session_state.study_stage == "closing":
         _render_closing_page()
         _emit_page_actions()
@@ -5927,6 +5929,15 @@ def main():
         _render_watch_and_ask()
 
     _render_footer()
+
+    # Drawn last, over whatever the participant was looking at. Only one
+    # window can be open at a time, so the two others hold back while this
+    # one is owed.
+    if st.session_state.get("cat_feedback_for"):
+        _category_feedback_dialog()
+    if st.session_state.pop("catfb_save_failed", False):
+        st.warning("Your answers about the last category could not be fully "
+                   "saved. Tell the facilitator before continuing.")
 
 
 if __name__ == "__main__":
