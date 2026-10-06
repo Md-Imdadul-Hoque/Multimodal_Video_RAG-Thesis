@@ -3326,13 +3326,13 @@ CATEGORY_FEEDBACK_STATEMENTS = [
     ("lecture", [
         "The answers correctly explained what was on the slides or the "
         "board.",
-        "The frames shown took me to the right slide or part of the board.",
+        "The frames shown took me to the right slide or part of the video.",
         "To go over a lesson again, I would ask the system instead of "
         "re-watching the whole video.",
     ]),
     ("sports", [
         "The answers got the facts right, such as players, teams, scores or "
-        "years.",
+        "commentary.",
         "The frames shown took me to the right moment in the video.",
         "To find a particular moment in a sports video, I would ask the "
         "system instead of scrolling through it.",
@@ -3355,7 +3355,7 @@ CATEGORY_FEEDBACK_STATEMENTS = [
         "settings.",
         "The frames shown took me to the right step in the video.",
         "While following a guide, I would ask the system instead of "
-        "searching back and forth for a step.",
+        "searching back and forth for the working steps.",
     ]),
     ("documentary and news", [
         "The answers got the facts right, such as names, dates or numbers.",
@@ -3364,8 +3364,8 @@ CATEGORY_FEEDBACK_STATEMENTS = [
         "the system's answer.",
     ]),
     ("vlog", [
-        "The answers got the details right, such as the places, prices or "
-        "tips the presenter gave.",
+        "The answers got the details right, such as the places, tips or "
+        "suggestions the presenter gave.",
         "The frames shown took me to the moment the presenter showed or "
         "mentioned it.",
         "To pick out a tip or detail from a vlog, I would ask the system "
@@ -3389,7 +3389,8 @@ def _category_feedback_items(category: str) -> list:
     keys = ("cat_correct", "cat_find", "cat_rely")
     return [(k, text, *agree) for k, text in zip(keys, statements)] + [
         ("cat_comment",
-         "Anything about these videos that worked well or badly?",
+         "Anything about these videos that worked well or needs to "
+         "improve?",
          None,
          "Optional. For example, a question it handled well, or something "
          "it missed.",
@@ -3519,8 +3520,8 @@ def _category_feedback_dialog():
         f'<div class="catfb-chip">{_icon(style["icon"])} '
         f'{html.escape(cat)}</div>'
         f'<div class="thanks-body">You are leaving the {html.escape(cat)} '
-        f'videos. Three quick questions about them, while they are fresh.'
-        f'</div>',
+        f'videos. Three quick questions about this video category. Please '
+        f'answer them.</div>',
         unsafe_allow_html=True,
     )
     with st.form(f"catfb_form_{slug}", clear_on_submit=False, border=False):
