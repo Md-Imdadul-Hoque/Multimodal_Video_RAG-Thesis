@@ -2326,6 +2326,23 @@ summary:focus-visible {{
     padding: 5px 12px;
     margin-bottom: 10px;
 }}
+/* The line that says what the window is for, set apart from the questions
+   under it so it is read first rather than skimmed past. */
+.catfb-lead {{
+    font-size: calc(var(--fs-base) + 1px);
+    font-weight: 600;
+    line-height: 1.5;
+    color: {INK};
+    background: {ACCENT_TINT};
+    border-left: 4px solid {ACCENT};
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 0 0 16px;
+}}
+.catfb-lead b {{
+    color: {ACCENT_DARK};
+    font-weight: 800;
+}}
 .done-card {{
     text-align: center;
     background: #FFFFFF;
@@ -3519,9 +3536,9 @@ def _category_feedback_dialog():
     st.markdown(
         f'<div class="catfb-chip">{_icon(style["icon"])} '
         f'{html.escape(cat)}</div>'
-        f'<div class="thanks-body">You are leaving the {html.escape(cat)} '
-        f'videos. Three quick questions about this video category. Please '
-        f'answer them.</div>',
+        f'<div class="catfb-lead">You are leaving the '
+        f'<b>{html.escape(cat)}</b> videos. Three quick questions about this '
+        f'video category. Please answer them.</div>',
         unsafe_allow_html=True,
     )
     with st.form(f"catfb_form_{slug}", clear_on_submit=False, border=False):
