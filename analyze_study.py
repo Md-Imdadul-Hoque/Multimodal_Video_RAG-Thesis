@@ -167,24 +167,26 @@ def report_background(background):
 
 
 TLX_KEYS = ["tlx_mental", "tlx_performance", "tlx_effort", "tlx_frustration"]
-TRUST_KEYS = ["trust_useful", "trust_plausible", "trust_trustworthy",
-              "trust_accurate"]
+TRUST_KEYS = ["trust_useful", "trust_trustworthy", "trust_accurate"]
+APPEAL_KEYS = ["appeal_exciting", "appeal_inventive"]
 
 
 def closing_scores(answers: dict):
-    """(raw TLX 0 to 100, trust -3 to +3), each None if its items are incomplete.
+    """(raw TLX 0 to 100, trust -3 to +3, appeal -3 to +3); None if incomplete.
 
     Raw TLX is the mean of the four subscales, where higher is more workload
-    on all four (Hart 2006). Trust is the UEQ+ scale Trustworthiness of
-    Content: each position 1 to 7 minus four, averaged (Schrepp and
-    Thomaschewski 2019).
+    on all four (Hart 2006). Trust and appeal are word pairs, each position
+    1 to 7 minus four, averaged: three trust pairs taken from the UEQ+
+    scale Trustworthiness of Content, two appeal pairs from the hedonic half
+    of the UEQ-S. Neither is the complete published scale.
     """
     def mean_of(keys, shift=0):
         try:
             return mean([int(answers[k]) - shift for k in keys])
         except (KeyError, ValueError, TypeError):
             return None
-    return mean_of(TLX_KEYS), mean_of(TRUST_KEYS, shift=4)
+    return (mean_of(TLX_KEYS), mean_of(TRUST_KEYS, shift=4),
+            mean_of(APPEAL_KEYS, shift=4))
 
 
 def report_post_study(post):
@@ -198,17 +200,17 @@ def report_post_study(post):
 
     scores = [(who, closing_scores(a)) for who, a in by_person.items()]
     print(f"{len(by_person)} participant(s) answered")
-    print(f"   {'':<10}{'raw TLX':>9}{'trust':>8}")
-    for who, (tlx, trust) in scores:
-        print(f"   {who:<10}"
-              f"{'—' if tlx is None else f'{tlx:.1f}':>9}"
-              f"{'—' if trust is None else f'{trust:+.2f}':>8}")
+    print(f"   {'':<10}{'raw TLX':>9}{'trust':>8}{'appeal':>8}")
+    for who, sc in scores:
+        cells = [("—" if v is None else (f"{v:.1f}" if i == 0 else f"{v:+.2f}"))
+                 for i, v in enumerate(sc)]
+        print(f"   {who:<10}{cells[0]:>9}{cells[1]:>8}{cells[2]:>8}")
 
     print()
-    for i, (name, scale) in enumerate((("Raw TLX", "0 to 100, higher is more "
-                                        "workload"),
-                                       ("Trust", "-3 to +3, the system's "
-                                        "information"))):
+    for i, (name, scale) in enumerate((
+            ("Raw TLX", "0 to 100, higher is more workload"),
+            ("Trust", "-3 to +3, three pairs"),
+            ("Appeal", "-3 to +3, two pairs"))):
         vals = [sc[i] for _, sc in scores if sc[i] is not None]
         if not vals:
             continue
@@ -221,16 +223,14 @@ def report_post_study(post):
     # one made of the reverse. With about twenty participants the interval
     # around each mean is wide, so these are positions, not verdicts.
     print()
-    for key in TLX_KEYS + TRUST_KEYS:
+    for key in TLX_KEYS + TRUST_KEYS + APPEAL_KEYS:
         vals = [int(a[key]) for a in by_person.values()
                 if str(a.get(key, "")).lstrip("-").isdigit()]
         if vals:
             print(f"   {key:<18}mean {fmt(mean(vals), 1):>6}  n {len(vals)}")
 
-    # Answers recorded under the earlier version of this page (UEQ-S,
-    # agreement items, a comment box) are left in the table and not
-    # scored here.
-    old = {a["question_key"] for a in post} - set(TLX_KEYS) - set(TRUST_KEYS)
+    old = ({a["question_key"] for a in post}
+           - set(TLX_KEYS) - set(TRUST_KEYS) - set(APPEAL_KEYS))
     if old:
         print(f"\n   {len(old)} item key(s) from an earlier version of this "
               f"page are stored but not scored.")

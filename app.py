@@ -2198,6 +2198,31 @@ summary:focus-visible {{
     color: {ACCENT};
     margin: 6px 0 10px;
 }}
+/* The closing page is read by someone tired at the end of a session, so
+   its text is set at body size and up rather than as small captions. */
+.closing-part {{
+    font-size: 18px;
+    font-weight: 700;
+    color: {INK};
+    margin: 8px 0 4px;
+}}
+.closing-instr {{
+    font-size: var(--fs-base);
+    color: {INK_BODY};
+    margin: 0 0 18px;
+}}
+.closing-q {{
+    font-size: 16px;
+    font-weight: 600;
+    color: {INK};
+    line-height: 1.4;
+    margin: 6px 0 2px;
+}}
+.closing-hint {{
+    font-size: var(--fs-sm);
+    color: {INK_MUTED};
+    margin: 0 0 6px;
+}}
 /* An agreement row is five points on a line. The line fills from the
    first point to the chosen one, so a row reads as a position on a
    scale rather than five separate buttons, and the chosen point swells
@@ -2210,6 +2235,7 @@ summary:focus-visible {{
    the scale, and a wrapped row would split it. */
 [class*="st-key-ueq_"] div[role="radiogroup"] {{
     flex-wrap: nowrap !important;
+    width: 100% !important;
     justify-content: space-between;
     gap: 6px !important;
 }}
@@ -2266,12 +2292,12 @@ summary:focus-visible {{
     justify-content: space-between;
     width: 458px;
     max-width: 100%;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     color: {INK_MUTED};
-    margin: -4px 0 14px;
+    margin: -2px 0 20px;
 }}
 .ueq-pole {{
-    font-size: var(--fs-sm);
+    font-size: var(--fs-base);
     color: {INK_BODY};
     line-height: 1.25;
 }}
@@ -3168,7 +3194,7 @@ def _render_background_page():
 # ═══════════════════════════════════════════════════════════════
 # Closing questionnaire — after the session, before goodbye
 # ═══════════════════════════════════════════════════════════════
-# DRAFT, to be reviewed with the supervisor. Eight questions in two parts,
+# DRAFT, to be reviewed with the supervisor. Nine questions in two parts,
 # and no comment box: the category windows already ask what worked and what
 # did not, and asked the per category judgements (correct, find, rely), so
 # the closing page measures only what nothing else in the session measures.
@@ -3179,60 +3205,76 @@ def _render_background_page():
 # view of whether they succeeded, which RQ3 asks. Physical demand is left
 # out because the task is reading and clicking, and temporal demand because
 # the tasks are self-paced; Raw TLX allows dropping subscales that do not
-# apply. The official 21 point line, 0 to 100 in steps of 5, without
-# numbers, and the official question stems; the task is named in the
-# instruction above them. Performance runs from Perfect to Failure on
-# purpose, so a higher number means more workload on every subscale. Raw
-# TLX is the mean of the four.
+# apply. Each question is the subscale's own definition (Hart and
+# Staveland 1988) put in the terms of this task, with no subscale name on
+# screen, and keeps the original ends: Low to High, and Good to Poor for
+# performance, so a higher value means more workload on all four. The
+# official 21 point line, 0 to 100 in steps of 5, without numbers. Raw TLX
+# is the mean of the four.
 #
-# Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
-# Content (Schrepp and Thomaschewski 2019), complete, four word pairs on
-# seven points. The category windows ask whether participants would rely
-# on the system for one kind of video; this asks about the system overall,
-# which RQ3 names. The handbook forbids dropping single items from a scale,
-# so it is all four or none. Its introductory sentence says "product"; it
-# says "system" here, the word the participant has seen all session.
-# Scored as each position minus four, -3 to +3, averaged.
+# Part 2, the system and its answers: five word pairs chosen by the author.
+# Three come from the UEQ+ scale Trustworthiness of Content (useless-useful,
+# untrustworthy-trustworthy, inaccurate-accurate) and two from the hedonic
+# half of the UEQ-S (boring-exciting, conventional-inventive). Neither
+# scale is complete, so they are reported as items and two small indices,
+# trust (the three) and appeal (the two), not as the published scale
+# scores, and the published benchmarks do not apply.
 #
 # This replaced the UEQ-S and three agreement items, whose rows stay in
 # post_study_answers under their old keys.
 TLX_SCALE = [str(v) for v in range(0, 101, 5)]
+# (key, question, explanation under it, low end, high end)
 TLX_ITEMS = [
-    ("tlx_mental", "Mental demand", "How mentally demanding was it?",
-     "Very low", "Very high"),
-    ("tlx_performance", "Performance",
-     "How successful were you in finding what you were looking for?",
-     "Perfect", "Failure"),
-    ("tlx_effort", "Effort", "How hard did you have to work to get there?",
-     "Very low", "Very high"),
-    ("tlx_frustration", "Frustration",
-     "How insecure, discouraged, irritated, stressed or annoyed were you?",
-     "Very low", "Very high"),
+    ("tlx_mental",
+     "How much thinking did it take to find the information you needed?",
+     "For example: deciding what to ask, reading the answers, checking "
+     "the frames.",
+     "Low", "High"),
+    ("tlx_performance",
+     "How well did you manage to find what you were looking for?",
+     "And how satisfied are you with the result?",
+     "Good", "Poor"),
+    ("tlx_effort",
+     "How hard did you have to work to get that result?",
+     "Think of both asking the questions and checking the answers.",
+     "Low", "High"),
+    ("tlx_frustration",
+     "How stressed, irritated or annoyed did you feel while using the "
+     "system?",
+     "Low means you felt secure, content and relaxed.",
+     "Low", "High"),
 ]
 
-TRUST_INTRO = ("In my opinion, the information and data provided by the "
-               "system are:")
-TRUST_ITEMS = [
+# (key, negative word, positive word). Negative on the left, as the UEQ
+# family always shows them.
+PAIR_INTRO = "The system and its answers are:"
+PAIR_ITEMS = [
     ("trust_useful", "useless", "useful"),
-    ("trust_plausible", "implausible", "plausible"),
     ("trust_trustworthy", "untrustworthy", "trustworthy"),
     ("trust_accurate", "inaccurate", "accurate"),
+    ("appeal_exciting", "boring", "exciting"),
+    ("appeal_inventive", "conventional", "inventive"),
 ]
 UEQ_SCALE = ["1", "2", "3", "4", "5", "6", "7"]
 
 
 def _ask_tlx(items):
-    """The TLX line: 21 unnumbered points between two named ends.
+    """One TLX question: the question, a line explaining it, then the line.
 
-    The numbers stay in the markup, clipped out of sight as on the word
-    pairs, so a screen reader still reads them and the answer stored is the
+    The question is drawn as text rather than as the widget's label, so it
+    can be set at a readable size; the widget keeps it as its hidden label
+    for screen readers. The line has 21 unnumbered points; the values stay
+    in the markup, clipped out of sight, and the answer stored is the
     value, 0 to 100.
     """
     picked = {}
-    for key, title, question, low, high in items:
+    for key, question, hint, low, high in items:
+        st.markdown(f'<div class="closing-q">{question}</div>'
+                    f'<div class="closing-hint">{hint}</div>',
+                    unsafe_allow_html=True)
         picked[key] = st.radio(
-            f"**{title}.** {question}", TLX_SCALE, index=None,
-            horizontal=True, key=key,
+            question, TLX_SCALE, index=None, horizontal=True, key=key,
+            label_visibility="collapsed",
         )
         st.markdown(f'<div class="tlx-ends"><span>{low}</span>'
                     f'<span>{high}</span></div>', unsafe_allow_html=True)
@@ -3246,11 +3288,13 @@ def _ask_ueq(items):
     semantic differential and a number on each point turns it into a rating
     scale. The numbers stay in the markup as hidden text, so a screen reader
     still announces them and the answer stored is the position, 1 to 7.
-    The widget key starts ueq_ for the stylesheet.
+    The widget key starts ueq_ for the stylesheet. The circles spread across
+    the middle column, so each word sits next to its end of the row instead
+    of across the page from it.
     """
     picked = {}
     for key, left, right in items:
-        c1, c2, c3 = st.columns([2, 5, 2], vertical_alignment="center")
+        c1, c2, c3 = st.columns([1.6, 2.6, 2.8], vertical_alignment="center")
         with c1:
             st.markdown(f'<div class="ueq-pole ueq-left">{left}</div>',
                         unsafe_allow_html=True)
@@ -3274,12 +3318,12 @@ def _render_closing_page():
     """The questionnaire that ends a session.
 
     Everything is inside one form, so a participant working down the page
-    does not trigger a rerun on every click. All eight are required: a
-    workload or trust score cannot be computed from part of its items.
+    does not trigger a rerun on every click. All nine are required: a score
+    cannot be computed from part of its items.
     """
     _study_intake_header(
         "Last step",
-        "Eight quick questions about the system you just used, then you are "
+        "Nine quick questions about the system you just used, then you are "
         "done. Answer for the system, not for yourself: it is the thing "
         "being tested.",
     )
@@ -3287,28 +3331,29 @@ def _render_closing_page():
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_closing", clear_on_submit=False):
-            st.markdown('<div class="closing-legend">Part 1 of 2. Think '
-                        'about finding information in the videos with this '
-                        'system today. For each question, click the point '
-                        'on the line that fits best.</div>',
-                        unsafe_allow_html=True)
+            st.markdown('<div class="closing-part">Part 1 of 2 · Finding '
+                        'information with the system</div>'
+                        '<div class="closing-instr">Think about the videos '
+                        'you used today. Click the point on each line that '
+                        'fits best.</div>', unsafe_allow_html=True)
             picked = _ask_tlx(TLX_ITEMS)
-            st.markdown(f'<div class="closing-legend">Part 2 of 2. '
-                        f'{TRUST_INTRO} For each pair, click the circle '
-                        f'closest to the word that fits better. The middle '
-                        f'circle means neither.</div>',
-                        unsafe_allow_html=True)
-            picked.update(_ask_ueq(TRUST_ITEMS))
+            st.markdown(f'<div class="closing-part">Part 2 of 2 · '
+                        f'{PAIR_INTRO[:-1]}</div>'
+                        f'<div class="closing-instr">For each pair, click '
+                        f'the circle closest to the word that describes the '
+                        f'system better. The middle circle means neither.'
+                        f'</div>', unsafe_allow_html=True)
+            picked.update(_ask_ueq(PAIR_ITEMS))
             submitted = st.form_submit_button("Finish", type="primary",
                                               width="stretch")
 
         if submitted:
             # The question and the pair are stored as the question text, so
             # the database records exactly what the participant was shown.
-            asked = ([(k, f"{t}: {q} ({lo} to {hi}, 0 to 100)")
-                      for k, t, q, lo, hi in TLX_ITEMS]
-                     + [(k, f"{TRUST_INTRO} {l} – {r}")
-                        for k, l, r in TRUST_ITEMS])
+            asked = ([(k, f"{q} ({lo} to {hi}, 0 to 100)")
+                      for k, q, _, lo, hi in TLX_ITEMS]
+                     + [(k, f"{PAIR_INTRO} {l} – {r}")
+                        for k, l, r in PAIR_ITEMS])
             missing = [q for k, q in asked if not picked.get(k)]
             if missing:
                 st.error(f"Please answer every question. {len(missing)} "

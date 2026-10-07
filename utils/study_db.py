@@ -267,24 +267,29 @@ GROUP BY participant_id;
 -- One row per participant who reached the closing questionnaire.
 --
 -- Raw NASA-TLX (Hart 2006): four subscales, each 0 to 100, where higher is
--- more workload on all four (performance runs from Perfect to Failure).
--- raw_tlx is their mean. Trust in the system's information: the UEQ+ scale
--- Trustworthiness of Content, four positions from 1 to 7, scored as the
--- position minus four, -3 to +3, averaged into trust_content. NULL
--- arithmetic leaves a score NULL until all its items are in, which is the
--- right reading of an incomplete scale.
+-- more workload on all four (performance runs from Good to Poor). raw_tlx
+-- is their mean.
 --
--- Earlier versions of this page asked the UEQ-S (ueq_01 to ueq_08), three
--- agreement items and a comment box. Rows under those keys stay in
--- post_study_answers and no longer appear here; nothing is deleted.
+-- Five word pairs on seven points, each scored as the position minus four,
+-- -3 to +3. trust_index is the mean of the three trust pairs (useless-
+-- useful, untrustworthy-trustworthy, inaccurate-accurate, from the UEQ+
+-- scale Trustworthiness of Content) and appeal_index the mean of the two
+-- from the hedonic half of the UEQ-S (boring-exciting, conventional-
+-- inventive). Neither is the complete published scale, so neither is that
+-- scale's score and its benchmark does not apply.
+--
+-- NULL arithmetic leaves a score NULL until all its items are in. Rows
+-- under keys from earlier versions of this page stay in post_study_answers
+-- and no longer appear here; nothing is deleted.
 DROP VIEW IF EXISTS v_post_study;
 CREATE VIEW v_post_study AS
 SELECT
     *,
     ROUND((tlx_mental + tlx_performance + tlx_effort + tlx_frustration)
           / 4.0, 1) AS raw_tlx,
-    ROUND((trust_useful + trust_plausible + trust_trustworthy
-           + trust_accurate) / 4.0 - 4, 2) AS trust_content
+    ROUND((trust_useful + trust_trustworthy + trust_accurate) / 3.0 - 4, 2)
+        AS trust_index,
+    ROUND((appeal_exciting + appeal_inventive) / 2.0 - 4, 2) AS appeal_index
 FROM (
     SELECT
         participant_id AS participant,
@@ -293,9 +298,10 @@ FROM (
         MAX(CASE WHEN question_key = 'tlx_effort'        THEN CAST(answer AS INTEGER) END) AS tlx_effort,
         MAX(CASE WHEN question_key = 'tlx_frustration'   THEN CAST(answer AS INTEGER) END) AS tlx_frustration,
         MAX(CASE WHEN question_key = 'trust_useful'      THEN CAST(answer AS INTEGER) END) AS trust_useful,
-        MAX(CASE WHEN question_key = 'trust_plausible'   THEN CAST(answer AS INTEGER) END) AS trust_plausible,
         MAX(CASE WHEN question_key = 'trust_trustworthy' THEN CAST(answer AS INTEGER) END) AS trust_trustworthy,
         MAX(CASE WHEN question_key = 'trust_accurate'    THEN CAST(answer AS INTEGER) END) AS trust_accurate,
+        MAX(CASE WHEN question_key = 'appeal_exciting'   THEN CAST(answer AS INTEGER) END) AS appeal_exciting,
+        MAX(CASE WHEN question_key = 'appeal_inventive'  THEN CAST(answer AS INTEGER) END) AS appeal_inventive,
         MIN(answered_at) AS answered_at
     FROM post_study_answers
     GROUP BY participant_id
