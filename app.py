@@ -5234,9 +5234,11 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
 
 
 def _render_session_view(catalog: dict, cat_options: list):
-    """One video, its questions and its answers, then more of its kind."""
+    """One video, its questions, and its answers. No grid."""
     title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
+    cat_style = category_style(cat)
+    cat_label = f"{_icon(cat_style['icon'])} {html.escape(cat)}"
 
     # Top bar. The category buttons return to the library already filtered,
     # so a different kind of video is always one click away. Each button
@@ -5296,29 +5298,26 @@ def _render_session_view(catalog: dict, cat_options: list):
     _render_answer_section()
 
     # Other videos of the same kind, so a related one can be opened without
-    # going back to the library first. The same cards as the library, so a
-    # video looks the same wherever it is offered; they were text buttons
-    # with titles cut at 44 characters. The ones after the current video
-    # are shown, wrapping round, so moving through a category brings up
-    # new ones rather than the same first four every time.
-    videos = catalog.get(cat, [])
-    at = next((i for i, v in enumerate(videos) if v["name"] == title), -1)
-    siblings = [v for v in videos[at + 1:] + videos[:max(at, 0)]
-                if v["name"] != title]
+    # going back to the library first.
+    siblings = [
+        v for v in catalog.get(cat, []) if v["name"] != title
+    ]
     if siblings:
-        style = category_style(cat)
-        with st.container(horizontal=True, key="shelf_more",
-                          vertical_alignment="center"):
-            st.markdown(
-                f'<div class="shelf-title">More in {_icon(style["icon"])} '
-                f'{html.escape(cat)} <span class="shelf-count">'
-                f'{len(videos)} videos</span></div>',
-                unsafe_allow_html=True)
-            if len(siblings) > LIBRARY_COLS:
-                st.button(f"See all {len(videos)} :material/arrow_forward:",
-                          key="seeall_more", width="content",
-                          on_click=_go_to_category, args=(cat,))
-        _render_video_grid(siblings[:LIBRARY_COLS])
+        st.markdown(
+            # One span, so the label's flex layout keeps "More in", the
+            # icon and the name together instead of spreading them across
+            # the width.
+            f'<div class="step-label"><span>More in {cat_label}</span></div>',
+            unsafe_allow_html=True,
+        )
+        cols = st.columns(min(len(siblings), 3))
+        for col, video in zip(cols, siblings[:3]):
+            with col:
+                name = video["name"]
+                short = name if len(name) <= 44 else name[:41] + "…"
+                if st.button(short, key=f"sib_{name}", width="stretch"):
+                    _load_demo_video(video)
+                    st.rerun()
 
     # Scroll and playback requested during this run are emitted last,
     # once every section above exists in the page.
