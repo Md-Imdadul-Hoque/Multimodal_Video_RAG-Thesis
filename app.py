@@ -1959,6 +1959,66 @@ section[data-testid="stSidebar"] .lab-chip {{
 .answer-bubble, .abstain {{animation: riseIn var(--dur-slow) var(--ease) both;}}
 
 /* Progress panel while the answer is being worked out. */
+.stages {{display: flex; flex-direction: column; gap: 7px; margin: 2px 0;}}
+.stage {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--fs-sm);
+    color: {INK_MUTED};
+}}
+.stage.now {{color: {INK}; font-weight: 600;}}
+.stage.done {{color: {SUCCESS};}}
+.stage .mi {{font-size: 18px; width: 18px;}}
+.stage-spin, .stage-dot {{
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    margin: 0 1px;
+    border-radius: 50%;
+    border: 2px solid {LINE_CONTROL};
+}}
+.stage-spin {{
+    border-color: {ACCENT_LINE};
+    border-top-color: {ACCENT};
+    animation: stageSpin .8s linear infinite;
+}}
+@keyframes stageSpin {{to {{transform: rotate(360deg);}}}}
+.stage-time {{
+    margin-left: 4px;
+    font-variant-numeric: tabular-nums;
+    color: {INK_MUTED};
+}}
+
+/* Session progress beside the step heading. */
+.progress-line {{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+}}
+.progress-bar {{display: flex; gap: 4px;}}
+.progress-bar .seg {{
+    width: 38px;
+    height: 7px;
+    border-radius: 4px;
+    background: {LINE};
+}}
+.progress-bar .seg.done {{background: {SUCCESS};}}
+.progress-bar .seg.now {{background: {ACCENT};}}
+.progress-bar .seg.used {{background: {ACCENT_LINE};}}
+.progress-text {{
+    font-size: var(--fs-sm);
+    color: {INK_MUTED};
+    white-space: nowrap;
+}}
+.progress-text b {{color: {INK}; font-weight: 600;}}
+.section-head.slim {{align-items: center; flex-wrap: nowrap;}}
+/* The guide sentence gives way to the progress line rather than pushing
+   it off the right edge, as it did at 1440 with the sidebar open. */
+.section-head.slim .section-lead {{flex: 1 1 auto; min-width: 0;}}
+.section-head.slim .section-guide {{white-space: normal;}}
+.section-head .progress-line {{flex: 0 0 auto;}}
 [data-testid="stStatusWidget"], div[data-testid="stExpander"]:has([data-testid="stStatusWidget"]) {{
     border-radius: var(--r-md) !important;
 }}
@@ -4519,7 +4579,11 @@ def _render_ask_column():
         st.session_state.demo_sample_questions or [],
     )
     # A suggestion is answered on click. The box is filled too, so the
-    # participant can see what was asked and edit it for a follow-up.
+    # participant can see what was asked and edit it for a follow-up. The
+    # answer is worked out further down, under Get answer, so its progress
+    # panel appears in the same place whichever way the question was
+    # asked; run here, it opened in the middle of the suggestion list.
+    suggested = None
     for i, sug in enumerate(suggestions):
         if st.button(
             sug,
@@ -4529,7 +4593,7 @@ def _render_ask_column():
         ):
             if not _hold_for_rating():
                 st.session_state[_query_key()] = sug
-                _run_query(sug)
+                suggested = sug
 
     # Spacer
     st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
@@ -4595,6 +4659,8 @@ def _render_ask_column():
         _clear_question_box()
         st.session_state.last_response = None
         st.rerun()
+    elif suggested:
+        _run_query(suggested)
     elif (ask_clicked or entered) and query and query.strip():
         if not _hold_for_rating():
             _run_query(query)
@@ -5100,6 +5166,57 @@ def _category_css(cat_options: list) -> str:
     return "<style>" + "".join(rules) + "</style>"
 
 
+# Categories each participant works through, from the counterbalancing
+# table in the study script (Part C3). The app is not told which three,
+# so progress counts categories in the order they are used.
+STUDY_CATEGORIES_PER_PARTICIPANT = 3
+
+
+def _progress_html() -> str:
+    """How far through the session the participant is, for the step heading.
+
+    A bar of one segment per planned category, green once its feedback is
+    given and blue for the one in use, and one line of text. It sits on
+    the main page beside the step heading, where it is seen; a version in
+    the sidebar was not noticed.
+    """
+    planned = STUDY_CATEGORIES_PER_PARTICIPANT
+    used = list(st.session_state.get("cat_answers", {}))
+    current = (st.session_state.get("demo_category") or ""
+               if st.session_state.get("demo_loaded") else "")
+    if current == "Uploaded":
+        current = ""
+    if current and current not in used:
+        used.append(current)
+    done = [c for c in st.session_state.get("cat_feedback_done", [])
+            if c in used]
+    rated = len(st.session_state.get("rated_query_ids", set()))
+
+    segs = []
+    for i in range(max(planned, len(used))):
+        cat = used[i] if i < len(used) else ""
+        state = ("done" if cat in done else
+                 "now" if cat and cat == current else
+                 "used" if cat else "")
+        segs.append(f'<span class="seg {state}" title="{html.escape(cat)}">'
+                    f'</span>')
+
+    rated_txt = f"{rated} {'answer' if rated == 1 else 'answers'} rated"
+    if len(done) >= planned:
+        text = (f"<b>All {planned} categories done</b> · you can finish "
+                f"the session")
+    elif not used:
+        text = f"<b>Category 1 of {planned}</b> · open a video to start"
+    elif current in done or not current:
+        text = (f"<b>Category {len(used) + 1} of {planned}</b> · choose "
+                f"the next kind of video")
+    else:
+        text = f"<b>Category {len(used)} of {planned}</b> · {rated_txt}"
+    return (f'<div class="progress-line"><div class="progress-bar">'
+            f'{"".join(segs)}</div><div class="progress-text">{text}</div>'
+            f'</div>')
+
+
 def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     """Choose a video. Nothing else is on screen at this point.
 
@@ -5120,7 +5237,7 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
               <p class="section-guide">Pick a kind of video, then open one to watch it and ask about it.</p>
             </div>
           </div>
-          <span class="section-meta">{len(all_videos)} videos</span>
+          {_progress_html()}
         </div>
         """,
         unsafe_allow_html=True,
@@ -5272,7 +5389,7 @@ def _render_session_view(catalog: dict, cat_options: list):
     # from the video and truncated to fit the corner. It now sits under the
     # player, where it labels the thing it names and can be read in full.
     st.markdown(
-        """
+        f"""
         <div class="section-head slim">
           <div class="section-lead">
             <span class="section-step">Step 2</span>
@@ -5281,6 +5398,7 @@ def _render_session_view(catalog: dict, cat_options: list):
               <p class="section-guide">Watch the video, then ask a question about it in your own words.</p>
             </div>
           </div>
+          {_progress_html()}
         </div>
         """,
         unsafe_allow_html=True,
@@ -5327,6 +5445,30 @@ def _render_session_view(catalog: dict, cat_options: list):
 # ═══════════════════════════════════════════════════════════════
 # Core query execution
 # ═══════════════════════════════════════════════════════════════
+def _stages_html(active: int, times: list, second: str) -> str:
+    """The two steps of answering, ticked off with their time as they end.
+
+    A spinner says only "wait". Naming the step in progress, and ticking
+    the one before it, says what the eight or so seconds are being spent
+    on and that the system has not stalled.
+    """
+    names = ("Finding the moments that match your question", second)
+    rows = []
+    for i, name in enumerate(names):
+        if i < active:
+            took = (f'<span class="stage-time">{times[i]:.1f}s</span>'
+                    if i < len(times) else "")
+            rows.append(f'<div class="stage done">{_icon("check_circle")}'
+                        f'<span>{name}</span>{took}</div>')
+        elif i == active:
+            rows.append(f'<div class="stage now"><span class="stage-spin">'
+                        f'</span><span>{name}…</span></div>')
+        else:
+            rows.append(f'<div class="stage todo"><span class="stage-dot">'
+                        f'</span><span>{name}</span></div>')
+    return '<div class="stages">' + "".join(rows) + "</div>"
+
+
 def _run_query(query: str):
     retriever = st.session_state.retriever
     if not retriever:
@@ -5359,9 +5501,14 @@ def _run_query(query: str):
         '</div>',
         unsafe_allow_html=True,
     )
+    # The panel's title names the step in progress, and its body lists
+    # both steps. The first title must keep starting "Searching the video",
+    # because the script that scrolls the panel into view looks for it.
     with status_slot.status("Searching the video…", expanded=True) as status:
+        steps = st.empty()
         try:
-            status.write(":material/search: Retrieving relevant moments…")
+            steps.markdown(_stages_html(0, [], "Writing the answer"),
+                           unsafe_allow_html=True)
             # When OpenAI is the active provider, run reranking through it too
             # (fast + strong judge). Otherwise rerank stays on free GWDG.
             rerank_client = None
@@ -5388,12 +5535,19 @@ def _run_query(query: str):
                 rerank_vision_model=rerank_vision_model,
                 enable_abstention=st.session_state.get("enable_abstention", True),
             )
-            status.write(f":material/auto_awesome: Generating answer from "
-                         f"{len(imgs)} frame(s)…")
+            found = time.time() - start
+            second = (f"Writing the answer from {len(imgs)} "
+                      f"{'frame' if len(imgs) == 1 else 'frames'}"
+                      if imgs else "Writing the reply")
+            status.update(label="Writing the answer…")
+            steps.markdown(_stages_html(1, [found], second),
+                           unsafe_allow_html=True)
             response = st.session_state.generator.generate(
                 query, custom_prompt, txts, imgs, video_metadata,
             )
             elapsed = time.time() - start
+            steps.markdown(_stages_html(2, [found, elapsed - found], second),
+                           unsafe_allow_html=True)
             status.update(
                 label=f"Done in {elapsed:.1f}s",
                 state="complete",
