@@ -889,18 +889,18 @@ section.main > div.block-container,
     background: {BRAND};
     box-shadow: 0 0 0 100vmax {BRAND};
     clip-path: inset(0 -100vmax);
-    /* Slimmer than it was (about 145 pixels, now about 90): the mark sits
-       beside the name rather than above it, with less padding. It stays
-       one fixed height, for the reason given further down. */
-    padding: 12px 0 11px;
-    margin-bottom: 14px;
+    /* Slimmer than it was (about 145 pixels, now about 100): the mark
+       sits beside the name rather than above it. It stays one fixed
+       height, for the reason given further down. */
+    padding: 18px 0 16px;
+    margin-bottom: 16px;
     text-align: center;
 }}
 .lab-header .lab-titlerow {{
     display: inline-flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
 }}
 /* Plain block, not a column flex. As a flex column the children shrink
    to fit rather than filling the row, so the title wrapped one or two
@@ -928,8 +928,8 @@ section.main > div.block-container,
        centres its children with text-align, which has nothing to centre
        when the child is a full width block. */
     display: inline-flex;
-    height: 28px;
-    padding: 0 11px;
+    height: 32px;
+    padding: 0 12px;
     margin: 0;
     border-radius: var(--r-sm);
     background: {ACCENT};
@@ -945,7 +945,7 @@ section.main > div.block-container,
        bottom, which added 36px of dead space to a masthead that should
        be one line tall. */
     padding: 0 !important;
-    font-size: clamp(22px, 2.2vw, 28px);
+    font-size: clamp(24px, 2.5vw, 31px);
     font-weight: 800;
     letter-spacing: -.028em;
     line-height: 1.1;
@@ -1461,6 +1461,12 @@ div[class*="st-key-srcplay_"] button:hover {{
     padding-right: 9px !important;
     min-width: 0;
     flex: 0 0 auto;
+}}
+/* Once submitted the scales are locked, and Streamlit greys a disabled
+   option's text, which left the chosen number faint on its blue fill.
+   The choice is what the participant needs to read, so it stays white. */
+[class*="st-key-rate_"] div[role="radiogroup"] label:has(input:checked) p {{
+    color: #FFFFFF !important;
 }}
 /* Below about a laptop width the longest question takes a third line
    while the others take two, which drops one set of options half a line
@@ -2671,21 +2677,6 @@ summary:focus-visible {{
 .section-head.slim h2 {{font-size: 18px;}}
 .section-head.slim .section-guide {{margin: 0;}}
 
-/* Sidebar progress: three dots and two short lines. */
-.prog-dots {{display: flex; gap: 8px; margin: 2px 0 8px;}}
-.prog-dot {{
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 2px solid {LINE_CONTROL};
-    background: #FFFFFF;
-}}
-.prog-dot.done {{background: {SUCCESS}; border-color: {SUCCESS};}}
-.prog-dot.now {{border-color: {ACCENT}; box-shadow: 0 0 0 3px {ACCENT_TINT};}}
-.prog-dot.used {{border-color: {ACCENT}; background: {ACCENT_TINT};}}
-.prog-line {{font-size: var(--fs-sm); color: {INK};}}
-.prog-detail {{font-size: var(--fs-xs); color: {INK_MUTED}; margin-top: 2px;}}
-
 /* Centre the category filter under the centred heading.
    Keyed off the widget's own key rather than a wrapper div, because a div
    emitted with st.markdown is closed before the next widget renders and so
@@ -3836,58 +3827,6 @@ def _render_header():
 # ═══════════════════════════════════════════════════════════════
 # Slim sidebar
 # ═══════════════════════════════════════════════════════════════
-# Categories each participant works through, from the counterbalancing
-# table in the study script (Part C3). The app is not told which three, so
-# progress counts the categories as they are used.
-STUDY_CATEGORIES_PER_PARTICIPANT = 3
-
-
-def _progress_html() -> str:
-    """Where the participant is: which category of three, and answers rated.
-
-    One dot per planned category: filled when its feedback is given,
-    ringed for the one in use, empty for those to come. Categories are
-    counted in the order first used, so the count needs no assignment
-    from the facilitator.
-    """
-    used = list(st.session_state.get("cat_answers", {}))
-    current = st.session_state.get("demo_category") or ""
-    if (current and current != "Uploaded" and current not in used
-            and st.session_state.get("demo_loaded")):
-        used.append(current)
-    done = set(st.session_state.get("cat_feedback_done", []))
-    planned = max(STUDY_CATEGORIES_PER_PARTICIPANT, len(used))
-
-    dots = []
-    for i in range(planned):
-        cat = used[i] if i < len(used) else ""
-        state = ("done" if cat in done else
-                 "now" if cat and cat == current else
-                 "used" if cat else "todo")
-        dots.append(f'<span class="prog-dot {state}" '
-                    f'title="{html.escape(cat)}"></span>')
-
-    if not used:
-        line = "Open a video to begin."
-    elif len(used) <= STUDY_CATEGORIES_PER_PARTICIPANT:
-        line = (f"Category <b>{len(used)} of "
-                f"{STUDY_CATEGORIES_PER_PARTICIPANT}</b>")
-    else:
-        line = f"<b>{len(used)} categories</b>"
-    if current and current in used:
-        line += f" · {html.escape(current)}"
-
-    asked = sum(st.session_state.get("cat_answers", {}).values())
-    rated = len(st.session_state.get("rated_query_ids", set()))
-    here = st.session_state.get("cat_answers", {}).get(current, 0)
-    detail = (f"{here} {'answer' if here == 1 else 'answers'} in this "
-              f"category · {rated} of {asked} rated") if asked else ""
-    return (f'<div class="prog"><div class="prog-dots">{"".join(dots)}</div>'
-            f'<div class="prog-line">{line}</div>'
-            + (f'<div class="prog-detail">{detail}</div>' if detail else "")
-            + '</div>')
-
-
 def _is_facilitator() -> bool:
     """True when this session is the facilitator's own, not a participant's.
 
@@ -3930,55 +3869,72 @@ def _render_sidebar():
 
             st.markdown("---")
 
-        # A participant sees where they are and the way out. The loaded
-        # video's name is already under the player, and the participant
-        # code and condition were the facilitator's bookkeeping.
-        st.markdown("### Your progress")
-        st.markdown(_progress_html(), unsafe_allow_html=True)
-
-        if _is_facilitator():
-            st.markdown("---")
-            st.markdown("### Loaded video")
-            if st.session_state.demo_loaded and st.session_state.demo_video_name:
-                title = st.session_state.demo_video_name
-                if len(title) > 50:
-                    title = title[:47] + "…"
-                st.markdown(f"**{title}**")
-                if st.session_state.demo_category:
-                    sidebar_cat = category_style(st.session_state.demo_category)
-                    st.caption(f"Category: :material/{sidebar_cat['icon']}: "
-                               f"{st.session_state.demo_category}")
+        st.markdown("### Loaded video")
+        if st.session_state.demo_loaded and st.session_state.demo_video_name:
+            title = st.session_state.demo_video_name
+            if len(title) > 50:
+                title = title[:47] + "…"
+            st.markdown(f"**{title}**")
+            if st.session_state.demo_category:
+                sidebar_cat = category_style(st.session_state.demo_category)
+                st.caption(f"Category: :material/{sidebar_cat['icon']}: "
+                           f"{st.session_state.demo_category}")
+            # A frame count is a fact about the index, not about the
+            # video, and it invites a participant to reason about why one
+            # video has nine and another four hundred.
+            if _is_facilitator():
                 fc = len(st.session_state.demo_frame_metadata)
                 st.caption(f"{fc} frames indexed")
-            else:
-                st.caption("No video loaded. Pick one in **Watch & Ask**.")
+        else:
+            st.caption("No video loaded.")
+            # A participant has no tabs to name, so the pointer would
+            # send them looking for something that is not there.
+            st.caption("Pick one in **Watch & Ask**." if _is_facilitator()
+                       else "Pick one from the list.")
 
-            st.markdown("---")
-            st.markdown("### Session")
-            st.caption(f"Queries asked: "
-                       f"**{st.session_state.session_query_count}**")
-            if st.session_state.last_response_time:
-                st.caption(f"Last response: "
-                           f"**{st.session_state.last_response_time:.1f}s**")
+        st.markdown("---")
+        st.markdown("### Session")
+        st.caption(f"Queries asked: **{st.session_state.session_query_count}**")
+        # Kept off a participant's screen on purpose. A stopwatch beside
+        # an answer they are about to rate for trust is a thumb on the
+        # scale, and the same number is recorded for every answer anyway.
+        if st.session_state.last_response_time and _is_facilitator():
+            st.caption(f"Last response: **{st.session_state.last_response_time:.1f}s**")
 
-            st.markdown("---")
-            st.markdown("### User study")
-            who = (st.session_state.get("study_participant", "").strip()
-                   or "anonymous")
-            if who == "dev":
-                st.caption(":material/build: Development session. Nothing "
-                           "you do here is recorded, so there is nothing to "
-                           "delete afterwards.")
-            else:
-                st.caption(f"Participant **{who}**")
+        # ── User study ───────────────────────────────────────────
+        # Set the participant code before a session starts. Answers and
+        # ratings are logged either way, but without a code they cannot be
+        # attributed, so the field is shown prominently rather than hidden
+        # in Settings.
+        st.markdown("---")
+        st.markdown("### User study")
+        # The participant and the condition are fixed at login, so they are
+        # shown here rather than edited. An editable field mid-session is a
+        # way to split one person's data across two codes by accident.
+        who = st.session_state.get("study_participant", "").strip() or "anonymous"
+        if who == "dev":
+            st.caption(":material/build: Development session. Nothing you do here is "
+                       "recorded, so there is nothing to delete afterwards.")
+        else:
+            st.caption(f"Participant **{who}** · condition "
+                       f"**{st.session_state.get('study_condition', 'full')}**")
+        # Row counts for the whole database, which is a progress readout
+        # for the facilitator and a puzzle for a participant, who was
+        # being told the study holds eighty-four answers while their own
+        # counter above it read zero. The read is skipped as well as the
+        # line, so a participant's sidebar does not open the database on
+        # every rerun to print something they never see.
+        if _is_facilitator():
             counts = study_logger.db_counts()
             st.caption(
                 f"{counts['interactions']} answers · {counts['rated']} rated · "
                 f"{counts['playbacks']} moments played"
             )
 
-        st.markdown("<div style='height: 6px'></div>",
-                    unsafe_allow_html=True)
+        # Ending goes through the closing questionnaire, which is where
+        # the session is actually marked finished. A session that ends
+        # without it has no SUS score, and the mark would say "finished"
+        # about something that was not.
         if st.button("End session", width="stretch",
                      help="Opens the closing questionnaire. The session is "
                           "marked finished once it is submitted."):
@@ -4851,9 +4807,8 @@ def _render_answer_section():
         saved = bool(query_id and query_id in already)
         if saved:
             st.markdown(
-                '<div class="rate-prompt done">Ratings saved. Thank you. '
-                'Change an answer below and press Save changes if you need '
-                'to.</div>',
+                '<div class="rate-prompt done">Ratings saved. Thank you.'
+                '</div>',
                 unsafe_allow_html=True,
             )
         elif st.session_state.pop("rating_nag", False):
@@ -4897,6 +4852,7 @@ def _render_answer_section():
                     horizontal=True,
                     help=anchors,
                     key=f"rate_{key}_{n}",
+                    disabled=saved,
                 )
                 st.caption(anchors)
 
@@ -4910,6 +4866,7 @@ def _render_answer_section():
                     horizontal=True,
                     help=FRAME_RATING_HELP,
                     key=f"rate_frames_{n}",
+                    disabled=saved,
                 )
                 st.caption(FRAME_RATING_HELP)
 
@@ -4926,8 +4883,10 @@ def _render_answer_section():
         # know the point at which their answer is recorded and be able to
         # change their mind before it. The button stays disabled until all
         # four are answered, which says what is missing without an error.
-        # After saving it becomes Save changes, live only when something
-        # differs from what was stored, and the two next steps join it.
+        # Once saved the scales lock and the button is replaced by the two
+        # next steps. There is no Save changes: the press is the point at
+        # which the rating is recorded, and a scale that could still be
+        # clicked afterwards, with nothing to save it, would only mislead.
         # Centred under the four scales, and only as wide as its label
         # needs. In the first column of a three column row it sat hard
         # against the left edge at nearly twice the width of any other
@@ -4935,22 +4894,20 @@ def _render_answer_section():
         # rather than as the last step of rating an answer.
         #
         # Before saving there is one thing to do, so it is alone in the
-        # middle. After saving there are three, centred as a group, with
-        # the next question taking the accent because that is what
-        # follows; saving again is the quiet one.
+        # middle. After saving there are two, centred as a group, with the
+        # next question taking the accent because that is what follows.
         st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
+        pressed = False
         if saved:
-            _, b1, b2, b3, _ = st.columns([1, 1.15, 1.35, 1.0, 1])
+            _, b2, b3, _ = st.columns([1, 1.35, 1.0, 1])
         else:
             _, b1, _ = st.columns([2, 1, 2])
-            b2 = b3 = None
-        with b1:
-            pressed = st.button(
-                "Save changes" if saved else "Submit ratings",
-                type="secondary" if saved else "primary",
-                width="stretch", key=f"submit_rating_{n}",
-                disabled=not (complete and changed),
-            )
+            with b1:
+                pressed = st.button(
+                    "Submit ratings", type="primary",
+                    width="stretch", key=f"submit_rating_{n}",
+                    disabled=not (complete and changed),
+                )
         if saved:
             with b2:
                 if st.button("Ask the next question ↑", type="primary",
@@ -5330,10 +5287,8 @@ def _render_session_view(catalog: dict, cat_options: list):
     )
 
     with st.container(border=True):
-        # The video takes the larger share. It is the evidence every
-        # answer is checked against, and at 45 per cent it was about 410
-        # pixels wide on a laptop with the sidebar open.
-        video_col, ask_col = st.columns([55, 45])
+        # 45/55 split — video player vs ask interface
+        video_col, ask_col = st.columns([45, 55])
         with video_col:
             _render_video_player_column()
         with ask_col:
