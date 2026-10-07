@@ -16,7 +16,9 @@ All backend function calls and session-state names are preserved.
 """
 
 import base64
+import hashlib
 import html
+import io
 import os
 import re
 import tempfile
@@ -1114,9 +1116,94 @@ div[role="radiogroup"] label > div:first-child {{
     display: none !important;  /* hide the radio dot itself */
 }}
 
-/* ─── Video card grid containers ───────────────────────────── */
-.video-card-grid div[data-testid="stHorizontalBlock"] {{
-    gap: 10px;
+/* ─── Library ──────────────────────────────────────────────── */
+/* One row per category in the All view: the name and count on the left,
+   See all on the right, the first cards underneath. */
+[class*="st-key-shelf_"] {{
+    justify-content: space-between;
+    margin: 14px 0 2px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid {LINE};
+}}
+.shelf-title {{
+    font-size: 16px;
+    font-weight: 700;
+    color: {INK};
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}}
+.shelf-count {{
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    color: {INK_MUTED};
+    margin-left: 4px;
+}}
+.st-key-library_tools {{
+    align-items: flex-start;
+    margin-bottom: 4px;
+}}
+.st-key-resume_bar {{
+    background: {ACCENT_TINT};
+    border: 1px solid {ACCENT_LINE};
+    border-radius: var(--r-md);
+    padding: 8px 12px;
+    margin: 4px 0 10px;
+    justify-content: space-between;
+}}
+.resume-text {{
+    font-size: var(--fs-sm);
+    color: {INK};
+}}
+.library-note {{
+    font-size: var(--fs-sm);
+    color: {INK_MUTED};
+    margin: 8px 0 6px;
+}}
+/* Cards: title clamped to two lines so a row lines up, and a smaller
+   button than the page's main actions, since there are many of them. */
+.card-title {{
+    font-size: 13px;
+    font-weight: 600;
+    color: {INK};
+    line-height: 1.3;
+    margin-top: 6px;
+    /* Streamlit pulls a markdown block up by 16px at its foot; without
+       this the next line overlapped the title's second line. */
+    margin-bottom: 16px;
+    min-height: 2.6em;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}}
+.card-meta {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}}
+.card-badge {{
+    border: 1px solid;
+    padding: 1px 8px;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}}
+.card-status {{
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}}
+[class*="st-key-vidcard_"] {{
+    gap: 6px !important;
+}}
+[class*="st-key-vidcard_"] .stButton > button {{
+    min-height: 34px;
+    padding-top: 4px;
+    padding-bottom: 4px;
 }}
 
 /* ─── Buttons ──────────────────────────────────────────────── */
@@ -3518,6 +3605,8 @@ def _go_to_category(category: str):
         return
     st.session_state.view = "library"
     st.session_state.selected_category = category
+    st.session_state.filter_request = category
+    _request_scroll("top")
 
 
 def _go_to_closing():
@@ -3554,6 +3643,7 @@ def _finish_category_feedback():
         st.session_state.study_stage = "app"
         st.session_state.view = "library"
         st.session_state.selected_category = next_step["library"]
+        st.session_state.filter_request = next_step["library"]
         _request_scroll("top")
     else:
         _go_to_closing()
@@ -3801,8 +3891,47 @@ def _render_sidebar():
 # ═══════════════════════════════════════════════════════════════
 # Video card grid
 # ═══════════════════════════════════════════════════════════════
-def _render_video_card(video: dict, container):
-    """Render one video card inside the given column container."""
+# Cards per row in the library. Four keeps a card wide enough for a
+# readable thumbnail and a two line title on a laptop with the sidebar
+# open, and halves the scrolling of the three-up grid it replaced.
+LIBRARY_COLS = 4
+
+
+@st.cache_data(show_spinner=False, max_entries=1024)
+def _card_thumbnail(frames_dir: str, stamp: float):
+    """A small JPEG of a video's middle frame, made once per server run.
+
+    The cards used to hand st.image the frame itself, a 1920 by 1080 PNG.
+    Streamlit sent it at 1280 wide and the card drew it at about 290, so
+    the library with every category showing downloaded 13.7 MB for 105
+    pictures the size of a stamp. At 480 wide it stays sharp on a high
+    density screen and weighs a few tens of kilobytes. stamp is the frame
+    folder's modification time, so a rebuilt video gets a new picture.
+    The middle frame is usually more representative than the first.
+    """
+    pngs = sorted(Path(frames_dir).glob("*.png"))
+    if not pngs:
+        return None
+    try:
+        with Image.open(pngs[len(pngs) // 2]) as im:
+            im = im.convert("RGB")
+            im.thumbnail((480, 480))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=80, optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _render_video_card(video: dict, container, show_category: bool = False):
+    """One video in the library: picture, length, title and a button.
+
+    The category badge appears only where cards of different categories
+    sit together, in search results. On a category's own row or page it
+    would repeat the heading above it on every card. "Indexed" is said only
+    when it is not true, because on a finished corpus it was the same word
+    on all 105 cards, and the frame and OCR counts are for the facilitator.
+    """
     cat_key = video.get("category", "")
     accent = category_style(cat_key)
     is_loaded = (
@@ -3814,26 +3943,21 @@ def _render_video_card(video: dict, container):
     # renders as a plain stVerticalBlock that is indistinguishable in CSS
     # from every other vertical block on the page. Streamlit stamps
     # .st-key-<key> onto it, which gives the card rules something to bind
-    # to without also catching the frames shown under an answer.
-    card_key = "vidcard_" + re.sub(r"[^0-9a-zA-Z]+", "_", video["name"])[:48]
+    # to without also catching the frames shown under an answer. Keyed on
+    # the folder, which is unique, where a cut of the title is not.
+    uid = hashlib.md5(video["path"].encode("utf-8")).hexdigest()[:10]
+    card_key = f"vidcard_{uid}"
 
     with container:
         with st.container(border=True, key=card_key):
-            # Thumbnail row — try real first frame from frames/ folder
-            thumb_shown = False
             frames_dir = Path(video["path"]) / "frames"
+            thumb = None
             if frames_dir.exists():
-                # Prefer a mid-video frame (often more representative than first)
-                pngs = sorted(frames_dir.glob("*.png"))
-                if pngs:
-                    pick = pngs[len(pngs) // 2]
-                    try:
-                        st.image(str(pick), width="stretch")
-                        thumb_shown = True
-                    except Exception:
-                        thumb_shown = False
-            if not thumb_shown:
-                # Fallback coloured placeholder
+                thumb = _card_thumbnail(str(frames_dir),
+                                        frames_dir.stat().st_mtime)
+            if thumb:
+                st.image(thumb, width="stretch")
+            else:
                 st.markdown(
                     f"""
                     <div style="aspect-ratio: 16/9; background: {accent['bg']};
@@ -3855,77 +3979,59 @@ def _render_video_card(video: dict, container):
                     unsafe_allow_html=True,
                 )
 
-            # Category badge + status
-            status_label = (
-                f"{_icon('play_circle')} Loaded" if is_loaded else (
-                    f"{_icon('check_circle')} Indexed" if video.get("has_index")
-                    else f"{_icon('build')} Build needed"
-                )
+            badge = (
+                f'<span class="card-badge" style="background: {accent["bg"]};'
+                f' color: {accent["fg"]}; border-color: {accent["line"]};">'
+                f'{_icon(accent["icon"])} {accent["label"]}</span>'
+                if show_category else "<span></span>"
             )
-            status_colour = ACCENT if is_loaded else (
-                SUCCESS if video.get("has_index") else WARN
-            )
-            st.markdown(
-                f"""
-                <div style="display: flex; justify-content: space-between;
-                            align-items: center; margin-top: 6px;">
-                    <span style="background: {accent['bg']}; color: {accent['fg']};
-                                 border: 1px solid {accent['line']};
-                                 padding: 2px 9px; border-radius: var(--r-pill);
-                                 font-size: var(--fs-xs); font-weight: 600;
-                                 white-space: nowrap;">{_icon(accent['icon'])} {accent['label']}</span>
-                    <span style="color: {status_colour}; font-size: 11px; font-weight: 500;">
-                        {status_label}
-                    </span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            # The loaded video needs no label of its own: its button reads
+            # "Back to this video", and a label row would make that one
+            # card taller than the rest of its row.
+            if not video.get("has_index"):
+                status = (f'<span class="card-status" style="color: {WARN};">'
+                          f'{_icon("build")} Build needed</span>')
+            else:
+                status = ""
+            if show_category or status:
+                st.markdown(f'<div class="card-meta">{badge}{status}</div>',
+                            unsafe_allow_html=True)
 
-            # Title (truncated)
-            title = video["name"]
-            if len(title) > 60:
-                title = title[:57] + "…"
-            st.markdown(
-                f'<div style="font-size: 13px; font-weight: 500; '
-                f'color: {INK}; margin-top: 6px; '
-                f'line-height: 1.3; min-height: 34px;">{title}</div>',
-                unsafe_allow_html=True,
-            )
+            # Two lines at most, with the full title on hover, so a long
+            # name does not make its card taller than the rest of the row.
+            title = html.escape(video["name"])
+            st.markdown(f'<div class="card-title" title="{title}">{title}'
+                        f'</div>', unsafe_allow_html=True)
 
-            # Metadata line
-            fc = video.get("frame_count", 0)
-            wt = video.get("frames_with_text", 0)
-            st.caption(f"{fc} frames · {wt} with OCR text")
+            if _is_facilitator():
+                st.caption(f"{video.get('frame_count', 0)} frames · "
+                           f"{video.get('frames_with_text', 0)} with OCR text")
 
-            # Load button
-            btn_label = "Active" if is_loaded else "Load this video"
-            if st.button(
-                btn_label,
-                key=f"load_{cat_key}_{video['name'][:30]}",
-                type="primary" if not is_loaded else "secondary",
-                disabled=is_loaded,
-                width="stretch",
-            ):
+            if is_loaded:
+                # The loaded video's card takes the participant back to it,
+                # rather than sitting there as a greyed out "Active".
+                if st.button(":material/undo: Back to this video",
+                             key=f"back_{uid}", width="stretch"):
+                    st.session_state.view = "session"
+                    st.rerun()
+            elif st.button("Open video", key=f"open_{uid}", type="primary",
+                           width="stretch"):
                 _load_demo_video(video)
                 st.rerun()
 
 
-def _render_video_grid(videos: list):
-    """3-up grid of video cards."""
+def _render_video_grid(videos: list, show_category: bool = False):
+    """Video cards, LIBRARY_COLS to a row."""
     if not videos:
         st.info("No videos in this category yet.")
         return
-
-    cols_per_row = 3
-    for row_start in range(0, len(videos), cols_per_row):
-        row = videos[row_start:row_start + cols_per_row]
-        cols = st.columns(cols_per_row)
+    for row_start in range(0, len(videos), LIBRARY_COLS):
+        row = videos[row_start:row_start + LIBRARY_COLS]
+        # A short last row keeps its cards the same width as the rest,
+        # because the empty columns are created all the same.
+        cols = st.columns(LIBRARY_COLS, gap="small")
         for v, c in zip(row, cols):
-            _render_video_card(v, c)
-        # Pad short rows so cards keep their width
-        for _ in range(cols_per_row - len(row)):
-            pass  # empty columns already exist
+            _render_video_card(v, c, show_category)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -4909,6 +5015,19 @@ def _category_css(cat_options: list) -> str:
             f'{{background:{c["bg"]} !important;'
             f'border-color:{c["line"]} !important;color:{c["fg"]} !important;}}'
         )
+        # The chosen category in its own colour, filled. Without this the
+        # rule above outranked the general "checked" style, and the pill
+        # for the category on screen looked the same as all the others.
+        rules.append(
+            f'.st-key-cat_filter div[role="radiogroup"] > '
+            f'label:nth-child({pos}):has(input:checked) '
+            f'{{background:{c["fg"]} !important;'
+            f'border-color:{c["fg"]} !important;color:#FFFFFF !important;'
+            f'font-weight:600 !important;}}'
+            f'.st-key-cat_filter div[role="radiogroup"] > '
+            f'label:nth-child({pos}):has(input:checked) * '
+            f'{{color:#FFFFFF !important;}}'
+        )
         slug = category_slug(option)
         rules.append(
             f'.st-key-jumpcat_{slug} button {{background:{c["bg"]} !important;'
@@ -4922,7 +5041,15 @@ def _category_css(cat_options: list) -> str:
 
 
 def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
-    """Choose a video. Nothing else is on screen at this point."""
+    """Choose a video. Nothing else is on screen at this point.
+
+    "All" shows one row per category, the first LIBRARY_COLS videos of
+    each with a button to see the rest, rather than all 105 cards. The
+    full grid was about sixteen screens tall, and someone looking for a
+    kind of video had to scroll past every other kind to reach it. A
+    category shows its own videos in full, and a title search narrows
+    whichever of the two is showing.
+    """
     st.markdown(
         f"""
         <div class="section-head">
@@ -4930,25 +5057,64 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
             <span class="section-step">Step 1</span>
             <div>
               <h2>Choose a video</h2>
-              <p class="section-guide">Pick any video below to open it, or filter by kind first.</p>
+              <p class="section-guide">Pick a kind of video, then open one to watch it and ask about it.</p>
             </div>
           </div>
-          <span class="section-meta">{len(all_videos)} indexed</span>
+          <span class="section-meta">{len(all_videos)} videos</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
+    # The loaded video, if any, is offered at the top. It used to be a
+    # button under the last card, sixteen screens down.
+    if st.session_state.demo_loaded and st.session_state.demo_video_name:
+        with st.container(horizontal=True, key="resume_bar",
+                          vertical_alignment="center"):
+            st.markdown(
+                f'<div class="resume-text">{_icon("play_circle")} You were '
+                f'watching <b>{html.escape(st.session_state.demo_video_name)}'
+                f'</b></div>', unsafe_allow_html=True)
+            if st.button(":material/undo: Back to it", key="back_to_session",
+                         width="content"):
+                st.session_state.view = "session"
+                st.rerun()
+
+    # A filter set from code (a category button, the end of a feedback
+    # window, a "See all" button) is applied here, before the radio is
+    # drawn. Once it is drawn its own state wins over index, so without
+    # this the row would keep showing the old category.
+    requested = st.session_state.pop("filter_request", None)
+    if requested in cat_options:
+        st.session_state.cat_filter = requested
+        st.session_state.video_search = ""
+    # The radio takes its value from this state alone, never from an
+    # index as well, which Streamlit warns about when both are given.
+    if st.session_state.get("cat_filter") not in cat_options:
+        st.session_state.cat_filter = st.session_state.selected_category
+
     st.markdown(_category_css(cat_options), unsafe_allow_html=True)
-    # Centred by CSS keyed on "cat_filter", see .st-key-cat_filter above.
-    selected_cat = st.radio(
-        "Category",
-        options=cat_options,
-        index=cat_options.index(st.session_state.selected_category),
-        horizontal=True,
-        key="cat_filter",
-        label_visibility="collapsed",
-    )
+    with st.container(horizontal=True, key="library_tools",
+                      vertical_alignment="center"):
+        # Centred by CSS keyed on "cat_filter", see .st-key-cat_filter.
+        selected_cat = st.radio(
+            "Category",
+            options=cat_options,
+            horizontal=True,
+            key="cat_filter",
+            label_visibility="collapsed",
+            width="stretch",
+        )
+        # A search belongs to the category it was typed in. Carried over,
+        # it greeted the next category with "0 videos match".
+        if selected_cat != st.session_state.selected_category:
+            st.session_state.video_search = ""
+        search = st.text_input(
+            "Search videos", key="video_search",
+            placeholder="Search titles",
+            label_visibility="collapsed", width=220,
+            icon=":material/search:",
+        )
     # Picking a different category in the filter is moving on too, so the
     # category being left is asked about first. "All" is not a category
     # and asks nothing; opening a video from it is caught on loading.
@@ -4960,24 +5126,51 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
         st.rerun()
     st.session_state.selected_category = selected_cat
 
-    videos_to_show = (
-        all_videos if selected_cat == "All" else catalog.get(selected_cat, [])
-    )
+    scope = (all_videos if selected_cat == "All"
+             else catalog.get(selected_cat, []))
+    words = (search or "").lower().split()
 
-    st.markdown('<div class="video-card-grid">', unsafe_allow_html=True)
-    _render_video_grid(videos_to_show)
-    st.markdown('</div>', unsafe_allow_html=True)
-
-    if st.session_state.demo_loaded:
-        # A video is still loaded from before, so offer the way back rather
-        # than making the user load it again.
-        if st.button(":material/undo: Return to the loaded video",
-                     key="back_to_session"):
-            st.session_state.view = "session"
-            st.rerun()
+    if words:
+        hits = [v for v in scope
+                if all(w in v["name"].lower() for w in words)]
+        where = "" if selected_cat == "All" else f" in {selected_cat}"
+        st.markdown(
+            f'<div class="library-note">{len(hits)} '
+            f'{"video" if len(hits) == 1 else "videos"} match '
+            f'<b>{html.escape(search.strip())}</b>{html.escape(where)}</div>',
+            unsafe_allow_html=True)
+        if hits:
+            _render_video_grid(hits, show_category=selected_cat == "All")
+        else:
+            st.info("No title matches. Try fewer or different words.",
+                    icon=":material/search_off:")
+    elif selected_cat == "All":
+        for cat in cat_options[1:]:
+            videos = catalog.get(cat, [])
+            if not videos:
+                continue
+            style = category_style(cat)
+            with st.container(horizontal=True, key=f"shelf_{category_slug(cat)}",
+                              vertical_alignment="center"):
+                st.markdown(
+                    f'<div class="shelf-title">{_icon(style["icon"])} '
+                    f'{html.escape(cat)} <span class="shelf-count">'
+                    f'{len(videos)} videos</span></div>',
+                    unsafe_allow_html=True)
+                if len(videos) > LIBRARY_COLS:
+                    st.button(
+                        f"See all {len(videos)} :material/arrow_forward:",
+                        key=f"seeall_{category_slug(cat)}", width="content",
+                        on_click=_go_to_category, args=(cat,))
+            _render_video_grid(videos[:LIBRARY_COLS])
     else:
-        st.info("Load a video to start asking questions.",
+        _render_video_grid(scope)
+
+    if not st.session_state.demo_loaded:
+        st.info("Open a video to start asking questions.",
                 icon=":material/touch_app:")
+
+    _emit_page_actions()
 
 
 def _render_session_view(catalog: dict, cat_options: list):
@@ -5003,6 +5196,7 @@ def _render_session_view(catalog: dict, cat_options: list):
                      width="content"):
             st.session_state.view = "library"
             st.session_state.selected_category = "All"
+            st.session_state.filter_request = "All"
             st.rerun()
         for option in cat_options[1:]:
             st_ = category_style(option)
