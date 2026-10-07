@@ -3194,7 +3194,7 @@ def _render_background_page():
 # ═══════════════════════════════════════════════════════════════
 # Closing questionnaire — after the session, before goodbye
 # ═══════════════════════════════════════════════════════════════
-# DRAFT, to be reviewed with the supervisor. Nine questions in two parts,
+# DRAFT, to be reviewed with the supervisor. Eight questions in two parts,
 # and no comment box: the category windows already ask what worked and what
 # did not, and asked the per category judgements (correct, find, rely), so
 # the closing page measures only what nothing else in the session measures.
@@ -3212,13 +3212,15 @@ def _render_background_page():
 # official 21 point line, 0 to 100 in steps of 5, without numbers. Raw TLX
 # is the mean of the four.
 #
-# Part 2, the system and its answers: five word pairs chosen by the author.
-# Three come from the UEQ+ scale Trustworthiness of Content (useless-useful,
-# untrustworthy-trustworthy, inaccurate-accurate) and two from the hedonic
-# half of the UEQ-S (boring-exciting, conventional-inventive). Neither
-# scale is complete, so they are reported as items and two small indices,
-# trust (the three) and appeal (the two), not as the published scale
-# scores, and the published benchmarks do not apply.
+# Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
+# Content (Schrepp and Thomaschewski 2019), complete, with its own
+# introductory sentence. The category windows ask whether participants
+# would rely on the system for one kind of video; this asks about the
+# system overall, which RQ3 names. The UEQ+ handbook forbids dropping
+# single items from a scale, so it is all four pairs or none, and only
+# complete it is the published scale. Its sentence says "product"; it says
+# "system" here, the word the participant has seen all session. Scored as
+# each position minus four, -3 to +3, averaged.
 #
 # This replaced the UEQ-S and three agreement items, whose rows stay in
 # post_study_answers under their old keys.
@@ -3245,15 +3247,15 @@ TLX_ITEMS = [
      "Low", "High"),
 ]
 
-# (key, negative word, positive word). Negative on the left, as the UEQ
-# family always shows them.
-PAIR_INTRO = "The system and its answers are:"
-PAIR_ITEMS = [
+# (key, negative word, positive word), in the scale's published order,
+# negative on the left as the UEQ family always shows them.
+TRUST_INTRO = ("In my opinion, the information and data provided by the "
+               "system are:")
+TRUST_ITEMS = [
     ("trust_useful", "useless", "useful"),
+    ("trust_plausible", "implausible", "plausible"),
     ("trust_trustworthy", "untrustworthy", "trustworthy"),
     ("trust_accurate", "inaccurate", "accurate"),
-    ("appeal_exciting", "boring", "exciting"),
-    ("appeal_inventive", "conventional", "inventive"),
 ]
 UEQ_SCALE = ["1", "2", "3", "4", "5", "6", "7"]
 
@@ -3318,12 +3320,12 @@ def _render_closing_page():
     """The questionnaire that ends a session.
 
     Everything is inside one form, so a participant working down the page
-    does not trigger a rerun on every click. All nine are required: a score
-    cannot be computed from part of its items.
+    does not trigger a rerun on every click. All eight are required: a
+    score cannot be computed from part of its items.
     """
     _study_intake_header(
         "Last step",
-        "Nine quick questions about the system you just used, then you are "
+        "Eight quick questions about the system you just used, then you are "
         "done. Answer for the system, not for yourself: it is the thing "
         "being tested.",
     )
@@ -3337,13 +3339,14 @@ def _render_closing_page():
                         'you used today. Click the point on each line that '
                         'fits best.</div>', unsafe_allow_html=True)
             picked = _ask_tlx(TLX_ITEMS)
-            st.markdown(f'<div class="closing-part">Part 2 of 2 · '
-                        f'{PAIR_INTRO[:-1]}</div>'
+            st.markdown(f'<div class="closing-part">Part 2 of 2 · The '
+                        f'system\'s answers</div>'
                         f'<div class="closing-instr">For each pair, click '
-                        f'the circle closest to the word that describes the '
-                        f'system better. The middle circle means neither.'
-                        f'</div>', unsafe_allow_html=True)
-            picked.update(_ask_ueq(PAIR_ITEMS))
+                        f'the circle closest to the word that fits better. '
+                        f'The middle circle means neither.</div>'
+                        f'<div class="closing-q">{TRUST_INTRO}</div>',
+                        unsafe_allow_html=True)
+            picked.update(_ask_ueq(TRUST_ITEMS))
             submitted = st.form_submit_button("Finish", type="primary",
                                               width="stretch")
 
@@ -3352,8 +3355,8 @@ def _render_closing_page():
             # the database records exactly what the participant was shown.
             asked = ([(k, f"{q} ({lo} to {hi}, 0 to 100)")
                       for k, q, _, lo, hi in TLX_ITEMS]
-                     + [(k, f"{PAIR_INTRO} {l} – {r}")
-                        for k, l, r in PAIR_ITEMS])
+                     + [(k, f"{TRUST_INTRO} {l} – {r}")
+                        for k, l, r in TRUST_ITEMS])
             missing = [q for k, q in asked if not picked.get(k)]
             if missing:
                 st.error(f"Please answer every question. {len(missing)} "

@@ -262,24 +262,22 @@ def dashboard():
         st.caption("No one has reached it yet.")
     else:
         tlx = post["raw_tlx"].dropna()
-        trust = post["trust_index"].dropna()
-        appeal = post["appeal_index"].dropna()
-        q1, q2, q3, q4 = st.columns(4)
+        trust = post["trust_content"].dropna()
+        q1, q2, q3 = st.columns(3)
         q1.metric("Completed", f"{len(post)} of {n_people}")
         q2.metric("Workload (Raw TLX)", f"{tlx.mean():.1f} of 100"
                   if len(tlx) else "—",
                   help="Mean of mental demand, performance, effort and "
                        "frustration. Higher is more workload.")
-        q3.metric("Trust", f"{trust.mean():+.2f}" if len(trust) else "—",
-                  help="Three pairs: useful, trustworthy, accurate. -3 to +3.")
-        q4.metric("Appeal", f"{appeal.mean():+.2f}" if len(appeal) else "—",
-                  help="Two pairs: exciting, inventive. -3 to +3.")
+        q3.metric("Trust in the information", f"{trust.mean():+.2f}"
+                  if len(trust) else "—",
+                  help="UEQ+ Trustworthiness of Content, -3 to +3.")
         st.caption(
             "Workload is a Raw NASA-TLX with four of its six subscales, each "
             "0 to 100, where higher is more workload on all four (performance "
-            "runs from Good to Poor). Trust is three pairs of opposite "
-            "words taken from the UEQ+ scale Trustworthiness of Content, "
-            "appeal two from the UEQ-S; each pair is scored -3 to +3."
+            "runs from Good to Poor). Trust is the UEQ+ scale "
+            "Trustworthiness of Content: four pairs of opposite words, each "
+            "scored -3 to +3."
         )
 
         # Everything each person actually chose, not just what it averages
@@ -290,10 +288,9 @@ def dashboard():
             ("tlx_mental", "Mental"), ("tlx_performance", "Performance"),
             ("tlx_effort", "Effort"), ("tlx_frustration", "Frustration"),
             ("raw_tlx", "Raw TLX"),
-            ("trust_useful", "Useful"), ("trust_trustworthy", "Trustworthy"),
-            ("trust_accurate", "Accurate"), ("trust_index", "Trust"),
-            ("appeal_exciting", "Exciting"), ("appeal_inventive", "Inventive"),
-            ("appeal_index", "Appeal"),
+            ("trust_useful", "Useful"), ("trust_plausible", "Plausible"),
+            ("trust_trustworthy", "Trustworthy"),
+            ("trust_accurate", "Accurate"), ("trust_content", "Trust"),
         ]
         cols = [c for c, _ in labels if c in post]
         if cols:
@@ -304,7 +301,7 @@ def dashboard():
             st.caption(
                 "TLX columns are 0 to 100. The word pair columns are the "
                 "raw positions, 1 to 7, with the negative word at 1; Trust "
-                "and Appeal are those positions minus four, averaged."
+                "is those positions minus four, averaged."
             )
 
     st.divider()

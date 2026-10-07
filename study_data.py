@@ -169,8 +169,7 @@ def show(participant=None):
         # name, because the page has changed twice (SUS, then UEQ-S, then
         # this) and a column that no longer exists stops --show outright.
         scores = conn.execute(
-            "SELECT participant, raw_tlx, trust_index, appeal_index "
-            "FROM v_post_study" +
+            "SELECT participant, raw_tlx, trust_content FROM v_post_study" +
             (" WHERE participant = ?" if participant else ""), params).fetchall()
         catfb = (conn.execute(
             "SELECT participant_id, category, position, n_answers, "
@@ -200,11 +199,10 @@ def show(participant=None):
 
     if post:
         rule("Closing questionnaire")
-        for who, tlx, trust, appeal in scores:
+        for who, tlx, trust in scores:
             print(f"  [{who}] workload (Raw TLX) "
                   f"{'incomplete' if tlx is None else tlx}, trust "
-                  f"{'incomplete' if trust is None else trust}, appeal "
-                  f"{'incomplete' if appeal is None else appeal}")
+                  f"{'incomplete' if trust is None else trust}")
         for b in post:
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")
