@@ -3210,10 +3210,9 @@ def _render_background_page():
 # on screen. The end labels answer the question asked (Very little to Very
 # much rather than Low to High), and the low workload end is always on the
 # left, so performance runs from Very successful to Not successful and a
-# higher value means more workload on all four. The frustration question
-# adds "bored", the author's choice; boredom is not in NASA's definition,
-# so this is reported as an adaptation. The official 21 point line, 0 to
-# 100 in steps of 5, without numbers. Raw TLX is the mean of the four.
+# higher value means more workload on all four. The official 21 point
+# line, 0 to 100 in steps of 5, without numbers. Raw TLX is the mean of
+# the four.
 #
 # Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
 # Content (Schrepp and Thomaschewski 2019), complete, with its own
@@ -3246,9 +3245,8 @@ TLX_ITEMS = [
      "moments to check.",
      "Very little", "Very much"),
     ("tlx_frustration",
-     "How frustrated, annoyed or bored did you feel while using the "
-     "system?",
-     "The left end means you felt relaxed, content and interested.",
+     "How frustrated or annoyed did you feel while using the system?",
+     "The left end means you felt relaxed and content.",
      "Not at all", "Very much"),
 ]
 
