@@ -19,6 +19,7 @@ import base64
 import hashlib
 import html
 import io
+import json
 import os
 import re
 import tempfile
@@ -1208,6 +1209,10 @@ div[role="radiogroup"] label > div:first-child {{
 }}
 [class*="st-key-vidcard_"] {{
     gap: 6px !important;
+}}
+[class*="st-key-facts_"] {{
+    justify-content: space-between;
+    margin-top: -4px;
 }}
 [class*="st-key-vidcard_"] .stButton > button {{
     min-height: 34px;
@@ -4016,30 +4021,178 @@ def _render_sidebar():
 LIBRARY_COLS = 4
 
 
-@st.cache_data(show_spinner=False, max_entries=1024)
-def _card_thumbnail(frames_dir: str, stamp: float):
-    """A small JPEG of a video's middle frame, made once per server run.
+# A video's picture in the library is its middle frame, unless the
+# facilitator has chosen one, which is stored as "thumbnail_frame" in the
+# video's demo_metadata.json. Picking the frame with the most on-screen text
+# was tried on all 105 videos and rejected: it helped talks, where it found
+# the title slide, but in sports the "text" is perimeter advertising and it
+# chose wide shots of tiny players, and in vlogs it chose maps, calendars
+# and web pages over people and places. Re-processing a video rewrites its
+# metadata and drops the choice, which is right, because the frame numbers
+# change and the middle frame takes over again.
+def _is_blank(path) -> bool:
+    """True for a frame that is close to one flat colour, such as a fade."""
+    try:
+        with Image.open(path) as im:
+            small = im.convert("L").resize((64, 36))
+        lo, hi = small.getextrema()
+        return hi - lo < 40
+    except Exception:
+        return True
+
+
+def _video_frames(video_path: str) -> list:
+    return sorted((Path(video_path) / "frames").glob("*.png"))
+
+
+def _frame_number(path) -> int:
+    return int(Path(path).stem.rsplit("_", 1)[-1])
+
+
+def _chosen_frame(video_path: str):
+    """The frame the facilitator chose for this video, or None."""
+    try:
+        with open(Path(video_path) / "demo_metadata.json",
+                  encoding="utf-8") as fh:
+            chosen = json.load(fh).get("thumbnail_frame")
+    except Exception:
+        return None
+    if chosen is None:
+        return None
+    for p in _video_frames(video_path):
+        if _frame_number(p) == int(chosen):
+            return p
+    return None
+
+
+def _thumbnail_frame(video_path: str):
+    """The chosen frame, else the middle one, stepping past blank frames."""
+    chosen = _chosen_frame(video_path)
+    if chosen is not None:
+        return chosen
+    pngs = _video_frames(video_path)
+    if not pngs:
+        return None
+    mid = len(pngs) // 2
+    for i in sorted(range(len(pngs)), key=lambda i: abs(i - mid))[:15]:
+        if not _is_blank(pngs[i]):
+            return pngs[i]
+    return pngs[mid]
+
+
+def _thumbnail_stamp(video_path: str) -> tuple:
+    """Changes when the frames or the chosen picture change."""
+    out = []
+    for name in ("frames", "demo_metadata.json"):
+        try:
+            out.append((Path(video_path) / name).stat().st_mtime)
+        except OSError:
+            out.append(0.0)
+    return tuple(out)
+
+
+@st.cache_data(show_spinner=False, max_entries=2048)
+def _frame_jpeg(path: str, stamp, width: int = 480):
+    """A small JPEG of one frame.
 
     The cards used to hand st.image the frame itself, a 1920 by 1080 PNG.
     Streamlit sent it at 1280 wide and the card drew it at about 290, so
     the library with every category showing downloaded 13.7 MB for 105
     pictures the size of a stamp. At 480 wide it stays sharp on a high
-    density screen and weighs a few tens of kilobytes. stamp is the frame
-    folder's modification time, so a rebuilt video gets a new picture.
-    The middle frame is usually more representative than the first.
+    density screen and weighs a few tens of kilobytes.
     """
-    pngs = sorted(Path(frames_dir).glob("*.png"))
-    if not pngs:
-        return None
     try:
-        with Image.open(pngs[len(pngs) // 2]) as im:
+        with Image.open(path) as im:
             im = im.convert("RGB")
-            im.thumbnail((480, 480))
+            im.thumbnail((width, width))
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=80, optimize=True)
         return buf.getvalue()
     except Exception:
         return None
+
+
+@st.cache_data(show_spinner=False, max_entries=1024)
+def _card_thumbnail(video_path: str, stamp):
+    """The library picture for a video, made once per server run."""
+    frame = _thumbnail_frame(video_path)
+    return _frame_jpeg(str(frame), stamp) if frame is not None else None
+
+
+def _save_thumbnail_choice(video_path: str, frame_number):
+    """Write the chosen frame into demo_metadata.json, or clear it."""
+    meta_path = Path(video_path) / "demo_metadata.json"
+    with open(meta_path, encoding="utf-8") as fh:
+        meta = json.load(fh)
+    if frame_number is None:
+        meta.pop("thumbnail_frame", None)
+    else:
+        meta["thumbnail_frame"] = int(frame_number)
+    with open(meta_path, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, indent=2, ensure_ascii=False)
+
+
+def _close_thumbnail_dialog():
+    st.session_state.thumb_pick_for = None
+
+
+@st.dialog("Choose this video's picture", width="large",
+           on_dismiss=_close_thumbnail_dialog)
+def _thumbnail_dialog():
+    """Twelve frames spread across the video, to pick the library picture.
+
+    Facilitator only. The frames run from 5 to 95 per cent of the video,
+    skipping blank ones, with the one in use first if it is not among
+    them. The choice is saved at once and shows on the card when the
+    window closes.
+    """
+    video = st.session_state.get("thumb_pick_for") or {}
+    path = video.get("path", "")
+    pngs = _video_frames(path)
+    if not pngs:
+        st.info("This video has no frames to choose from.")
+        return
+    st.markdown(f"**{html.escape(video.get('name', ''))}**")
+    current = _thumbnail_frame(path)
+    chosen = _chosen_frame(path)
+    st.caption("In use: " + ("your choice" if chosen is not None else
+                             "the middle frame (automatic)"))
+
+    lo, hi = int(len(pngs) * 0.05), max(int(len(pngs) * 0.95) - 1, 0)
+    step = max((hi - lo) / 15, 1)
+    spread = sorted({pngs[min(int(lo + k * step), len(pngs) - 1)]
+                     for k in range(16)})
+    options = [p for p in spread if not _is_blank(p)][:12]
+    if current is not None and current not in options:
+        options = [current] + options[:11]
+
+    stamp = _thumbnail_stamp(path)
+    for start in range(0, len(options), 4):
+        cols = st.columns(4, gap="small")
+        for p, col in zip(options[start:start + 4], cols):
+            with col:
+                shot = _frame_jpeg(str(p), stamp, 320)
+                if shot:
+                    st.image(shot, width="stretch")
+                in_use = current is not None and p == current
+                if st.button("In use" if in_use else "Use this",
+                             key=f"usethumb_{p.stem}", disabled=in_use,
+                             type="secondary", width="stretch"):
+                    _save_thumbnail_choice(path, _frame_number(p))
+                    st.session_state.thumb_pick_for = None
+                    st.rerun()
+
+    c1, c2 = st.columns(2)
+    with c1:
+        if st.button("Back to automatic", width="stretch",
+                     disabled=chosen is None, key="thumb_auto"):
+            _save_thumbnail_choice(path, None)
+            st.session_state.thumb_pick_for = None
+            st.rerun()
+    with c2:
+        if st.button("Close", width="stretch", key="thumb_close"):
+            st.session_state.thumb_pick_for = None
+            st.rerun()
 
 
 def _render_video_card(video: dict, container, show_category: bool = False):
@@ -4069,11 +4222,8 @@ def _render_video_card(video: dict, container, show_category: bool = False):
 
     with container:
         with st.container(border=True, key=card_key):
-            frames_dir = Path(video["path"]) / "frames"
-            thumb = None
-            if frames_dir.exists():
-                thumb = _card_thumbnail(str(frames_dir),
-                                        frames_dir.stat().st_mtime)
+            thumb = _card_thumbnail(video["path"],
+                                    _thumbnail_stamp(video["path"]))
             if thumb:
                 st.image(thumb, width="stretch")
             else:
@@ -4123,8 +4273,17 @@ def _render_video_card(video: dict, container, show_category: bool = False):
                         f'</div>', unsafe_allow_html=True)
 
             if _is_facilitator():
-                st.caption(f"{video.get('frame_count', 0)} frames · "
-                           f"{video.get('frames_with_text', 0)} with OCR text")
+                with st.container(horizontal=True, key=f"facts_{uid}",
+                                  vertical_alignment="center"):
+                    # Short, so the picture button stays on the same line.
+                    st.caption(f"{video.get('frame_count', 0)} frames · "
+                               f"{video.get('frames_with_text', 0)} OCR")
+                    if st.button(":material/wallpaper:", key=f"pic_{uid}",
+                                 type="tertiary", width="content",
+                                 help="Choose this video's picture"):
+                        st.session_state.thumb_pick_for = {
+                            "path": video["path"], "name": video["name"]}
+                        st.rerun()
 
             if is_loaded:
                 # The loaded video's card takes the participant back to it,
@@ -5346,6 +5505,10 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     if not st.session_state.demo_loaded:
         st.info("Open a video to start asking questions.",
                 icon=":material/touch_app:")
+
+    if (_is_facilitator() and st.session_state.get("thumb_pick_for")
+            and not st.session_state.get("cat_feedback_for")):
+        _thumbnail_dialog()
 
     _emit_page_actions()
 
