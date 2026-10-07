@@ -889,9 +889,18 @@ section.main > div.block-container,
     background: {BRAND};
     box-shadow: 0 0 0 100vmax {BRAND};
     clip-path: inset(0 -100vmax);
-    padding: 20px 0 18px;
-    margin-bottom: 18px;
+    /* Slimmer than it was (about 145 pixels, now about 90): the mark sits
+       beside the name rather than above it, with less padding. It stays
+       one fixed height, for the reason given further down. */
+    padding: 12px 0 11px;
+    margin-bottom: 14px;
     text-align: center;
+}}
+.lab-header .lab-titlerow {{
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
 }}
 /* Plain block, not a column flex. As a flex column the children shrink
    to fit rather than filling the row, so the title wrapped one or two
@@ -919,9 +928,9 @@ section.main > div.block-container,
        centres its children with text-align, which has nothing to centre
        when the child is a full width block. */
     display: inline-flex;
-    height: 34px;
-    padding: 0 13px;
-    margin: 0 0 11px;
+    height: 28px;
+    padding: 0 11px;
+    margin: 0;
     border-radius: var(--r-sm);
     background: {ACCENT};
     color: {ON_BRAND};
@@ -936,11 +945,11 @@ section.main > div.block-container,
        bottom, which added 36px of dead space to a masthead that should
        be one line tall. */
     padding: 0 !important;
-    font-size: clamp(24px, 2.6vw, 32px);
+    font-size: clamp(22px, 2.2vw, 28px);
     font-weight: 800;
     letter-spacing: -.028em;
     line-height: 1.1;
-    margin: 0 0 5px;
+    margin: 0;
     color: {ON_BRAND};
 }}
 .lab-header .lab-subtitle {{
@@ -1438,16 +1447,20 @@ div[class*="st-key-srcplay_"] button:hover {{
 [class*="st-key-rate_"] div[role="radiogroup"] {{
     margin-top: 4px;
     gap: 5px;
-    flex-wrap: nowrap;
+    /* !important because the general pill rule wraps every radio row
+       with !important, which is what dropped "5" onto a line of its own
+       under 1 to 4 on a laptop with the sidebar open. */
+    flex-wrap: nowrap !important;
 }}
 /* Four questions in a quarter of the width each, so the pills lose the
    padding they could afford at a third. Without nowrap above and the
    tighter padding here, five numbers break onto a second line on a
    laptop and the row stops being a row. */
 [class*="st-key-rate_"] div[role="radiogroup"] label {{
-    padding-left: 9px;
-    padding-right: 9px;
+    padding-left: 9px !important;
+    padding-right: 9px !important;
     min-width: 0;
+    flex: 0 0 auto;
 }}
 /* Below about a laptop width the longest question takes a third line
    while the others take two, which drops one set of options half a line
@@ -2620,6 +2633,59 @@ summary:focus-visible {{
     .section-guide {{white-space: normal;}}
 }}
 
+/* The session view's top, kept short so the video and the question box
+   fit on one screen. The category buttons stay on one row: smaller, and
+   if a narrow window cannot hold all eight, the row scrolls sideways
+   rather than growing a second line. The step heading is one line. */
+.st-key-catbar {{
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+    margin-bottom: 4px;
+}}
+.st-key-catbar {{
+    gap: 6px !important;
+}}
+.st-key-catbar .stButton > button {{
+    min-height: 30px !important;
+    padding: 2px 9px !important;
+    white-space: nowrap;
+}}
+.st-key-catbar .stButton > button p {{
+    font-size: 12.5px !important;
+    white-space: nowrap;
+}}
+.section-head.slim {{
+    padding-bottom: 8px;
+    margin: 2px 0 10px;
+}}
+.section-head.slim .section-lead {{align-items: center;}}
+.section-head.slim .section-lead > div {{
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 12px;
+}}
+.section-head.slim .section-lead .section-step {{margin-top: 0;}}
+.section-head.slim h2 {{font-size: 18px;}}
+.section-head.slim .section-guide {{margin: 0;}}
+
+/* Sidebar progress: three dots and two short lines. */
+.prog-dots {{display: flex; gap: 8px; margin: 2px 0 8px;}}
+.prog-dot {{
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid {LINE_CONTROL};
+    background: #FFFFFF;
+}}
+.prog-dot.done {{background: {SUCCESS}; border-color: {SUCCESS};}}
+.prog-dot.now {{border-color: {ACCENT}; box-shadow: 0 0 0 3px {ACCENT_TINT};}}
+.prog-dot.used {{border-color: {ACCENT}; background: {ACCENT_TINT};}}
+.prog-line {{font-size: var(--fs-sm); color: {INK};}}
+.prog-detail {{font-size: var(--fs-xs); color: {INK_MUTED}; margin-top: 2px;}}
+
 /* Centre the category filter under the centred heading.
    Keyed off the widget's own key rather than a wrapper div, because a div
    emitted with st.markdown is closed before the next widget renders and so
@@ -3751,8 +3817,10 @@ def _render_header():
         f"""
         <div class="lab-header">
             <div class="lab-brand">
-                <div class="lab-logo">MRAG</div>
-                <h1 class="lab-title">{APP_TITLE_HTML}</h1>
+                <div class="lab-titlerow">
+                    <span class="lab-logo">MRAG</span>
+                    <h1 class="lab-title">{APP_TITLE_HTML}</h1>
+                </div>
                 <div class="lab-subtitle">
                     Multimodal video question answering
                     <span class="lab-byline">· Master&#39;s thesis by
@@ -3768,6 +3836,58 @@ def _render_header():
 # ═══════════════════════════════════════════════════════════════
 # Slim sidebar
 # ═══════════════════════════════════════════════════════════════
+# Categories each participant works through, from the counterbalancing
+# table in the study script (Part C3). The app is not told which three, so
+# progress counts the categories as they are used.
+STUDY_CATEGORIES_PER_PARTICIPANT = 3
+
+
+def _progress_html() -> str:
+    """Where the participant is: which category of three, and answers rated.
+
+    One dot per planned category: filled when its feedback is given,
+    ringed for the one in use, empty for those to come. Categories are
+    counted in the order first used, so the count needs no assignment
+    from the facilitator.
+    """
+    used = list(st.session_state.get("cat_answers", {}))
+    current = st.session_state.get("demo_category") or ""
+    if (current and current != "Uploaded" and current not in used
+            and st.session_state.get("demo_loaded")):
+        used.append(current)
+    done = set(st.session_state.get("cat_feedback_done", []))
+    planned = max(STUDY_CATEGORIES_PER_PARTICIPANT, len(used))
+
+    dots = []
+    for i in range(planned):
+        cat = used[i] if i < len(used) else ""
+        state = ("done" if cat in done else
+                 "now" if cat and cat == current else
+                 "used" if cat else "todo")
+        dots.append(f'<span class="prog-dot {state}" '
+                    f'title="{html.escape(cat)}"></span>')
+
+    if not used:
+        line = "Open a video to begin."
+    elif len(used) <= STUDY_CATEGORIES_PER_PARTICIPANT:
+        line = (f"Category <b>{len(used)} of "
+                f"{STUDY_CATEGORIES_PER_PARTICIPANT}</b>")
+    else:
+        line = f"<b>{len(used)} categories</b>"
+    if current and current in used:
+        line += f" · {html.escape(current)}"
+
+    asked = sum(st.session_state.get("cat_answers", {}).values())
+    rated = len(st.session_state.get("rated_query_ids", set()))
+    here = st.session_state.get("cat_answers", {}).get(current, 0)
+    detail = (f"{here} {'answer' if here == 1 else 'answers'} in this "
+              f"category · {rated} of {asked} rated") if asked else ""
+    return (f'<div class="prog"><div class="prog-dots">{"".join(dots)}</div>'
+            f'<div class="prog-line">{line}</div>'
+            + (f'<div class="prog-detail">{detail}</div>' if detail else "")
+            + '</div>')
+
+
 def _is_facilitator() -> bool:
     """True when this session is the facilitator's own, not a participant's.
 
@@ -3810,72 +3930,55 @@ def _render_sidebar():
 
             st.markdown("---")
 
-        st.markdown("### Loaded video")
-        if st.session_state.demo_loaded and st.session_state.demo_video_name:
-            title = st.session_state.demo_video_name
-            if len(title) > 50:
-                title = title[:47] + "…"
-            st.markdown(f"**{title}**")
-            if st.session_state.demo_category:
-                sidebar_cat = category_style(st.session_state.demo_category)
-                st.caption(f"Category: :material/{sidebar_cat['icon']}: "
-                           f"{st.session_state.demo_category}")
-            # A frame count is a fact about the index, not about the
-            # video, and it invites a participant to reason about why one
-            # video has nine and another four hundred.
-            if _is_facilitator():
+        # A participant sees where they are and the way out. The loaded
+        # video's name is already under the player, and the participant
+        # code and condition were the facilitator's bookkeeping.
+        st.markdown("### Your progress")
+        st.markdown(_progress_html(), unsafe_allow_html=True)
+
+        if _is_facilitator():
+            st.markdown("---")
+            st.markdown("### Loaded video")
+            if st.session_state.demo_loaded and st.session_state.demo_video_name:
+                title = st.session_state.demo_video_name
+                if len(title) > 50:
+                    title = title[:47] + "…"
+                st.markdown(f"**{title}**")
+                if st.session_state.demo_category:
+                    sidebar_cat = category_style(st.session_state.demo_category)
+                    st.caption(f"Category: :material/{sidebar_cat['icon']}: "
+                               f"{st.session_state.demo_category}")
                 fc = len(st.session_state.demo_frame_metadata)
                 st.caption(f"{fc} frames indexed")
-        else:
-            st.caption("No video loaded.")
-            # A participant has no tabs to name, so the pointer would
-            # send them looking for something that is not there.
-            st.caption("Pick one in **Watch & Ask**." if _is_facilitator()
-                       else "Pick one from the list.")
+            else:
+                st.caption("No video loaded. Pick one in **Watch & Ask**.")
 
-        st.markdown("---")
-        st.markdown("### Session")
-        st.caption(f"Queries asked: **{st.session_state.session_query_count}**")
-        # Kept off a participant's screen on purpose. A stopwatch beside
-        # an answer they are about to rate for trust is a thumb on the
-        # scale, and the same number is recorded for every answer anyway.
-        if st.session_state.last_response_time and _is_facilitator():
-            st.caption(f"Last response: **{st.session_state.last_response_time:.1f}s**")
+            st.markdown("---")
+            st.markdown("### Session")
+            st.caption(f"Queries asked: "
+                       f"**{st.session_state.session_query_count}**")
+            if st.session_state.last_response_time:
+                st.caption(f"Last response: "
+                           f"**{st.session_state.last_response_time:.1f}s**")
 
-        # ── User study ───────────────────────────────────────────
-        # Set the participant code before a session starts. Answers and
-        # ratings are logged either way, but without a code they cannot be
-        # attributed, so the field is shown prominently rather than hidden
-        # in Settings.
-        st.markdown("---")
-        st.markdown("### User study")
-        # The participant and the condition are fixed at login, so they are
-        # shown here rather than edited. An editable field mid-session is a
-        # way to split one person's data across two codes by accident.
-        who = st.session_state.get("study_participant", "").strip() or "anonymous"
-        if who == "dev":
-            st.caption(":material/build: Development session. Nothing you do here is "
-                       "recorded, so there is nothing to delete afterwards.")
-        else:
-            st.caption(f"Participant **{who}** · condition "
-                       f"**{st.session_state.get('study_condition', 'full')}**")
-        # Row counts for the whole database, which is a progress readout
-        # for the facilitator and a puzzle for a participant, who was
-        # being told the study holds eighty-four answers while their own
-        # counter above it read zero. The read is skipped as well as the
-        # line, so a participant's sidebar does not open the database on
-        # every rerun to print something they never see.
-        if _is_facilitator():
+            st.markdown("---")
+            st.markdown("### User study")
+            who = (st.session_state.get("study_participant", "").strip()
+                   or "anonymous")
+            if who == "dev":
+                st.caption(":material/build: Development session. Nothing "
+                           "you do here is recorded, so there is nothing to "
+                           "delete afterwards.")
+            else:
+                st.caption(f"Participant **{who}**")
             counts = study_logger.db_counts()
             st.caption(
                 f"{counts['interactions']} answers · {counts['rated']} rated · "
                 f"{counts['playbacks']} moments played"
             )
 
-        # Ending goes through the closing questionnaire, which is where
-        # the session is actually marked finished. A session that ends
-        # without it has no SUS score, and the mark would say "finished"
-        # about something that was not.
+        st.markdown("<div style='height: 6px'></div>",
+                    unsafe_allow_html=True)
         if st.button("End session", width="stretch",
                      help="Opens the closing questionnaire. The session is "
                           "marked finished once it is submitted."):
@@ -5198,9 +5301,11 @@ def _render_session_view(catalog: dict, cat_options: list):
             st.session_state.selected_category = "All"
             st.session_state.filter_request = "All"
             st.rerun()
+        # Names without icons: with an icon each, the eight buttons came to
+        # 1117 pixels on a 1440 pixel laptop and the last one scrolled out
+        # of sight. The category colours still tell them apart.
         for option in cat_options[1:]:
-            st_ = category_style(option)
-            if st.button(f":material/{st_['icon']}: {option}",
+            if st.button(option,
                          key=f"jumpcat_{category_slug(option)}",
                          width="content"):
                 _go_to_category(option)
@@ -5211,7 +5316,7 @@ def _render_session_view(catalog: dict, cat_options: list):
     # player, where it labels the thing it names and can be read in full.
     st.markdown(
         """
-        <div class="section-head">
+        <div class="section-head slim">
           <div class="section-lead">
             <span class="section-step">Step 2</span>
             <div>
@@ -5225,8 +5330,10 @@ def _render_session_view(catalog: dict, cat_options: list):
     )
 
     with st.container(border=True):
-        # 45/55 split — video player vs ask interface
-        video_col, ask_col = st.columns([45, 55])
+        # The video takes the larger share. It is the evidence every
+        # answer is checked against, and at 45 per cent it was about 410
+        # pixels wide on a laptop with the sidebar open.
+        video_col, ask_col = st.columns([55, 45])
         with video_col:
             _render_video_player_column()
         with ask_col:
