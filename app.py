@@ -1153,6 +1153,24 @@ div[role="radiogroup"] label > div:first-child {{
     align-items: flex-start;
     margin-bottom: 4px;
 }}
+.st-key-finish_bar {{
+    background: {SUCCESS_TINT};
+    border: 1px solid {SUCCESS_LINE};
+    border-radius: var(--r-md);
+    padding: 10px 14px;
+    margin: 4px 0 12px;
+    justify-content: space-between;
+}}
+.finish-text {{
+    font-size: var(--fs-base);
+    color: {INK};
+    flex: 1 1 320px;
+}}
+.finish-text .mi {{
+    color: {SUCCESS};
+    vertical-align: -4px;
+    margin-right: 4px;
+}}
 .st-key-resume_bar {{
     background: {ACCENT_TINT};
     border: 1px solid {ACCENT_LINE};
@@ -4549,6 +4567,23 @@ def _install_click_feedback():
                 document.removeEventListener(
                   "pointerdown", window.__mragClickHandler, true);
               }
+              // One video at a time. A moment playing in a frame card and
+              // the main player above it both played at once, talking over
+              // each other. Whichever starts pauses every other. Media
+              // events do not bubble, so this listens in the capture phase,
+              // which still sees them.
+              if (window.__mragPlayHandler) {
+                document.removeEventListener(
+                  "play", window.__mragPlayHandler, true);
+              }
+              window.__mragPlayHandler = function (e) {
+                const started = e.target;
+                if (!started || started.tagName !== "VIDEO") { return; }
+                document.querySelectorAll("video").forEach(function (v) {
+                  if (v !== started && !v.paused) { v.pause(); }
+                });
+              };
+              document.addEventListener("play", window.__mragPlayHandler, true);
               // Scrolls to the progress panel when it appears, not when
               // the button is pressed. Pressing it is too early: the click
               // starts a rerun, and the rerun resets the scroll position a
@@ -5376,6 +5411,29 @@ def _progress_html() -> str:
             f'</div>')
 
 
+def _render_finish_bar():
+    """The way out, in plain sight, once every planned category is done.
+
+    The progress line says "you can finish the session", and the only
+    Finish buttons were in the sidebar and under a rated answer. This puts
+    one directly under the step heading, in both views.
+    """
+    done = set(st.session_state.get("cat_feedback_done", []))
+    if len(done) < STUDY_CATEGORIES_PER_PARTICIPANT:
+        return
+    with st.container(horizontal=True, key="finish_bar",
+                      vertical_alignment="center"):
+        st.markdown(
+            f'<div class="finish-text">{_icon("task_alt")} <b>All '
+            f'{STUDY_CATEGORIES_PER_PARTICIPANT} categories are done.</b> '
+            f'When you are ready, finish the session and answer a few last '
+            f'questions.</div>', unsafe_allow_html=True)
+        if st.button("Finish session :material/arrow_forward:",
+                     key="finish_bar_btn", type="primary", width="content"):
+            _go_to_closing()
+            st.rerun()
+
+
 def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     """Choose a video. Nothing else is on screen at this point.
 
@@ -5415,6 +5473,8 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
                          width="content"):
                 st.session_state.view = "session"
                 st.rerun()
+
+    _render_finish_bar()
 
     # A filter set from code (a category button, the end of a feedback
     # window, a "See all" button) is applied here, before the radio is
@@ -5566,6 +5626,7 @@ def _render_session_view(catalog: dict, cat_options: list):
         """,
         unsafe_allow_html=True,
     )
+    _render_finish_bar()
 
     with st.container(border=True):
         # 45/55 split — video player vs ask interface
