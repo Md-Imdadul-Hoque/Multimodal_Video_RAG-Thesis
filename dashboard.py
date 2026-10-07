@@ -275,9 +275,9 @@ def dashboard():
         st.caption(
             "Workload is a Raw NASA-TLX with four of its six subscales, each "
             "0 to 100, where higher is more workload on all four (performance "
-            "runs from Good to Poor). Trust is the UEQ+ scale "
-            "Trustworthiness of Content: four pairs of opposite words, each "
-            "scored -3 to +3."
+            "runs from Very successful to Not successful). Trust is the UEQ+ "
+            "scale Trustworthiness of Content: four pairs of opposite words, "
+            "each scored -3 to +3."
         )
 
         # Everything each person actually chose, not just what it averages

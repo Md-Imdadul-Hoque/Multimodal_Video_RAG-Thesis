@@ -3206,11 +3206,14 @@ def _render_background_page():
 # out because the task is reading and clicking, and temporal demand because
 # the tasks are self-paced; Raw TLX allows dropping subscales that do not
 # apply. Each question is the subscale's own definition (Hart and
-# Staveland 1988) put in the terms of this task, with no subscale name on
-# screen, and keeps the original ends: Low to High, and Good to Poor for
-# performance, so a higher value means more workload on all four. The
-# official 21 point line, 0 to 100 in steps of 5, without numbers. Raw TLX
-# is the mean of the four.
+# Staveland 1988) put in plain words for this task, with no subscale name
+# on screen. The end labels answer the question asked (Very little to Very
+# much rather than Low to High), and the low workload end is always on the
+# left, so performance runs from Very successful to Not successful and a
+# higher value means more workload on all four. The frustration question
+# adds "bored", the author's choice; boredom is not in NASA's definition,
+# so this is reported as an adaptation. The official 21 point line, 0 to
+# 100 in steps of 5, without numbers. Raw TLX is the mean of the four.
 #
 # Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
 # Content (Schrepp and Thomaschewski 2019), complete, with its own
@@ -3228,23 +3231,25 @@ TLX_SCALE = [str(v) for v in range(0, 101, 5)]
 # (key, question, explanation under it, low end, high end)
 TLX_ITEMS = [
     ("tlx_mental",
-     "How much thinking did it take to find the information you needed?",
+     "How much did you have to think to get the information you needed?",
      "For example: deciding what to ask, reading the answers, checking "
      "the frames.",
-     "Low", "High"),
+     "Very little", "Very much"),
     ("tlx_performance",
-     "How well did you manage to find what you were looking for?",
-     "And how satisfied are you with the result?",
-     "Good", "Poor"),
+     "How successful were you in finding what you were looking for?",
+     "Think of whether you got the answers you needed, and how happy you "
+     "are with them.",
+     "Very successful", "Not successful"),
     ("tlx_effort",
-     "How hard did you have to work to get that result?",
-     "Think of both asking the questions and checking the answers.",
-     "Low", "High"),
+     "How much effort did it take to get those answers?",
+     "Count everything: rephrasing questions, asking again, playing the "
+     "moments to check.",
+     "Very little", "Very much"),
     ("tlx_frustration",
-     "How stressed, irritated or annoyed did you feel while using the "
+     "How frustrated, annoyed or bored did you feel while using the "
      "system?",
-     "Low means you felt secure, content and relaxed.",
-     "Low", "High"),
+     "The left end means you felt relaxed, content and interested.",
+     "Not at all", "Very much"),
 ]
 
 # (key, negative word, positive word), in the scale's published order,

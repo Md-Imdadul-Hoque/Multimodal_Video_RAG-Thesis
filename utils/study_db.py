@@ -267,8 +267,8 @@ GROUP BY participant_id;
 -- One row per participant who reached the closing questionnaire.
 --
 -- Raw NASA-TLX (Hart 2006): four subscales, each 0 to 100, where higher is
--- more workload on all four (performance runs from Good to Poor). raw_tlx
--- is their mean.
+-- more workload on all four (performance runs from Very successful to Not
+-- successful). raw_tlx is their mean.
 --
 -- Trust in the system's information: the UEQ+ scale Trustworthiness of
 -- Content, complete, four positions from 1 to 7, each scored as the
