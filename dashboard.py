@@ -261,95 +261,48 @@ def dashboard():
     if post.empty:
         st.caption("No one has reached it yet.")
     else:
-        prag = post["ueq_pragmatic"].dropna()
-        hedo = post["ueq_hedonic"].dropna()
-        future = post["bi_future"].dropna()
-        q1, q2, q3, q4 = st.columns(4)
+        tlx = post["raw_tlx"].dropna()
+        trust = post["trust_content"].dropna()
+        q1, q2, q3 = st.columns(3)
         q1.metric("Completed", f"{len(post)} of {n_people}")
-        q2.metric("UEQ-S pragmatic", f"{prag.mean():+.2f}" if len(prag)
-                  else "—",
-                  help="Does the system help get the task done. -3 to +3; "
-                       "above +0.8 is a positive evaluation.")
-        q3.metric("UEQ-S hedonic", f"{hedo.mean():+.2f}" if len(hedo)
-                  else "—",
-                  help="Is it engaging to use. -3 to +3; above +0.8 is a "
-                       "positive evaluation.")
-        q4.metric("Would use again", f"{future.mean():.2f} of 5"
-                  if len(future) else "—")
+        q2.metric("Workload (Raw TLX)", f"{tlx.mean():.1f} of 100"
+                  if len(tlx) else "—",
+                  help="Mean of mental demand, performance, effort and "
+                       "frustration. Higher is more workload.")
+        q3.metric("Trust in the information", f"{trust.mean():+.2f}"
+                  if len(trust) else "—",
+                  help="UEQ+ Trustworthiness of Content, -3 to +3.")
         st.caption(
-            "UEQ-S is eight pairs of opposite words (Schrepp, Hinderks and "
-            "Thomaschewski 2017), each scored -3 to +3. Pragmatic quality "
-            "is the first four pairs, hedonic the last four. The handbook "
-            "reads a mean above +0.8 as positive and below -0.8 as "
-            "negative. Would use again is one agreement item, 1 to 5."
+            "Workload is a Raw NASA-TLX with four of its six subscales, each "
+            "0 to 100, where higher is more workload on all four (performance "
+            "runs from Perfect to Failure). Trust is the UEQ+ scale "
+            "Trustworthiness of Content: four pairs of opposite words, each "
+            "scored -3 to +3."
         )
 
         # Everything each person actually chose, not just what it averages
-        # to. Three tables rather than one of twenty columns: the ten
-        # standard items, then the rest of the scales, then what people
-        # wrote. Reading a mean of 85 without being able to see which item
-        # someone scored a 2 on is how a usability score becomes a number
-        # nobody can act on.
+        # to: a workload of 40 made of low effort and high frustration is a
+        # different finding from one made of the reverse.
         st.markdown("**Every answer, participant by participant**")
-
-        ueq_cols = [c for c in (f"ueq_{i:02d}" for i in range(1, 9))
-                    if c in post]
-        if ueq_cols:
-            items = post[["participant"] + ueq_cols
-                         + ["ueq_pragmatic", "ueq_hedonic",
-                            "ueq_overall"]].copy()
-            items.columns = (["participant"]
-                             + [f"U{i}" for i in range(1, len(ueq_cols) + 1)]
-                             + ["Pragmatic", "Hedonic", "Overall"])
-            st.dataframe(items, width="stretch", hide_index=True)
-
-            # The wording comes from the database rather than from a copy
-            # of the list in app.py, so this cannot drift from what people
-            # were actually asked.
-            wording = read(
-                "SELECT question_key, MIN(question_text) AS question_text, "
-                "       MIN(id) AS ord "
-                "FROM post_study_answers GROUP BY question_key ORDER BY ord"
-            )
-            if not wording.empty:
-                said = dict(zip(wording["question_key"],
-                                wording["question_text"]))
-                with st.expander("What U1 to U8 say"):
-                    for i, key in enumerate(ueq_cols, start=1):
-                        st.markdown(f"**U{i}.** {said.get(key, key)}")
-                    st.caption(
-                        "U1 to U8 are the raw positions, 1 to 7, with the "
-                        "negative word at 1. The three scores are those "
-                        "positions minus four, averaged."
-                    )
-
         labels = [
-            ("bi_future", "Would use again"),
-            ("usefulness", "Faster than now"),
-            ("trust_frames", "Frames raised trust"),
+            ("tlx_mental", "Mental"), ("tlx_performance", "Performance"),
+            ("tlx_effort", "Effort"), ("tlx_frustration", "Frustration"),
+            ("raw_tlx", "Raw TLX"),
+            ("trust_useful", "Useful"), ("trust_plausible", "Plausible"),
+            ("trust_trustworthy", "Trustworthy"),
+            ("trust_accurate", "Accurate"), ("trust_content", "Trust"),
         ]
         cols = [c for c, _ in labels if c in post]
         if cols:
-            rest = post[["participant"] + cols].copy()
-            rest.columns = ["participant"] + [
+            table = post[["participant"] + cols].copy()
+            table.columns = ["participant"] + [
                 name for key, name in labels if key in post]
-            st.dataframe(rest, width="stretch", hide_index=True)
+            st.dataframe(table, width="stretch", hide_index=True)
             st.caption(
-                "The first four are 1 to 5, where 5 is strong agreement."
+                "TLX columns are 0 to 100. Useful to Accurate are the raw "
+                "positions, 1 to 7, with the negative word at 1; Trust is "
+                "those positions minus four, averaged."
             )
-
-        opens = [(c, n) for c, n in (("open_comments", "Comments"),)
-                 if c in post]
-        if opens:
-            words = post[["participant"] + [c for c, _ in opens]].copy()
-            words.columns = ["participant"] + [n for _, n in opens]
-            written = words[
-                words[[n for _, n in opens]]
-                .fillna("").apply(lambda r: r.str.strip().any(), axis=1)
-            ]
-            if not written.empty:
-                st.markdown("**In their own words**")
-                st.dataframe(written, width="stretch", hide_index=True)
 
     st.divider()
 

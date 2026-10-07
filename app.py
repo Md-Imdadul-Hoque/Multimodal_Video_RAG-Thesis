@@ -2231,6 +2231,45 @@ summary:focus-visible {{
     clip-path: inset(50%);
     white-space: nowrap;
 }}
+/* NASA-TLX: the official 21 point line, 0 to 100 in steps of 5, drawn as
+   small unnumbered points on one row with the two ends named under it.
+   The middle point is drawn a little stronger, as the paper form marks
+   its midpoint. The value stays in the markup for screen readers. */
+[class*="st-key-tlx_"] div[role="radiogroup"] {{
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+    width: max-content !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label {{
+    position: relative;
+    width: 18px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    justify-content: center;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:nth-child(11) {{
+    border-width: 2px !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child {{
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}}
+.tlx-ends {{
+    display: flex;
+    justify-content: space-between;
+    width: 458px;
+    max-width: 100%;
+    font-size: var(--fs-xs);
+    color: {INK_MUTED};
+    margin: -4px 0 14px;
+}}
 .ueq-pole {{
     font-size: var(--fs-sm);
     color: {INK_BODY};
@@ -3129,50 +3168,85 @@ def _render_background_page():
 # ═══════════════════════════════════════════════════════════════
 # Closing questionnaire — after the session, before goodbye
 # ═══════════════════════════════════════════════════════════════
-# The standard instrument is the short User Experience Questionnaire,
-# UEQ-S (Schrepp, Hinderks and Thomaschewski 2017). It replaced the System
-# Usability Scale at the supervisor's request, because the SUS measures
-# usability alone and this study asks about the experience of using the
-# system, which the UEQ family is built for.
+# DRAFT, to be reviewed with the supervisor. Eight questions in two parts,
+# and no comment box: the category windows already ask what worked and what
+# did not, and asked the per category judgements (correct, find, rely), so
+# the closing page measures only what nothing else in the session measures.
 #
-# Eight pairs of opposite words on a seven point scale. The first four are
-# pragmatic quality, whether the system helps get the task done; the last
-# four are hedonic quality, whether it is engaging to use. The wording and
-# the order are the published English version and must not be edited: a
-# changed item is no longer the UEQ-S and has nothing to be compared with.
-# A German version exists and is validated too, if the study is ever run
-# in German.
+# Part 1, workload: a Raw NASA-TLX (Hart and Staveland 1988; Hart 2006)
+# with four of its six subscales. Mental demand, effort and frustration
+# are the cost of using the system; performance is the participant's own
+# view of whether they succeeded, which RQ3 asks. Physical demand is left
+# out because the task is reading and clicking, and temporal demand because
+# the tasks are self-paced; Raw TLX allows dropping subscales that do not
+# apply. The official 21 point line, 0 to 100 in steps of 5, without
+# numbers, and the official question stems; the task is named in the
+# instruction above them. Performance runs from Perfect to Failure on
+# purpose, so a higher number means more workload on every subscale. Raw
+# TLX is the mean of the four.
 #
-# Scoring subtracts four from each answer, so every item runs from -3 to
-# +3 and the midpoint is zero. The two scale means and the overall mean are
-# computed in v_post_study. The handbook reads a mean above +0.8 as a
-# positive evaluation and below -0.8 as a negative one.
+# Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
+# Content (Schrepp and Thomaschewski 2019), complete, four word pairs on
+# seven points. The category windows ask whether participants would rely
+# on the system for one kind of video; this asks about the system overall,
+# which RQ3 names. The handbook forbids dropping single items from a scale,
+# so it is all four or none. Its introductory sentence says "product"; it
+# says "system" here, the word the participant has seen all session.
+# Scored as each position minus four, -3 to +3, averaged.
 #
-# The items after it are the behavioural ones: intention to use, the
-# construct the technology acceptance literature (Davis 1989; Venkatesh et
-# al. 2003) finds predicts actual use, perceived usefulness, and one
-# specific to this thesis, whether seeing the frames an answer came from
-# changed trust in it.
-UEQ_ITEMS = [
-    ("ueq_01", "obstructive", "supportive"),
-    ("ueq_02", "complicated", "easy"),
-    ("ueq_03", "inefficient", "efficient"),
-    ("ueq_04", "confusing", "clear"),
-    ("ueq_05", "boring", "exciting"),
-    ("ueq_06", "not interesting", "interesting"),
-    ("ueq_07", "conventional", "inventive"),
-    ("ueq_08", "usual", "leading edge"),
+# This replaced the UEQ-S and three agreement items, whose rows stay in
+# post_study_answers under their old keys.
+TLX_SCALE = [str(v) for v in range(0, 101, 5)]
+TLX_ITEMS = [
+    ("tlx_mental", "Mental demand", "How mentally demanding was it?",
+     "Very low", "Very high"),
+    ("tlx_performance", "Performance",
+     "How successful were you in finding what you were looking for?",
+     "Perfect", "Failure"),
+    ("tlx_effort", "Effort", "How hard did you have to work to get there?",
+     "Very low", "Very high"),
+    ("tlx_frustration", "Frustration",
+     "How insecure, discouraged, irritated, stressed or annoyed were you?",
+     "Very low", "Very high"),
+]
+
+TRUST_INTRO = ("In my opinion, the information and data provided by the "
+               "system are:")
+TRUST_ITEMS = [
+    ("trust_useful", "useless", "useful"),
+    ("trust_plausible", "implausible", "plausible"),
+    ("trust_trustworthy", "untrustworthy", "trustworthy"),
+    ("trust_accurate", "inaccurate", "accurate"),
 ]
 UEQ_SCALE = ["1", "2", "3", "4", "5", "6", "7"]
+
+
+def _ask_tlx(items):
+    """The TLX line: 21 unnumbered points between two named ends.
+
+    The numbers stay in the markup, clipped out of sight as on the word
+    pairs, so a screen reader still reads them and the answer stored is the
+    value, 0 to 100.
+    """
+    picked = {}
+    for key, title, question, low, high in items:
+        picked[key] = st.radio(
+            f"**{title}.** {question}", TLX_SCALE, index=None,
+            horizontal=True, key=key,
+        )
+        st.markdown(f'<div class="tlx-ends"><span>{low}</span>'
+                    f'<span>{high}</span></div>', unsafe_allow_html=True)
+    return picked
 
 
 def _ask_ueq(items):
     """Seven circles between two opposite words, one row per pair.
 
-    The circles carry no visible number, because the UEQ is a semantic
-    differential and a number on each point turns it into a rating scale.
-    The numbers stay in the markup as hidden text, so a screen reader still
-    announces them and the answer stored is the position, 1 to 7.
+    The circles carry no visible number, because the UEQ family uses a
+    semantic differential and a number on each point turns it into a rating
+    scale. The numbers stay in the markup as hidden text, so a screen reader
+    still announces them and the answer stored is the position, 1 to 7.
+    The widget key starts ueq_ for the stylesheet.
     """
     picked = {}
     for key, left, right in items:
@@ -3183,7 +3257,8 @@ def _ask_ueq(items):
         with c2:
             picked[key] = st.radio(
                 f"{left} or {right}", UEQ_SCALE, index=None,
-                horizontal=True, key=key, label_visibility="collapsed",
+                horizontal=True, key=f"ueq_{key}",
+                label_visibility="collapsed",
             )
         with c3:
             st.markdown(f'<div class="ueq-pole ueq-right">{right}</div>',
@@ -3194,45 +3269,17 @@ def _ask_ueq(items):
 AGREE_SCALE = ["1", "2", "3", "4", "5"]
 AGREE_HINT = "1 = strongly disagree · 5 = strongly agree"
 
-CLOSING_ITEMS = [
-    ("bi_future",
-     "I would use a system like this in the future to find information "
-     "inside videos.",
-     AGREE_SCALE, AGREE_HINT, "one"),
-    ("usefulness",
-     "With a system like this I would find things in videos faster than I "
-     "do now.",
-     AGREE_SCALE, AGREE_HINT, "one"),
-    ("trust_frames",
-     "Seeing the exact frames an answer came from made me trust the answer "
-     "more.",
-     AGREE_SCALE, AGREE_HINT, "one"),
-    # One box rather than two. Asking separately for what worked and what
-    # to change reads as two obligations at the end of a long page, and
-    # the second was usually the one left blank. The prompts survive as
-    # examples inside the box, where they invite an answer without
-    # demanding two.
-    ("open_comments",
-     "Any comments about the system?",
-     None,
-     "For example: what worked best for you, and what you would change "
-     "or add. Leave it empty if nothing comes to mind.",
-     "text"),
-]
-
 
 def _render_closing_page():
     """The questionnaire that ends a session.
 
     Everything is inside one form, so a participant working down the page
-    does not trigger a rerun on every click. The free text answers are
-    optional; everything else has to be answered, because a SUS score
-    cannot be computed from nine items and an intention question left
-    blank is not a neutral answer.
+    does not trigger a rerun on every click. All eight are required: a
+    workload or trust score cannot be computed from part of its items.
     """
     _study_intake_header(
         "Last step",
-        "A few questions about the system you just used, then you are "
+        "Eight quick questions about the system you just used, then you are "
         "done. Answer for the system, not for yourself: it is the thing "
         "being tested.",
     )
@@ -3240,38 +3287,37 @@ def _render_closing_page():
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_closing", clear_on_submit=False):
-            st.markdown('<div class="closing-legend">Eight pairs of '
-                        'opposite words. For each pair, click the circle '
-                        'closest to the word that describes the system '
-                        'better. The middle circle means neither. Go with '
-                        'your first impression.</div>',
+            st.markdown('<div class="closing-legend">Part 1 of 2. Think '
+                        'about finding information in the videos with this '
+                        'system today. For each question, click the point '
+                        'on the line that fits best.</div>',
                         unsafe_allow_html=True)
-            picked = _ask_ueq(UEQ_ITEMS)
-            st.markdown('<div class="closing-legend">And a few about you '
-                        'and the future.</div>', unsafe_allow_html=True)
-            picked.update(_ask_items(CLOSING_ITEMS, "close", horizontal=True))
+            picked = _ask_tlx(TLX_ITEMS)
+            st.markdown(f'<div class="closing-legend">Part 2 of 2. '
+                        f'{TRUST_INTRO} For each pair, click the circle '
+                        f'closest to the word that fits better. The middle '
+                        f'circle means neither.</div>',
+                        unsafe_allow_html=True)
+            picked.update(_ask_ueq(TRUST_ITEMS))
             submitted = st.form_submit_button("Finish", type="primary",
                                               width="stretch")
 
         if submitted:
-            # The pair is stored as the question text, so the database
-            # records exactly which two words the participant chose between.
-            ueq_text = {k: f"{l} – {r}" for k, l, r in UEQ_ITEMS}
-            required = [(k, ueq_text[k]) for k, _, _ in UEQ_ITEMS] + [
-                (k, q) for k, q, _, _, kind in CLOSING_ITEMS if kind != "text"]
-            missing = [q for k, q in required if not picked.get(k)]
+            # The question and the pair are stored as the question text, so
+            # the database records exactly what the participant was shown.
+            asked = ([(k, f"{t}: {q} ({lo} to {hi}, 0 to 100)")
+                      for k, t, q, lo, hi in TLX_ITEMS]
+                     + [(k, f"{TRUST_INTRO} {l} – {r}")
+                        for k, l, r in TRUST_ITEMS])
+            missing = [q for k, q in asked if not picked.get(k)]
             if missing:
-                st.error(f"Please answer every question except the comment "
-                         f"box. {len(missing)} still open.")
+                st.error(f"Please answer every question. {len(missing)} "
+                         f"still open.")
             else:
-                answers = [(k, ueq_text[k], picked[k])
-                           for k, _, _ in UEQ_ITEMS]
-                answers += [(k, q, picked[k])
-                            for k, q, _, _, _ in CLOSING_ITEMS]
                 ok = study_logger.log_post_study(
                     session_id=st.session_state.study_session_id,
                     participant=st.session_state.study_participant,
-                    answers=answers,
+                    answers=[(k, q, picked[k]) for k, q in asked],
                 )
                 study_logger.log_session_end(
                     session_id=st.session_state.study_session_id,
@@ -3302,34 +3348,30 @@ def _render_closing_page():
 # only once at the end, when three categories have run together, and for
 # the items to come from the research questions.
 #
-# Three statements and an optional comment, in a window over the page like
-# the reminder to rate. Every statement is written for its category, so
-# someone leaving a lecture is never asked about goals and scores. The
-# three are the same three questions in every category, though, each put
-# in that category's terms, so the categories can still be set side by
-# side:
+# Three statements and two optional boxes, in a window over the page like
+# the reminder to rate. The statements are worded the same in every
+# category. They were first written per category; the supervisor said one
+# wording for all is fine too, and identical items make the categories
+# directly comparable, which is what RQ1 needs. The category is named in
+# the window's opening line, so "these videos" is never ambiguous.
 #
-#   cat_correct  RQ1, with RQ3 correctness. Did the answers get this
-#                category's own kind of content right: what is written on
-#                slides, what a speaker said, the steps of a guide. That is
-#                the mix of on-screen text and speech RQ1 is about.
-#   cat_find     RQ3 finding and verifying. Did the frames shown lead to the
-#                right slide, moment or step, which is what lets an answer
-#                be checked against the video.
+#   cat_correct  RQ1, with RQ3 correctness. Did the answers about this
+#                kind of video come out right.
+#   cat_find     RQ3 finding and verifying. Did the frames shown lead to
+#                the right part of the video, which is what lets an answer
+#                be checked against it.
 #   cat_rely     RQ3 usefulness and trust. Would they ask the system rather
-#                than watch, for the task people actually do with this kind
-#                of video. Trust measured as reliance (Lee and See 2004).
+#                than watch, for this kind of video. Trust measured as
+#                reliance (Lee and See 2004).
 #
-# Nina's three examples map onto them: "the results were correct", "the
-# answers helped find the most relevant part of the video", and "in this
-# category, asking questions is helpful".
+# The two open boxes ask for the good and the bad separately, on the
+# supervisor's advice: one box for both tends to get one or the other.
 #
 # What is deliberately not asked here, because it is asked elsewhere: the
 # per answer ratings (correctness, trust, helpfulness, right frame), and the
-# closing page (the UEQ-S, future use, usefulness, trust in the frames).
+# closing page (workload, and trust in the system as a whole).
 #
-# Agreement on the same five point scale as the closing items, so the
-# participant meets one scale for every statement in the study.
+# Agreement on the same five point scale as the per answer ratings.
 
 # The trigger needs at least this many answers in a category. One, so a
 # set task category can never be skipped: a warm up or a short visit during
@@ -3338,81 +3380,27 @@ def _render_closing_page():
 # feedback cannot be repaired; an extra row can be filtered.
 CAT_FEEDBACK_MIN_ANSWERS = 1
 
-# (category needle, [cat_correct, cat_find, cat_rely])
 CATEGORY_FEEDBACK_STATEMENTS = [
-    ("lecture", [
-        "The answers correctly explained what was on the slides or the "
-        "board.",
-        "The frames shown took me to the right slide or part of the video.",
-        "To go over a lesson again, I would ask the system instead of "
-        "re-watching the whole video.",
-    ]),
-    ("sports", [
-        "The answers got the facts right, such as players, teams, scores or "
-        "commentary.",
-        "The frames shown took me to the right moment in the video.",
-        "To find a particular moment in a sports video, I would ask the "
-        "system instead of scrolling through it.",
-    ]),
-    ("product", [
-        "The answers got the product details right, such as specifications, "
-        "prices or test scores.",
-        "The frames shown took me to the part of the review I asked about.",
-        "Before buying something, I would ask the system about a review "
-        "instead of watching all of it.",
-    ]),
-    ("talks", [
-        "The answers correctly reflected what the speaker said.",
-        "The frames shown took me to the moment the speaker said it.",
-        "To find a point made in a talk or interview, I would ask the system "
-        "instead of listening to all of it.",
-    ]),
-    ("how-to", [
-        "The answers got the steps right, such as the order, amounts or "
-        "settings.",
-        "The frames shown took me to the right step in the video.",
-        "While following a guide, I would ask the system instead of "
-        "searching back and forth for the working steps.",
-    ]),
-    ("documentary and news", [
-        "The answers got the facts right, such as names, dates or numbers.",
-        "The frames shown took me to the part of the report I asked about.",
-        "To check a fact from a documentary or news report, I would rely on "
-        "the system's answer.",
-    ]),
-    ("vlog", [
-        "The answers got the details right, such as the places, tips or "
-        "suggestions the presenter gave.",
-        "The frames shown took me to the moment the presenter showed or "
-        "mentioned it.",
-        "To pick out a tip or detail from a vlog, I would ask the system "
-        "instead of watching all of it.",
-    ]),
+    ("cat_correct", "The answers I got about these videos were correct."),
+    ("cat_find", "The frames shown took me to the right part of the video."),
+    ("cat_rely", "For videos like these, I would ask the system instead of "
+                 "watching the whole video."),
 ]
-CATEGORY_FEEDBACK_FALLBACK = [
-    "The answers I got about these videos were correct.",
-    "The frames shown took me to the right part of the video.",
-    "For videos like these, I would ask the system instead of watching all "
-    "of them.",
+CATEGORY_FEEDBACK_OPEN = [
+    ("cat_positive", "What worked well with these videos?"),
+    ("cat_negative", "What did not work well, or should be improved?"),
 ]
 
 
 def _category_feedback_items(category: str) -> list:
-    """The questionnaire for one category, in the shape _ask_items takes."""
-    key = (category or "").lower()
-    statements = next((s for needle, s in CATEGORY_FEEDBACK_STATEMENTS
-                       if needle in key), CATEGORY_FEEDBACK_FALLBACK)
+    """The questionnaire for a category, in the shape _ask_items takes.
+
+    The same for every category; the category is named in the window.
+    """
     agree = (AGREE_SCALE, AGREE_HINT, "one")
-    keys = ("cat_correct", "cat_find", "cat_rely")
-    return [(k, text, *agree) for k, text in zip(keys, statements)] + [
-        ("cat_comment",
-         "Anything about these videos that worked well or needs to "
-         "improve?",
-         None,
-         "Optional. For example, a question it handled well, or something "
-         "it missed.",
-         "text"),
-    ]
+    return ([(k, text, *agree) for k, text in CATEGORY_FEEDBACK_STATEMENTS]
+            + [(k, text, None, "Optional.", "text")
+               for k, text in CATEGORY_FEEDBACK_OPEN])
 
 
 def _note_category_answer():
@@ -3552,7 +3540,7 @@ def _category_feedback_dialog():
         if missing:
             st.error(f"Please answer the {len(missing)} question"
                      f"{'s' if len(missing) > 1 else ''} still open. The "
-                     f"comment box is optional.")
+                     f"two boxes are optional.")
         else:
             ok = study_logger.log_category_feedback(
                 session_id=st.session_state.study_session_id,
@@ -3690,7 +3678,7 @@ def _render_sidebar():
             if st.session_state.demo_category:
                 sidebar_cat = category_style(st.session_state.demo_category)
                 st.caption(f"Category: :material/{sidebar_cat['icon']}: "
-                           f"{sidebar_cat['label']}")
+                           f"{st.session_state.demo_category}")
             # A frame count is a fact about the index, not about the
             # video, and it invites a participant to reason about why one
             # video has nine and another four hundred.
@@ -4946,29 +4934,30 @@ def _render_session_view(catalog: dict, cat_options: list):
     title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
     cat_style = category_style(cat)
-    cat_label = f"{_icon(cat_style['icon'])} {cat_style['label']}"
+    cat_label = f"{_icon(cat_style['icon'])} {html.escape(cat)}"
 
     # Top bar. The category buttons return to the library already filtered,
-    # so a different kind of video is always one click away.
-    # Narrow columns plus a trailing spacer, so the buttons sit as a
-    # compact row on the left rather than stretching edge to edge. Given
-    # equal columns Streamlit spreads seven buttons across the whole page
-    # width, which reads as a toolbar instead of as a filter.
+    # so a different kind of video is always one click away. Each button
+    # carries the category's full name, the one the participant meets in
+    # the library filter and in the feedback window, so the same category
+    # is never called two different things.
+    #
+    # One wrapping row of buttons sized to their names, rather than a
+    # column each. In columns a long name broke over three lines on a
+    # laptop screen; here a name stays on one line and, if the screen is
+    # too narrow for all eight, the last ones move to a second row.
     st.markdown(_category_css(cat_options), unsafe_allow_html=True)
-    n_cats = min(len(cat_options) - 1, 6)
-    bar_cols = st.columns([1.3] + [1.1] * n_cats + [max(1.0, 7.5 - n_cats)])
-    with bar_cols[0]:
+    with st.container(horizontal=True, gap="small", key="catbar"):
         if st.button(":material/arrow_back: All videos", key="back_to_library",
-                     width="stretch"):
+                     width="content"):
             st.session_state.view = "library"
             st.session_state.selected_category = "All"
             st.rerun()
-    for col, option in zip(bar_cols[1:], cat_options[1:]):
-        with col:
+        for option in cat_options[1:]:
             st_ = category_style(option)
-            if st.button(f":material/{st_['icon']}: {st_['label']}",
+            if st.button(f":material/{st_['icon']}: {option}",
                          key=f"jumpcat_{category_slug(option)}",
-                         width="stretch"):
+                         width="content"):
                 _go_to_category(option)
                 st.rerun()
 
@@ -5008,7 +4997,10 @@ def _render_session_view(catalog: dict, cat_options: list):
     ]
     if siblings:
         st.markdown(
-            f'<div class="step-label">More in {cat_label}</div>',
+            # One span, so the label's flex layout keeps "More in", the
+            # icon and the name together instead of spreading them across
+            # the width.
+            f'<div class="step-label"><span>More in {cat_label}</span></div>',
             unsafe_allow_html=True,
         )
         cols = st.columns(min(len(siblings), 3))

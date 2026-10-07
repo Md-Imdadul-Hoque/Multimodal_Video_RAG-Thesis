@@ -166,33 +166,25 @@ def report_background(background):
     _print_distribution(background)
 
 
-UEQ_KEYS = [f"ueq_{i:02d}" for i in range(1, 9)]
-PRAGMATIC, HEDONIC = UEQ_KEYS[:4], UEQ_KEYS[4:]
+TLX_KEYS = ["tlx_mental", "tlx_performance", "tlx_effort", "tlx_frustration"]
+TRUST_KEYS = ["trust_useful", "trust_plausible", "trust_trustworthy",
+              "trust_accurate"]
 
 
-def ueq_scores(answers: dict):
-    """UEQ-S scoring: (pragmatic, hedonic, overall), or None if incomplete.
+def closing_scores(answers: dict):
+    """(raw TLX 0 to 100, trust -3 to +3), each None if its items are incomplete.
 
-    Each answer is a position from 1 to 7 and scores that minus four, so
-    every item runs from -3 to +3. Pragmatic quality is the mean of the
-    first four items, hedonic quality of the last four, overall of all
-    eight (Schrepp, Hinderks and Thomaschewski 2017).
+    Raw TLX is the mean of the four subscales, where higher is more workload
+    on all four (Hart 2006). Trust is the UEQ+ scale Trustworthiness of
+    Content: each position 1 to 7 minus four, averaged (Schrepp and
+    Thomaschewski 2019).
     """
-    try:
-        v = {k: int(answers[k]) - 4 for k in UEQ_KEYS}
-    except (KeyError, ValueError, TypeError):
-        return None
-    return (mean([v[k] for k in PRAGMATIC]), mean([v[k] for k in HEDONIC]),
-            mean(list(v.values())))
-
-
-def ueq_reading(value: float) -> str:
-    """The handbook's reading: above +0.8 positive, below -0.8 negative."""
-    if value > 0.8:
-        return "positive"
-    if value < -0.8:
-        return "negative"
-    return "neutral"
+    def mean_of(keys, shift=0):
+        try:
+            return mean([int(answers[k]) - shift for k in keys])
+        except (KeyError, ValueError, TypeError):
+            return None
+    return mean_of(TLX_KEYS), mean_of(TRUST_KEYS, shift=4)
 
 
 def report_post_study(post):
@@ -204,44 +196,44 @@ def report_post_study(post):
     for a in post:
         by_person[a["participant_id"]][a["question_key"]] = a["answer"]
 
-    scores = [(who, ueq_scores(a)) for who, a in by_person.items()]
-    scored = [sc for _, sc in scores if sc is not None]
-    print(f"{len(by_person)} participant(s) answered, {len(scored)} with a "
-          f"complete UEQ-S")
-    print(f"   {'':<10}{'pragmatic':>10}{'hedonic':>10}{'overall':>10}")
-    for who, sc in scores:
-        if sc is None:
-            print(f"   {who:<10}incomplete")
-        else:
-            print(f"   {who:<10}{sc[0]:>10.2f}{sc[1]:>10.2f}{sc[2]:>10.2f}")
-    if scored:
-        print()
-        for i, name in enumerate(("Pragmatic", "Hedonic", "Overall")):
-            vals = [sc[i] for sc in scored]
-            sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
-            m = mean(vals)
-            print(f"   {name:<10}mean {fmt(m, 2):>6}  sd {fmt(sd, 2):>5}  "
-                  f"n {len(vals)}  ({ueq_reading(m)})")
-        # The UEQ handbook reads a scale mean above +0.8 as positive and
-        # below -0.8 as negative. For where a mean sits against other
-        # products, excellent to bad, use the official UEQ-S analysis tool
-        # rather than a copy of its benchmark table typed into this file.
-        # With twenty-one participants the interval around each mean is
-        # wide, so the number is a position rather than a verdict.
-        print("   reading: above +0.8 positive, below -0.8 negative "
-              "(Schrepp, Hinderks and Thomaschewski 2017)")
+    scores = [(who, closing_scores(a)) for who, a in by_person.items()]
+    print(f"{len(by_person)} participant(s) answered")
+    print(f"   {'':<10}{'raw TLX':>9}{'trust':>8}")
+    for who, (tlx, trust) in scores:
+        print(f"   {who:<10}"
+              f"{'—' if tlx is None else f'{tlx:.1f}':>9}"
+              f"{'—' if trust is None else f'{trust:+.2f}':>8}")
 
-    # Everything that is not a UEQ item, as a distribution. The free text
-    # answers appear one per line, since counting them is meaningless.
-    rest = [a for a in post if a["question_key"] not in UEQ_KEYS
-            and not a["question_key"].startswith("open_")]
-    if rest:
-        _print_distribution(rest)
-    free = [a for a in post if a["question_key"].startswith("open_")
-            and (a["answer"] or "").strip()]
-    for a in free:
-        print(f"\n{a['question_text']}")
-        print(f"   [{a['participant_id']}] {a['answer'].strip()}")
+    print()
+    for i, (name, scale) in enumerate((("Raw TLX", "0 to 100, higher is more "
+                                        "workload"),
+                                       ("Trust", "-3 to +3, the system's "
+                                        "information"))):
+        vals = [sc[i] for _, sc in scores if sc[i] is not None]
+        if not vals:
+            continue
+        sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
+        print(f"   {name:<8}mean {fmt(mean(vals), 2):>6}  sd {fmt(sd, 2):>5}  "
+              f"n {len(vals)}  ({scale})")
+
+    # Each subscale and pair on its own as well, because a workload of 40
+    # made of low effort and high frustration is a different finding from
+    # one made of the reverse. With about twenty participants the interval
+    # around each mean is wide, so these are positions, not verdicts.
+    print()
+    for key in TLX_KEYS + TRUST_KEYS:
+        vals = [int(a[key]) for a in by_person.values()
+                if str(a.get(key, "")).lstrip("-").isdigit()]
+        if vals:
+            print(f"   {key:<18}mean {fmt(mean(vals), 1):>6}  n {len(vals)}")
+
+    # Answers recorded under the earlier version of this page (UEQ-S,
+    # agreement items, a comment box) are left in the table and not
+    # scored here.
+    old = {a["question_key"] for a in post} - set(TLX_KEYS) - set(TRUST_KEYS)
+    if old:
+        print(f"\n   {len(old)} item key(s) from an earlier version of this "
+              f"page are stored but not scored.")
 
 
 def report_ratings(rows):
@@ -291,9 +283,9 @@ def report_by_category(rows):
               f"{abst:>6.0f}%{play:>6.0f}%")
 
 
-# Worded for each category, but the same three questions in every one:
-# this category's content right, the frames led to the right place, and
-# would rely on the system for this kind of video.
+# Worded the same in every category: the answers were right, the frames
+# led to the right place, and would rely on the system for this kind of
+# video.
 CATFB_ITEMS = [
     ("cat_correct", "Correct"),
     ("cat_find", "Find"),
@@ -323,10 +315,6 @@ def report_category_feedback(catfb, rows):
         cells = "".join(f"{fmt(mean([f[k] for f in g])):>9}"
                         for k, _ in CATFB_ITEMS)
         print(f"{cat[:21]:<22}{len(g):>3}{cells}")
-    print("\n  Each statement is worded for its category. The three ask the "
-          "same\n  things everywhere, so compare across categories with that "
-          "in mind.")
-
     per_answer = defaultdict(list)
     for r in rows:
         if r.get("rating_correctness") is not None:
@@ -347,12 +335,14 @@ def report_category_feedback(catfb, rows):
               f"three answers,\n  a warm up or a short visit. Check them "
               f"against the assignment table.")
 
-    comments = [(f["participant"], f["category"], f["cat_comment"])
-                for f in catfb if (f.get("cat_comment") or "").strip()]
-    if comments:
-        print("\n  Comments:")
-        for who, cat, text in comments:
-            print(f"   [{who}, {cat}] {text}")
+    for key, title in (("cat_positive", "What worked well"),
+                       ("cat_negative", "What did not work well")):
+        said = [(f["participant"], f["category"], f[key])
+                for f in catfb if (f.get(key) or "").strip()]
+        if said:
+            print(f"\n  {title}:")
+            for who, cat, text in said:
+                print(f"   [{who}, {cat}] {text}")
 
 
 def report_abstention(rows):

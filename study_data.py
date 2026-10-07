@@ -165,11 +165,11 @@ def show(participant=None):
         post = conn.execute(
             "SELECT participant_id, question_text, answer "
             "FROM post_study_answers" + where + " ORDER BY id", params).fetchall()
-        # The closing page scores the UEQ-S now. This read the SUS score,
-        # which v_post_study stopped computing when the SUS was replaced,
-        # so --show failed on any database holding a closing questionnaire.
-        ueq = conn.execute(
-            "SELECT participant, ueq_pragmatic, ueq_hedonic FROM v_post_study" +
+        # The two scores v_post_study computes for the closing page. Read by
+        # name, because the page has changed twice (SUS, then UEQ-S, then
+        # this) and a column that no longer exists stops --show outright.
+        scores = conn.execute(
+            "SELECT participant, raw_tlx, trust_content FROM v_post_study" +
             (" WHERE participant = ?" if participant else ""), params).fetchall()
         catfb = (conn.execute(
             "SELECT participant_id, category, position, n_answers, "
@@ -199,10 +199,10 @@ def show(participant=None):
 
     if post:
         rule("Closing questionnaire")
-        for who, prag, hed in ueq:
-            print(f"  [{who}] UEQ-S pragmatic "
-                  f"{'incomplete' if prag is None else prag}, hedonic "
-                  f"{'incomplete' if hed is None else hed}")
+        for who, tlx, trust in scores:
+            print(f"  [{who}] workload (Raw TLX) "
+                  f"{'incomplete' if tlx is None else tlx}, trust "
+                  f"{'incomplete' if trust is None else trust}")
         for b in post:
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")

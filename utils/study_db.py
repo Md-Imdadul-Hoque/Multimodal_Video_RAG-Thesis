@@ -264,50 +264,38 @@ SELECT
 FROM background_answers
 GROUP BY participant_id;
 
--- One row per participant who reached the closing questionnaire. The ten
--- SUS items are scored the standard way (Brooke 1996): odd items count
--- answer minus one, even items count five minus answer, the sum times 2.5
--- gives 0 to 100. NULL arithmetic makes the score NULL until all ten are
--- in, which is the right reading of an incomplete questionnaire.
+-- One row per participant who reached the closing questionnaire.
+--
+-- Raw NASA-TLX (Hart 2006): four subscales, each 0 to 100, where higher is
+-- more workload on all four (performance runs from Perfect to Failure).
+-- raw_tlx is their mean. Trust in the system's information: the UEQ+ scale
+-- Trustworthiness of Content, four positions from 1 to 7, scored as the
+-- position minus four, -3 to +3, averaged into trust_content. NULL
+-- arithmetic leaves a score NULL until all its items are in, which is the
+-- right reading of an incomplete scale.
+--
+-- Earlier versions of this page asked the UEQ-S (ueq_01 to ueq_08), three
+-- agreement items and a comment box. Rows under those keys stay in
+-- post_study_answers and no longer appear here; nothing is deleted.
 DROP VIEW IF EXISTS v_post_study;
 CREATE VIEW v_post_study AS
 SELECT
     *,
-    -- UEQ-S (Schrepp, Hinderks and Thomaschewski 2017). Each answer is a
-    -- position from 1 to 7 and scores that minus four, -3 to +3. Pragmatic
-    -- quality is the first four items, hedonic the last four, overall all
-    -- eight. A scale left incomplete scores NULL rather than a mean of
-    -- whatever was answered. Rows written under the old SUS keys, sus_01
-    -- to sus_10, stay in post_study_answers and no longer appear here.
-    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04) / 4.0 - 4, 2) AS ueq_pragmatic,
-    ROUND((ueq_05 + ueq_06 + ueq_07 + ueq_08) / 4.0 - 4, 2) AS ueq_hedonic,
-    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04
-         + ueq_05 + ueq_06 + ueq_07 + ueq_08) / 8.0 - 4, 2) AS ueq_overall
+    ROUND((tlx_mental + tlx_performance + tlx_effort + tlx_frustration)
+          / 4.0, 1) AS raw_tlx,
+    ROUND((trust_useful + trust_plausible + trust_trustworthy
+           + trust_accurate) / 4.0 - 4, 2) AS trust_content
 FROM (
     SELECT
         participant_id AS participant,
-        MAX(CASE WHEN question_key = 'ueq_01' THEN CAST(answer AS INTEGER) END) AS ueq_01,
-        MAX(CASE WHEN question_key = 'ueq_02' THEN CAST(answer AS INTEGER) END) AS ueq_02,
-        MAX(CASE WHEN question_key = 'ueq_03' THEN CAST(answer AS INTEGER) END) AS ueq_03,
-        MAX(CASE WHEN question_key = 'ueq_04' THEN CAST(answer AS INTEGER) END) AS ueq_04,
-        MAX(CASE WHEN question_key = 'ueq_05' THEN CAST(answer AS INTEGER) END) AS ueq_05,
-        MAX(CASE WHEN question_key = 'ueq_06' THEN CAST(answer AS INTEGER) END) AS ueq_06,
-        MAX(CASE WHEN question_key = 'ueq_07' THEN CAST(answer AS INTEGER) END) AS ueq_07,
-        MAX(CASE WHEN question_key = 'ueq_08' THEN CAST(answer AS INTEGER) END) AS ueq_08,
-        MAX(CASE WHEN question_key = 'bi_future'       THEN CAST(answer AS INTEGER) END) AS bi_future,
-        MAX(CASE WHEN question_key = 'usefulness'      THEN CAST(answer AS INTEGER) END) AS usefulness,
-        MAX(CASE WHEN question_key = 'trust_frames'    THEN CAST(answer AS INTEGER) END) AS trust_frames,
-        -- 'bi_recommend' was a second behavioural intention item and is
-        -- gone too; intention now rests on 'bi_future' alone.
-        -- 'verify_habit' and 'preferred_types' were asked here until they
-        -- were dropped from the closing questionnaire. Any rows already
-        -- written under those keys stay in post_study_answers and simply
-        -- stop appearing in this view, the same way 'english' was handled
-        -- in v_background. Nothing is deleted.
-        -- 'open_best' and 'open_improve' were one box each until they were
-        -- merged into 'open_comments'. Rows under the old keys stay in
-        -- post_study_answers and stop appearing here, as above.
-        MAX(CASE WHEN question_key = 'open_comments'   THEN answer END) AS open_comments,
+        MAX(CASE WHEN question_key = 'tlx_mental'        THEN CAST(answer AS INTEGER) END) AS tlx_mental,
+        MAX(CASE WHEN question_key = 'tlx_performance'   THEN CAST(answer AS INTEGER) END) AS tlx_performance,
+        MAX(CASE WHEN question_key = 'tlx_effort'        THEN CAST(answer AS INTEGER) END) AS tlx_effort,
+        MAX(CASE WHEN question_key = 'tlx_frustration'   THEN CAST(answer AS INTEGER) END) AS tlx_frustration,
+        MAX(CASE WHEN question_key = 'trust_useful'      THEN CAST(answer AS INTEGER) END) AS trust_useful,
+        MAX(CASE WHEN question_key = 'trust_plausible'   THEN CAST(answer AS INTEGER) END) AS trust_plausible,
+        MAX(CASE WHEN question_key = 'trust_trustworthy' THEN CAST(answer AS INTEGER) END) AS trust_trustworthy,
+        MAX(CASE WHEN question_key = 'trust_accurate'    THEN CAST(answer AS INTEGER) END) AS trust_accurate,
         MIN(answered_at) AS answered_at
     FROM post_study_answers
     GROUP BY participant_id
@@ -316,11 +304,11 @@ FROM (
 -- One row per participant per category they gave feedback on, items as
 -- columns. position says whether the category came first, second or third
 -- in the session, which is what an order effect would be checked against.
--- Each statement is worded for its category, but the three ask the same
--- three things everywhere: whether the answers got this category's content
--- right (cat_correct), whether the frames led to the right place
--- (cat_find), and whether they would rely on the system for this kind of
--- video (cat_rely).
+-- The three statements are worded the same in every category, so they can
+-- be compared across categories: the answers were right (cat_correct), the
+-- frames led to the right place (cat_find), and they would rely on the
+-- system for this kind of video (cat_rely). Two optional boxes ask what
+-- worked well (cat_positive) and what did not (cat_negative).
 DROP VIEW IF EXISTS v_category_feedback;
 CREATE VIEW v_category_feedback AS
 SELECT
@@ -332,7 +320,8 @@ SELECT
     MAX(CASE WHEN question_key = 'cat_correct' THEN CAST(answer AS INTEGER) END) AS cat_correct,
     MAX(CASE WHEN question_key = 'cat_find'    THEN CAST(answer AS INTEGER) END) AS cat_find,
     MAX(CASE WHEN question_key = 'cat_rely'    THEN CAST(answer AS INTEGER) END) AS cat_rely,
-    MAX(CASE WHEN question_key = 'cat_comment' THEN answer END) AS cat_comment,
+    MAX(CASE WHEN question_key = 'cat_positive' THEN answer END) AS cat_positive,
+    MAX(CASE WHEN question_key = 'cat_negative' THEN answer END) AS cat_negative,
     MIN(answered_at) AS answered_at
 FROM category_feedback
 GROUP BY participant_id, category;
