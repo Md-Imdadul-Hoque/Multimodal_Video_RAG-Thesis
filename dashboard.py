@@ -22,6 +22,7 @@ import json
 import os
 import sqlite3
 import sys
+import zlib
 from datetime import datetime
 
 import altair as alt
@@ -182,11 +183,26 @@ def spearman(x, y):
     return float(rho), float(p)
 
 
-def rho_text(rho, p, n, what):
+def rho_cell(x, y) -> str:
+    """Spearman's rho as a short table cell, or a dash with too little data."""
+    rho, p = spearman(x, y)
     if rho is None:
-        return f"{what}: not enough data yet."
+        return "—"
     p_txt = "p < 0.01" if p < 0.01 else f"p = {p:.2f}"
-    return f"{what}: Spearman's rho **{rho:+.2f}** over {n} ({p_txt})."
+    return f"{rho:+.2f}  ({p_txt})"
+
+
+# How much data each part needs before it is drawn. Below these a chart is
+# one or two dots, which reads as a finding when it is not one.
+MIN_CATEGORIES_FOR_RQ1 = 4
+MIN_WINDOWS_FOR_RQ3 = 6
+TARGET_WINDOWS = TARGET_PARTICIPANTS * 3
+
+
+def need(text: str):
+    """A quiet note in place of a chart that has too little data yet."""
+    st.markdown(f'<div class="empty-note" style="padding:16px;text-align:'
+                f'left;">{text}</div>', unsafe_allow_html=True)
 
 
 def likert_chart(fb: pd.DataFrame, key: str, title: str):
@@ -194,8 +210,9 @@ def likert_chart(fb: pd.DataFrame, key: str, title: str):
 
     Disagreement runs left of zero and agreement right, with "neither"
     split across the middle, so how far a bar leans is how far that
-    category's participants lean (Heiberger and Robbins 2014). Percent of
-    the participants who rated the category, which is named with its n.
+    category's participants lean (Heiberger and Robbins 2014). Each bar is
+    given a fixed height, so three categories or seven, the labels never
+    collide.
     """
     rows = []
     for cat, grp in fb.groupby("category"):
@@ -206,117 +223,71 @@ def likert_chart(fb: pd.DataFrame, key: str, title: str):
         pct = {k: 100 * int((vals == k).sum()) / n for k in range(1, 6)}
         start = -(pct[1] + pct[2] + pct[3] / 2)
         for k in range(1, 6):
-            rows.append({"category": f"{cat} (n={n})", "level": AGREE_LABELS[k],
+            rows.append({"category": f"{cat}  (n = {n})",
+                         "level": AGREE_LABELS[k],
                          "start": start, "end": start + pct[k],
-                         "percent": round(pct[k]), "median": float(vals.median()),
+                         "percent": round(pct[k]),
+                         "median": float(vals.median()),
                          "agree": pct[4] + pct[5]})
             start += pct[k]
+    st.markdown(f"**{title}**")
     if not rows:
-        st.caption(f"{title}: no ratings yet.")
+        need("No ratings yet.")
         return
     df = pd.DataFrame(rows)
-    order = (df.drop_duplicates("category").sort_values("agree",
-             ascending=False)["category"].tolist())
-    bars = alt.Chart(df).mark_bar(height=16).encode(
+    order = (df.drop_duplicates("category")
+             .sort_values("agree", ascending=False)["category"].tolist())
+    bars = alt.Chart(df).mark_bar().encode(
         x=alt.X("start:Q", scale=alt.Scale(domain=[-100, 100]),
-                axis=alt.Axis(title="← disagree   per cent of participants"
-                              "   agree →", format="d",
+                axis=alt.Axis(title="← disagree    per cent of participants"
+                              "    agree →", format="d",
                               labelExpr="abs(datum.value)")),
         x2="end:Q",
         y=alt.Y("category:N", sort=order, title=None,
-                axis=alt.Axis(labelLimit=260, labelOverlap=False,
-                              labelFontSize=11)),
-        color=alt.Color("level:N", title=None,
+                axis=alt.Axis(labelLimit=320, labelFontSize=12)),
+        color=alt.Color("level:N", legend=None,
                         scale=alt.Scale(domain=list(AGREE_LABELS.values()),
-                                        range=AGREE_COLOURS),
-                        legend=None),
+                                        range=AGREE_COLOURS)),
         tooltip=["category", "level", alt.Tooltip("percent:Q", title="%"),
                  alt.Tooltip("median:Q", title="median")],
     )
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(
         color="#526B8C").encode(x="x:Q")
-    st.markdown(f"**{title}**")
-    st.altair_chart((bars + zero).properties(
-        height=30 * len(order) + 20), width="stretch")
+    st.altair_chart((bars + zero).properties(height=alt.Step(26)),
+                    width="stretch")
 
 
 def category_feedback_section(answers: pd.DataFrame):
     """The window asked when a participant leaves a category, analysed.
 
-    Follows the plan in the category feedback design note: the categories
-    compared (RQ1), on-screen text against Correct and Find (RQ1), Find
-    against the moments actually played and Rely against per-answer trust
-    (RQ3), order effects, short visits, and the comments.
+    Organised as tabs, one per question the analysis asks, following the
+    plan in the category feedback design note. Charts and correlations
+    appear only once there is enough data for them to mean something;
+    until then a tab says what it is waiting for.
     """
-    st.subheader("Category feedback (asked when leaving a category)")
+    st.subheader("Category feedback")
+    st.caption("The three statements and two comment boxes a participant "
+               "answers when leaving a category they asked questions in.")
     fb = read("SELECT * FROM v_category_feedback")
     if fb.empty:
-        st.caption("No category feedback yet. It fills in when a participant "
-                   "leaves a category they asked questions in.")
+        need("No category feedback yet. It fills in when a participant "
+             "leaves a category they asked questions in.")
         return
     for key, _, _ in CAT_STATEMENTS:
         fb[key] = pd.to_numeric(fb[key], errors="coerce")
 
-    # ── Where it stands ──────────────────────────────────────────
-    seen = fb["category"].nunique()
-    m = st.columns(6)
-    m[0].metric("Windows answered", len(fb))
-    m[1].metric("Participants", fb["participant"].nunique())
-    m[2].metric("Categories covered", f"{seen} of {len(CATEGORIES)}")
-    for i, (key, short, text) in enumerate(CAT_STATEMENTS, start=3):
-        m[i].metric(short, f"{fb[key].mean():.2f}" if fb[key].notna().any()
-                    else "—", help=f"{text} 1 strongly disagree to 5 "
-                                   f"strongly agree. Mean over all windows.")
-
-    with st.expander("How to read this section, and why it is built this way"):
-        st.markdown(
-            "- Each statement is one five point agreement item, which is "
-            "ordinal. So every category is shown as its **whole "
-            "distribution**, with the **median** next to the mean "
-            "(Sullivan and Artino 2013). Means of such items are still "
-            "reported, as is common and defensible (Norman 2010).\n"
-            "- The charts are **diverging stacked bars** centred on "
-            "\"neither\": disagreement extends left, agreement right "
-            "(Heiberger and Robbins 2014). Categories are sorted by how "
-            "many agree.\n"
-            "- With 21 participants each rating three of seven categories, "
-            "every category gets **about nine ratings**. Differences "
-            "between categories are descriptive. Associations use "
-            "**Spearman's rho**, which suits ordinal ratings and small n, "
-            "and are read as tendencies, not tests.\n"
-            "- A category a participant came back to and asked more about "
-            "was asked again; the later answers replaced the earlier ones "
-            "in the database (the event log keeps both).")
-
-    # ── RQ1: the categories compared ─────────────────────────────
-    st.markdown("##### 1 · The categories compared")
-    # One legend for the three charts, rather than one each cut short.
-    st.markdown(
-        '<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;'
-        'color:#2C4B6E;margin:2px 0 8px;">' + "".join(
-            f'<span><span style="display:inline-block;width:12px;height:12px;'
-            f'border-radius:2px;background:{colour};margin-right:6px;'
-            f'vertical-align:-1px;"></span>{label}</span>'
-            for label, colour in zip(AGREE_LABELS.values(), AGREE_COLOURS))
-        + '</div>', unsafe_allow_html=True)
-    c = st.columns(3)
-    for col, (key, short, text) in zip(c, CAT_STATEMENTS):
-        with col:
-            likert_chart(fb, key, f"{short}: {text}")
-
-    # The participants' judgement of a category next to the ratings they
-    # gave its single answers, and the corpus measure of on-screen text.
-    per = fb.groupby("category").agg(
-        participants=("participant", "nunique"),
-        correct=("cat_correct", "mean"), correct_md=("cat_correct", "median"),
-        find=("cat_find", "mean"), find_md=("cat_find", "median"),
-        rely=("cat_rely", "mean"), rely_md=("cat_rely", "median"),
-    ).reset_index()
+    # Everything below works from these three frames.
     ans = answers.copy()
     ans["played"] = pd.to_numeric(ans.get("moments_played"),
                                   errors="coerce").fillna(0) > 0
     ans["frames_yes"] = ans["frames_right"].map(
         {"Yes": 1.0, "Partly correct": 0.0, "No": 0.0})
+    per = fb.groupby("category").agg(
+        n=("participant", "nunique"),
+        correct=("cat_correct", "mean"), correct_md=("cat_correct", "median"),
+        find=("cat_find", "mean"), find_md=("cat_find", "median"),
+        rely=("cat_rely", "mean"), rely_md=("cat_rely", "median"),
+    ).reset_index()
     per_ans = ans.groupby("category").agg(
         answers=("question", "size"),
         answer_correctness=("correctness", "mean"),
@@ -324,212 +295,371 @@ def category_feedback_section(answers: pd.DataFrame):
         frames_right_yes=("frames_yes", "mean"),
         played_share=("played", "mean"),
     ).reset_index()
-    per_ans["frames_right_yes"] *= 100
-    per_ans["played_share"] *= 100
+    per_ans[["frames_right_yes", "played_share"]] *= 100
     table = (per.merge(per_ans, on="category", how="left")
              .merge(corpus_text_share(), on="category", how="left"))
     table["correct_gap"] = table["correct"] - table["answer_correctness"]
     table["rely_gap"] = table["rely"] - table["answer_trust"]
-    table = table.sort_values("screen_words", ascending=False)
-    st.dataframe(
-        table[["category", "participants", "screen_words", "speech_wpm",
-               "correct",
-               "correct_md", "answer_correctness", "correct_gap", "find",
-               "find_md", "frames_right_yes", "played_share", "rely",
-               "rely_md", "answer_trust", "rely_gap", "answers"]],
-        width="stretch", hide_index=True,
-        column_config={
-            "category": "Category",
-            "participants": st.column_config.NumberColumn("n"),
-            "screen_words": st.column_config.NumberColumn(
-                "Words on screen", format="%.1f",
-                help="Mean OCR words per key frame, from the corpus. The "
-                     "on-screen side of RQ1."),
-            "speech_wpm": st.column_config.NumberColumn(
-                "Words spoken / min", format="%.0f",
-                help="Transcript words per minute, from the corpus. The "
-                     "spoken side of RQ1."),
-            "correct": st.column_config.NumberColumn("Correct", format="%.2f"),
-            "correct_md": st.column_config.NumberColumn("md", format="%.1f"),
-            "answer_correctness": st.column_config.NumberColumn(
-                "Per-answer correctness", format="%.2f"),
-            "correct_gap": st.column_config.NumberColumn(
-                "Gap", format="%+.2f",
-                help="Category Correct minus the mean correctness the same "
-                     "category's answers got. Positive: the category is "
-                     "remembered better than its answers were rated."),
-            "find": st.column_config.NumberColumn("Find", format="%.2f"),
-            "find_md": st.column_config.NumberColumn("md", format="%.1f"),
-            "frames_right_yes": st.column_config.NumberColumn(
-                "Frame right: yes %", format="%.0f"),
-            "played_share": st.column_config.NumberColumn(
-                "Answers with a moment played %", format="%.0f"),
-            "rely": st.column_config.NumberColumn("Rely", format="%.2f"),
-            "rely_md": st.column_config.NumberColumn("md", format="%.1f"),
-            "answer_trust": st.column_config.NumberColumn(
-                "Per-answer trust", format="%.2f"),
-            "rely_gap": st.column_config.NumberColumn(
-                "Gap", format="%+.2f",
-                help="Category Rely minus the mean trust given to the "
-                     "category's single answers."),
-            "answers": st.column_config.NumberColumn("Answers"),
-        })
-    st.caption("Sorted from the most text on screen to the least. All "
-               "ratings are 1 to 5; md is the median.")
-
-    # ── RQ1: on-screen text against Correct and Find ─────────────
-    st.markdown("##### 2 · Does the amount of on-screen text matter? (RQ1)")
-    long = table.melt(id_vars=["category", "screen_words"],
-                      value_vars=["correct", "find"],
-                      var_name="statement", value_name="mean").dropna()
-    if long.empty:
-        st.caption("Not enough data yet.")
-    else:
-        long["statement"] = long["statement"].str.capitalize()
-        pts = alt.Chart(long).mark_circle(size=110).encode(
-            x=alt.X("screen_words:Q", title="Words on screen per key frame "
-                    "(category mean)", scale=alt.Scale(zero=False)),
-            y=alt.Y("mean:Q", title="Mean rating (1 to 5)",
-                    scale=alt.Scale(domain=[1, 5])),
-            color=alt.Color("statement:N", title=None,
-                            scale=alt.Scale(range=["#2563EB", "#0F9D73"])),
-            tooltip=["category", "statement", alt.Tooltip("mean:Q", format=".2f"),
-                     alt.Tooltip("screen_words:Q", format=".1f")])
-        # Named once per category, beside its Correct point, with a thin
-        # line to its Find point, so the two read as a pair.
-        pairs = alt.Chart(long).mark_line(color="#CBD9EA").encode(
-            x="screen_words:Q", y="mean:Q", detail="category:N")
-        labels = pts.mark_text(align="left", dx=9, fontSize=10,
-                               color="#526B8C").encode(
-            text="category:N").transform_filter(
-            alt.datum.statement == "Correct")
-        left, right = st.columns([3, 2])
-        with left:
-            st.altair_chart((pairs + pts + labels).properties(height=300),
-                            width="stretch")
-        with right:
-            n = table["correct"].notna().sum()
-            for key, short in (("correct", "Correct"), ("find", "Find")):
-                rho, p = spearman(table["screen_words"], table[key])
-                st.markdown("- " + rho_text(rho, p, f"{n} categories",
-                                            f"Words on screen and {short}"))
-            for key, short in (("correct", "Correct"), ("find", "Find")):
-                rho, p = spearman(table["speech_wpm"], table[key])
-                st.markdown("- " + rho_text(rho, p, f"{n} categories",
-                                            f"Words spoken and {short}"))
-            st.caption("A positive rho with words on screen means categories "
-                       "with more text were judged better; with words spoken, "
-                       "that more speech helped. Over at most seven category "
-                       "means this is a tendency to report, not a test to "
-                       "pass.")
-
-    # ── RQ3: Find against playback, Rely against trust ───────────
-    st.markdown("##### 3 · Do the ratings match what people did? (RQ3)")
     pc = ans.groupby(["participant", "category"]).agg(
-        played_share=("played", "mean"), trust=("trust", "mean"),
-        answers=("question", "size")).reset_index()
+        played_share=("played", "mean"),
+        trust=("trust", "mean")).reset_index()
     pc["played_share"] *= 100
     pair = fb.merge(pc, on=["participant", "category"], how="left")
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Find against moments actually played**")
-        rho, p = spearman(pair["cat_find"], pair["played_share"])
-        st.markdown(rho_text(rho, p, f"{pair['cat_find'].notna().sum()} "
-                             "windows", "Find and share of answers played"))
-        if pair["played_share"].notna().any():
-            st.altair_chart(alt.Chart(pair.dropna(subset=["cat_find"])).mark_circle(
-                size=70, opacity=0.6, color="#2563EB").encode(
-                x=alt.X("cat_find:Q", title="Find (1 to 5)",
-                        scale=alt.Scale(domain=[0.5, 5.5])),
-                y=alt.Y("played_share:Q", title="Answers with a moment "
-                        "played (%)", scale=alt.Scale(domain=[0, 100])),
-                tooltip=["participant", "category", "cat_find",
-                         alt.Tooltip("played_share:Q", format=".0f")]
-            ).properties(height=240), width="stretch")
-        st.caption("One point per participant and category. Saying the "
-                   "frames led to the right part, and then not playing "
-                   "them, is a judgement made from the picture alone.")
-    with right:
-        st.markdown("**Rely against per-answer trust**")
-        rho, p = spearman(pair["cat_rely"], pair["trust"])
-        st.markdown(rho_text(rho, p, f"{pair['cat_rely'].notna().sum()} "
-                             "windows", "Rely and mean trust"))
-        if pair["trust"].notna().any():
-            st.altair_chart(alt.Chart(pair.dropna(subset=["cat_rely"])).mark_circle(
-                size=70, opacity=0.6, color="#0F9D73").encode(
-                x=alt.X("trust:Q", title="Mean trust in the answers (1 to 5)",
-                        scale=alt.Scale(domain=[0.5, 5.5])),
-                y=alt.Y("cat_rely:Q", title="Rely (1 to 5)",
-                        scale=alt.Scale(domain=[0.5, 5.5])),
-                tooltip=["participant", "category", "cat_rely",
-                         alt.Tooltip("trust:Q", format=".2f")]
-            ).properties(height=240), width="stretch")
-        odd = pair[(pair["trust"] >= 4) & (pair["cat_rely"] <= 2)]
-        st.caption(
-            f"{len(odd)} window(s) where answers were trusted (mean 4 or "
-            f"more) but the participant would not rely on the system for "
-            f"that kind of video (2 or less). Those are worth a look in "
-            f"the comments." if len(odd) else
-            "No window yet where answers were trusted but the participant "
-            "would not rely on the system for that kind of video.")
+    n_cats = int(table["correct"].notna().sum())
+
+    (t_over, t_cat, t_rq1, t_rq3, t_order, t_comments) = st.tabs([
+        "Overview", "By category", "RQ1 · Text and speech",
+        "RQ3 · Ratings and behaviour", "Order and short visits",
+        f"Comments"])
+
+    # ── Overview ─────────────────────────────────────────────────
+    with t_over:
+        m = st.columns(6)
+        m[0].metric("Windows answered", f"{len(fb)} of {TARGET_WINDOWS}",
+                    help=f"{TARGET_PARTICIPANTS} participants times three "
+                         f"categories.")
+        m[1].metric("Participants", fb["participant"].nunique())
+        m[2].metric("Categories rated", f"{n_cats} of {len(CATEGORIES)}")
+        for i, (key, short, text) in enumerate(CAT_STATEMENTS, start=3):
+            m[i].metric(short, f"{fb[key].mean():.2f}"
+                        if fb[key].notna().any() else "—",
+                        help=f"{text} Mean over all windows, 1 strongly "
+                             f"disagree to 5 strongly agree.")
+        st.progress(min(1.0, len(fb) / TARGET_WINDOWS),
+                    text=f"{len(fb)} of {TARGET_WINDOWS} windows")
+
+        # Every category, rated or not, against the three statements: the
+        # whole comparison on one screen, with how many rated each.
+        grid = []
+        for cat in CATEGORIES:
+            row = table[table["category"] == cat]
+            for key, short, _ in CAT_STATEMENTS:
+                col = key.replace("cat_", "")
+                val = (float(row[col].iloc[0])
+                       if len(row) and pd.notna(row[col].iloc[0]) else None)
+                n = int(row["n"].iloc[0]) if len(row) else 0
+                grid.append({"category": cat, "statement": short,
+                             "mean": val, "n": n,
+                             "label": f"{val:.1f}" if val is not None else "–"})
+        g = pd.DataFrame(grid)
+        g["row"] = g.apply(lambda r: f"{r['category']}  (n = {r['n']})",
+                           axis=1)
+        heat = alt.Chart(g).mark_rect(stroke="#FFFFFF", strokeWidth=2).encode(
+            x=alt.X("statement:N", sort=[s for _, s, _ in CAT_STATEMENTS],
+                    title=None, axis=alt.Axis(orient="top", labelAngle=0,
+                                              labelFontSize=13)),
+            y=alt.Y("row:N", sort=None, title=None,
+                    axis=alt.Axis(labelLimit=320, labelFontSize=12)),
+            color=alt.Color("mean:Q", title="Mean (1 to 5)",
+                            scale=alt.Scale(domain=[1, 3, 5],
+                                            range=["#B3412C", "#F1EFEA",
+                                                   "#2563EB"],
+                                            interpolate="rgb")),
+            tooltip=["category", "statement", alt.Tooltip("mean:Q",
+                     format=".2f"), "n"])
+        # White on the strong colours at either end, dark in between.
+        text = alt.Chart(g).mark_text(fontSize=13, fontWeight="bold").encode(
+            x=alt.X("statement:N", sort=[s for _, s, _ in CAT_STATEMENTS]),
+            y=alt.Y("row:N", sort=None), text="label:N",
+            color=alt.condition(
+                "datum.mean != null && (datum.mean >= 4.2 || datum.mean <= 1.8)",
+                alt.value("#FFFFFF"), alt.value("#0C2440")))
+        left, right = st.columns([3, 2])
+        with left:
+            st.markdown("**Mean agreement by category**")
+            st.altair_chart((heat + text).properties(height=alt.Step(34)),
+                            width="stretch")
+        with right:
+            st.markdown("**What the three statements ask**")
+            for key, short, text_ in CAT_STATEMENTS:
+                st.markdown(f"- **{short}** · {text_}")
+            st.caption("1 strongly disagree to 5 strongly agree. A dash is "
+                       "a category nobody has rated yet. Each category "
+                       "should end with about nine ratings.")
+        with st.expander("How this section is analysed, and why"):
+            st.markdown(
+                "- Each statement is one five point agreement item, which "
+                "is ordinal. So each category is shown as its **whole "
+                "distribution** (By category tab), with the **median** next "
+                "to the mean (Sullivan and Artino 2013). Means of such items "
+                "are still reported, as is common and defensible (Norman "
+                "2010).\n"
+                "- The distributions are **diverging stacked bars** centred "
+                "on \"neither\" (Heiberger and Robbins 2014).\n"
+                "- With 21 participants each rating three of seven "
+                "categories, every category gets **about nine ratings**. "
+                "Differences are descriptive. Associations use **Spearman's "
+                "rho**, suited to ordinal ratings and small n, and are read "
+                "as tendencies.\n"
+                "- A category a participant came back to and asked more "
+                "about was asked again; the later answers replaced the "
+                "earlier ones here (the event log keeps both).")
+
+    # ── By category ──────────────────────────────────────────────
+    with t_cat:
+        st.markdown(
+            '<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;'
+            'color:#2C4B6E;margin:2px 0 10px;">' + "".join(
+                f'<span><span style="display:inline-block;width:12px;'
+                f'height:12px;border-radius:2px;background:{colour};'
+                f'margin-right:6px;vertical-align:-1px;"></span>{label}</span>'
+                for label, colour in zip(AGREE_LABELS.values(),
+                                         AGREE_COLOURS))
+            + '</div>', unsafe_allow_html=True)
+        for key, short, text_ in CAT_STATEMENTS:
+            likert_chart(fb, key, f"{short} · {text_}")
+
+        st.markdown("**The statements, per category**")
+        st.dataframe(
+            table[["category", "n", "correct", "correct_md", "find",
+                   "find_md", "rely", "rely_md"]],
+            width="stretch", hide_index=True,
+            column_config={
+                "category": "Category", "n": "Rated by",
+                "correct": st.column_config.NumberColumn("Correct",
+                                                         format="%.2f"),
+                "correct_md": st.column_config.NumberColumn("median",
+                                                            format="%.1f"),
+                "find": st.column_config.NumberColumn("Find", format="%.2f"),
+                "find_md": st.column_config.NumberColumn("median",
+                                                         format="%.1f"),
+                "rely": st.column_config.NumberColumn("Rely", format="%.2f"),
+                "rely_md": st.column_config.NumberColumn("median",
+                                                         format="%.1f"),
+            })
+        st.markdown("**Against the single answers in the same category**")
+        st.dataframe(
+            table[["category", "answers", "correct", "answer_correctness",
+                   "correct_gap", "rely", "answer_trust", "rely_gap",
+                   "frames_right_yes", "played_share"]],
+            width="stretch", hide_index=True,
+            column_config={
+                "category": "Category", "answers": "Answers",
+                "correct": st.column_config.NumberColumn("Correct",
+                                                         format="%.2f"),
+                "answer_correctness": st.column_config.NumberColumn(
+                    "Answer correctness", format="%.2f"),
+                "correct_gap": st.column_config.NumberColumn(
+                    "Gap", format="%+.2f",
+                    help="Correct minus the mean correctness of the "
+                         "category's answers. Positive: the category is "
+                         "remembered better than its answers were rated."),
+                "rely": st.column_config.NumberColumn("Rely", format="%.2f"),
+                "answer_trust": st.column_config.NumberColumn(
+                    "Answer trust", format="%.2f"),
+                "rely_gap": st.column_config.NumberColumn(
+                    "Gap", format="%+.2f",
+                    help="Rely minus the mean trust given to the "
+                         "category's answers."),
+                "frames_right_yes": st.column_config.NumberColumn(
+                    "Frame right %", format="%.0f"),
+                "played_share": st.column_config.NumberColumn(
+                    "Moment played %", format="%.0f"),
+            })
+        st.caption("All ratings 1 to 5. Frame right % is the share of "
+                   "answers whose frame was judged right; Moment played % "
+                   "the share where the participant played a moment.")
+
+    # ── RQ1: text and speech ─────────────────────────────────────
+    with t_rq1:
+        st.markdown("Does the mix of on-screen text and speech in a "
+                    "category go with how well it was judged? The measures "
+                    "come from the corpus: words on screen per key frame, "
+                    "and transcript words per minute.")
+        rq1 = table.sort_values("screen_words", ascending=False)
+        st.dataframe(
+            rq1[["category", "screen_words", "speech_wpm", "n", "correct",
+                 "find"]],
+            width="stretch", hide_index=True,
+            column_config={
+                "category": "Category",
+                "screen_words": st.column_config.NumberColumn(
+                    "Words on screen per frame", format="%.1f"),
+                "speech_wpm": st.column_config.NumberColumn(
+                    "Words spoken per minute", format="%.0f"),
+                "n": "Rated by",
+                "correct": st.column_config.NumberColumn("Correct",
+                                                         format="%.2f"),
+                "find": st.column_config.NumberColumn("Find", format="%.2f"),
+            })
+        if n_cats < MIN_CATEGORIES_FOR_RQ1:
+            need(f"The chart and correlations appear once at least "
+                 f"{MIN_CATEGORIES_FOR_RQ1} categories have been rated "
+                 f"({n_cats} so far). With fewer, a rank correlation is "
+                 f"meaningless.")
+        else:
+            corr = pd.DataFrame({
+                "": ["Words on screen", "Words spoken"],
+                "Correct": [rho_cell(table["screen_words"], table["correct"]),
+                            rho_cell(table["speech_wpm"], table["correct"])],
+                "Find": [rho_cell(table["screen_words"], table["find"]),
+                         rho_cell(table["speech_wpm"], table["find"])],
+            })
+            left, right = st.columns([3, 2])
+            with left:
+                # A dot plot rather than a scatter: one row per category,
+                # most text on screen at the top, so the trend reads down
+                # the rows and no label can sit on another.
+                long = table.melt(id_vars=["category", "screen_words"],
+                                  value_vars=["correct", "find"],
+                                  var_name="statement",
+                                  value_name="mean").dropna()
+                long["statement"] = long["statement"].str.capitalize()
+                long["row"] = long.apply(
+                    lambda r: f"{r['category']}  ({r['screen_words']:.0f} "
+                              f"words)", axis=1)
+                order = (long.drop_duplicates("row")
+                         .sort_values("screen_words", ascending=False)["row"]
+                         .tolist())
+                base = alt.Chart(long).encode(
+                    y=alt.Y("row:N", sort=order, title="Most text on screen "
+                            "at the top", axis=alt.Axis(labelLimit=320,
+                                                       labelFontSize=12)))
+                lines = base.mark_rule(color="#CBD9EA", strokeWidth=2).encode(
+                    x=alt.X("min(mean):Q", scale=alt.Scale(domain=[1, 5])),
+                    x2="max(mean):Q")
+                dots = base.mark_circle(size=150, opacity=1).encode(
+                    x=alt.X("mean:Q", title="Mean rating (1 to 5)",
+                            scale=alt.Scale(domain=[1, 5])),
+                    color=alt.Color("statement:N", title=None,
+                                    scale=alt.Scale(range=["#2563EB",
+                                                           "#0F9D73"]),
+                                    legend=alt.Legend(orient="top")),
+                    tooltip=["category", "statement",
+                             alt.Tooltip("mean:Q", format=".2f"),
+                             alt.Tooltip("screen_words:Q", format=".1f",
+                                         title="words on screen")])
+                st.altair_chart((lines + dots).properties(height=alt.Step(30)),
+                                width="stretch")
+            with right:
+                st.markdown("**Spearman's rho over the category means**")
+                st.dataframe(corr, width="stretch", hide_index=True)
+                st.caption("Positive with words on screen: categories with "
+                           "more text were judged better. With at most seven "
+                           "categories this is a tendency to report, not a "
+                           "test to pass.")
+
+    # ── RQ3: ratings against behaviour ───────────────────────────
+    with t_rq3:
+        st.markdown("Do the statements match what participants did? One "
+                    "point per participant and category.")
+        n_win = int(pair["cat_find"].notna().sum())
+        if n_win < MIN_WINDOWS_FOR_RQ3:
+            need(f"The charts appear once at least {MIN_WINDOWS_FOR_RQ3} "
+                 f"windows are answered ({n_win} so far).")
+        else:
+            # A little jitter, because ratings are whole numbers and nine
+            # people who all said 4 would otherwise be one dot. Fixed per
+            # participant and category, so the dots do not jump at every
+            # refresh of the page.
+            jit = pair.copy()
+            jit["jitter"] = [
+                ((zlib.crc32(f"{p}|{c}".encode()) % 1000) / 1000 - 0.5) * 0.3
+                for p, c in zip(jit["participant"], jit["category"])]
+            jit["fx"] = jit["cat_find"] + jit["jitter"]
+            jit["fy"] = jit["cat_rely"] + jit["jitter"]
+            left, right = st.columns(2)
+            with left:
+                st.markdown("**Find against moments actually played**")
+                st.caption("Spearman's rho: " + rho_cell(
+                    pair["cat_find"], pair["played_share"]))
+                st.altair_chart(alt.Chart(jit.dropna(subset=["cat_find"]))
+                    .mark_circle(size=70, opacity=0.65, color="#2563EB")
+                    .encode(
+                        x=alt.X("fx:Q", title="Find (1 to 5)",
+                                scale=alt.Scale(domain=[0.5, 5.5])),
+                        y=alt.Y("played_share:Q", title="Answers with a "
+                                "moment played (%)",
+                                scale=alt.Scale(domain=[0, 100])),
+                        tooltip=["participant", "category", "cat_find",
+                                 alt.Tooltip("played_share:Q",
+                                             format=".0f")])
+                    .properties(height=280), width="stretch")
+                st.caption("Agreeing the frames led to the right part, "
+                           "then never playing them, is a judgement made "
+                           "from the picture alone.")
+            with right:
+                st.markdown("**Rely against trust in the answers**")
+                st.caption("Spearman's rho: " + rho_cell(
+                    pair["cat_rely"], pair["trust"]))
+                st.altair_chart(alt.Chart(jit.dropna(subset=["cat_rely"]))
+                    .mark_circle(size=70, opacity=0.65, color="#0F9D73")
+                    .encode(
+                        x=alt.X("trust:Q", title="Mean trust in the "
+                                "answers (1 to 5)",
+                                scale=alt.Scale(domain=[0.5, 5.5])),
+                        y=alt.Y("fy:Q", title="Rely (1 to 5)",
+                                scale=alt.Scale(domain=[0.5, 5.5])),
+                        tooltip=["participant", "category", "cat_rely",
+                                 alt.Tooltip("trust:Q", format=".2f")])
+                    .properties(height=280), width="stretch")
+                odd = pair[(pair["trust"] >= 4) & (pair["cat_rely"] <= 2)]
+                st.caption(
+                    f"{len(odd)} window(s) trusted the answers (4 or more) "
+                    f"but would not rely on the system for that kind of "
+                    f"video (2 or less); worth reading their comments."
+                    if len(odd) else
+                    "No window trusted the answers but would not rely on "
+                    "the system for that kind of video.")
 
     # ── Order and short visits ───────────────────────────────────
-    st.markdown("##### 4 · Order effects and short visits")
-    left, right = st.columns([3, 2])
-    with left:
-        fb["position_label"] = fb["position"].apply(
-            lambda x: f"{int(x)}{'st' if x == 1 else 'nd' if x == 2 else 'rd' if x == 3 else 'th'}"
-            if pd.notna(x) else "?")
-        order = fb.groupby("position_label").agg(
-            windows=("category", "size"), Correct=("cat_correct", "mean"),
-            Find=("cat_find", "mean"), Rely=("cat_rely", "mean")
-        ).reset_index().rename(columns={"position_label": "position"})
-        st.dataframe(order, width="stretch", hide_index=True,
-                     column_config={k: st.column_config.NumberColumn(
-                         format="%.2f") for k in ("Correct", "Find", "Rely")})
-        st.caption("The counterbalancing puts every category first, second "
-                   "and third equally often, so the rows should look alike. "
-                   "A drift down the table suggests fatigue; up, learning.")
-    with right:
-        short = fb[fb["n_answers"] < SHORT_VISIT]
-        st.metric(f"Windows based on fewer than {SHORT_VISIT} answers",
-                  f"{len(short)} of {len(fb)}")
-        if len(short):
-            st.dataframe(short[["participant", "category", "n_answers"]],
-                         width="stretch", hide_index=True)
-        st.caption("Kept, not dropped: they are real judgements, but on "
-                   "little evidence, so report results with and without "
-                   "them.")
+    with t_order:
+        left, right = st.columns([3, 2])
+        with left:
+            st.markdown("**By the order the category came in**")
+            ordered = fb.copy()
+            ordered["position"] = ordered["position"].apply(
+                lambda x: {1: "1st", 2: "2nd", 3: "3rd"}.get(
+                    int(x), f"{int(x)}th") if pd.notna(x) else "?")
+            by_pos = ordered.groupby("position").agg(
+                windows=("category", "size"), Correct=("cat_correct", "mean"),
+                Find=("cat_find", "mean"), Rely=("cat_rely", "mean")
+            ).reset_index()
+            st.dataframe(by_pos, width="stretch", hide_index=True,
+                         column_config={k: st.column_config.NumberColumn(
+                             format="%.2f") for k in ("Correct", "Find",
+                                                      "Rely")})
+            st.caption("Every category comes first, second and third "
+                       "equally often, so the rows should look alike. A "
+                       "drift downwards suggests fatigue; upwards, "
+                       "learning.")
+        with right:
+            short = fb[fb["n_answers"] < SHORT_VISIT]
+            st.markdown(f"**Short visits** (fewer than {SHORT_VISIT} "
+                        f"answers)")
+            st.metric("Windows", f"{len(short)} of {len(fb)}")
+            if len(short):
+                st.dataframe(short[["participant", "category", "n_answers"]]
+                             .rename(columns={"n_answers": "answers"}),
+                             width="stretch", hide_index=True)
+            st.caption("Kept, not dropped: real judgements on little "
+                       "evidence. Report results with and without them.")
 
     # ── Comments ─────────────────────────────────────────────────
-    st.markdown("##### 5 · Comments")
-    texts = fb.copy()
-    for col in ("cat_positive", "cat_negative"):
-        texts[col] = texts[col].fillna("").astype(str).str.strip()
-    have = texts[(texts["cat_positive"] != "") | (texts["cat_negative"] != "")]
-    if have.empty:
-        st.caption("No comments yet. Both boxes are optional.")
-    else:
-        for cat, grp in have.groupby("category"):
-            pos = grp[grp["cat_positive"] != ""]
-            neg = grp[grp["cat_negative"] != ""]
-            with st.expander(f"{cat} · {len(pos)} worked well · {len(neg)} "
-                             f"to improve"):
-                a, b = st.columns(2)
-                with a:
-                    st.markdown("**What worked well**")
-                    for _, r in pos.iterrows():
-                        st.markdown(f"- {r['cat_positive']} "
-                                    f"<span style='color:#5B7699'>"
-                                    f"({r['participant']})</span>",
-                                    unsafe_allow_html=True)
-                with b:
-                    st.markdown("**What did not, or should improve**")
-                    for _, r in neg.iterrows():
-                        st.markdown(f"- {r['cat_negative']} "
-                                    f"<span style='color:#5B7699'>"
-                                    f"({r['participant']})</span>",
-                                    unsafe_allow_html=True)
+    with t_comments:
+        notes = fb[["category", "participant", "cat_positive",
+                    "cat_negative"]].copy()
+        for col in ("cat_positive", "cat_negative"):
+            notes[col] = notes[col].fillna("").astype(str).str.strip()
+        notes = notes[(notes["cat_positive"] != "")
+                      | (notes["cat_negative"] != "")]
+        if notes.empty:
+            need("No comments yet. Both boxes are optional.")
+        else:
+            st.dataframe(
+                notes.sort_values(["category", "participant"]),
+                width="stretch", hide_index=True,
+                column_config={
+                    "category": "Category", "participant": "Participant",
+                    "cat_positive": st.column_config.TextColumn(
+                        "What worked well", width="large"),
+                    "cat_negative": st.column_config.TextColumn(
+                        "What did not, or should improve", width="large"),
+                })
+            st.caption(f"{int((notes['cat_positive'] != '').sum())} "
+                       f"positive and "
+                       f"{int((notes['cat_negative'] != '').sum())} negative "
+                       f"comments.")
 
 
 @st.fragment(run_every="5s")
