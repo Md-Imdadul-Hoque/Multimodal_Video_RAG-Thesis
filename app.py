@@ -2914,6 +2914,11 @@ def _init_state():
     st.session_state.cat_answers = {}
     st.session_state.cat_videos = {}
     st.session_state.cat_feedback_done = []
+    # How many answers a category had when its feedback was last given, and
+    # the order in which categories were first given feedback. A category
+    # is asked again on leaving it only if answers were added since.
+    st.session_state.cat_feedback_at = {}
+    st.session_state.cat_feedback_pos = {}
     st.session_state.cat_feedback_for = ""
     st.session_state.cat_feedback_next = None
 
@@ -3694,13 +3699,26 @@ def _note_category_answer():
 
 
 def _awaiting_feedback(category: str) -> bool:
-    """True when a category has been used and not yet given feedback on."""
-    return bool(
-        category and category != "Uploaded"
-        and category not in st.session_state.get("cat_feedback_done", [])
-        and st.session_state.get("cat_answers", {}).get(category, 0)
-        >= CAT_FEEDBACK_MIN_ANSWERS
-    )
+    """True when a category has answers its feedback does not yet cover.
+
+    That is a category never given feedback, or one the participant came
+    back to and asked more questions in since. The second time, the new
+    answers replace the earlier ones in the database (the event mirror
+    keeps both), and the category keeps the position it was first given.
+    """
+    if not category or category == "Uploaded":
+        return False
+    answers = st.session_state.get("cat_answers", {}).get(category, 0)
+    if answers < CAT_FEEDBACK_MIN_ANSWERS:
+        return False
+    given_at = st.session_state.get("cat_feedback_at", {}).get(category)
+    return given_at is None or answers > given_at
+
+
+def _categories_explored() -> list:
+    """Categories the participant has asked at least one answer in."""
+    return [c for c, n in st.session_state.get("cat_answers", {}).items()
+            if n >= CAT_FEEDBACK_MIN_ANSWERS]
 
 
 def _open_category_feedback(category: str, next_step=None):
@@ -3772,6 +3790,11 @@ def _finish_category_feedback():
     cat = st.session_state.get("cat_feedback_for") or ""
     if cat and cat not in done:
         done.append(cat)
+    if cat:
+        st.session_state.setdefault("cat_feedback_at", {})[cat] = (
+            st.session_state.get("cat_answers", {}).get(cat, 0))
+        positions = st.session_state.setdefault("cat_feedback_pos", {})
+        positions.setdefault(cat, len(positions) + 1)
     next_step = st.session_state.get("cat_feedback_next") or {}
     st.session_state.cat_feedback_for = ""
     st.session_state.cat_feedback_next = None
@@ -3802,12 +3825,17 @@ def _category_feedback_dialog():
     style = category_style(cat)
     items = _category_feedback_items(cat)
     slug = category_slug(cat)
+    again = cat in st.session_state.get("cat_feedback_at", {})
+    lead = (f'You are leaving the <b>{html.escape(cat)}</b> videos again. '
+            f'You asked more questions this time, so please answer the three '
+            f'questions once more. Your new answers replace the earlier ones.'
+            if again else
+            f'You are leaving the <b>{html.escape(cat)}</b> videos. Three '
+            f'quick questions about this video category. Please answer them.')
     st.markdown(
         f'<div class="catfb-chip">{_icon(style["icon"])} '
         f'{html.escape(cat)}</div>'
-        f'<div class="catfb-lead">You are leaving the '
-        f'<b>{html.escape(cat)}</b> videos. Three quick questions about this '
-        f'video category. Please answer them.</div>',
+        f'<div class="catfb-lead">{lead}</div>',
         unsafe_allow_html=True,
     )
     with st.form(f"catfb_form_{slug}", clear_on_submit=False, border=False):
@@ -3827,8 +3855,8 @@ def _category_feedback_dialog():
                 session_id=st.session_state.study_session_id,
                 participant=st.session_state.study_participant,
                 category=cat,
-                position=len(st.session_state.get(
-                    "cat_feedback_done", [])) + 1,
+                position=st.session_state.get("cat_feedback_pos", {}).get(
+                    cat, len(st.session_state.get("cat_feedback_pos", {})) + 1),
                 n_answers=st.session_state.get(
                     "cat_answers", {}).get(cat, 0),
                 n_videos=len(st.session_state.get(
@@ -5396,9 +5424,10 @@ def _progress_html() -> str:
                     f'</span>')
 
     rated_txt = f"{rated} {'answer' if rated == 1 else 'answers'} rated"
-    if len(done) >= planned:
-        text = (f"<b>All {planned} categories done</b> · you can finish "
-                f"the session")
+    explored = _categories_explored()
+    if len(explored) >= planned:
+        text = (f"<b>{len(explored)} categories explored</b> · finish, or "
+                f"explore more")
     elif not used:
         text = f"<b>Category 1 of {planned}</b> · open a video to start"
     elif current in done or not current:
@@ -5414,19 +5443,19 @@ def _progress_html() -> str:
 def _render_finish_bar():
     """The way out, in plain sight, once every planned category is done.
 
-    The progress line says "you can finish the session", and the only
-    Finish buttons were in the sidebar and under a rated answer. This puts
-    one directly under the step heading, in both views.
+    It appears once three categories have answers, while the participant
+    is still in the third, and stays for any further categories they
+    explore. Pressing it asks for any category still owed feedback first.
     """
-    done = set(st.session_state.get("cat_feedback_done", []))
-    if len(done) < STUDY_CATEGORIES_PER_PARTICIPANT:
+    explored = _categories_explored()
+    if len(explored) < STUDY_CATEGORIES_PER_PARTICIPANT:
         return
     with st.container(horizontal=True, key="finish_bar",
                       vertical_alignment="center"):
         st.markdown(
-            f'<div class="finish-text">{_icon("task_alt")} <b>All '
-            f'{STUDY_CATEGORIES_PER_PARTICIPANT} categories are done.</b> '
-            f'When you are ready, finish the session and answer a few last '
+            f'<div class="finish-text">{_icon("task_alt")} <b>You have '
+            f'explored {len(explored)} categories.</b> You can explore more '
+            f'if you like, or finish the session and answer a few last '
             f'questions.</div>', unsafe_allow_html=True)
         if st.button("Finish session :material/arrow_forward:",
                      key="finish_bar_btn", type="primary", width="content"):
