@@ -32,6 +32,9 @@ from scipy import stats
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from utils.background_questions import (  # noqa: E402
+    BACKGROUND_QUESTIONS, GENDER_OPTIONS, VIDEO_TYPE_OPTIONS)
+
 DB = os.path.join("study_logs", "study.db")
 
 # The counterbalancing table in the study script plans for twenty-one,
@@ -197,6 +200,25 @@ def rho_cell(x, y) -> str:
 MIN_CATEGORIES_FOR_RQ1 = 4
 MIN_WINDOWS_FOR_RQ3 = 6
 TARGET_WINDOWS = TARGET_PARTICIPANTS * 3
+
+
+# Short names for the six background questions, used as column headers.
+# The full wording is in each header's tooltip.
+BG_SHORT = {
+    "video_freq": "Watches videos",
+    "video_types": "Kinds of video",
+    "video_sources": "Where",
+    "find_habit": "Finding a detail",
+    "ai_freq": "Uses AI",
+    "ai_trust": "Trusts AI",
+}
+
+# The kinds of video a participant can say they watch, each matched to the
+# corpus category it stands for. The first seven options are the seven
+# categories in the same order, which is what the comment on
+# VIDEO_TYPE_OPTIONS in utils/background_questions.py requires.
+WATCH_TO_CATEGORY = dict(zip(VIDEO_TYPE_OPTIONS[:len(CATEGORIES)],
+                             CATEGORIES))
 
 
 def need(text: str):
@@ -662,6 +684,223 @@ def category_feedback_section(answers: pd.DataFrame):
                        f"comments.")
 
 
+def option_chart(answers: pd.Series, options: list, many: bool):
+    """How many participants chose each option, every option shown.
+
+    An option nobody chose is drawn as an empty row rather than left out,
+    because "no one watches sports" is a finding and a missing row hides
+    it. For a question with several answers a participant counts once
+    under each pick, so the bars add up to more than the people asked.
+    """
+    answered = answers.dropna()
+    answered = answered[answered.astype(str).str.strip() != ""]
+    counts = {}
+    for value in answered:
+        for pick in (str(value).split("; ") if many else [str(value)]):
+            counts[pick] = counts.get(pick, 0) + 1
+    # Anything recorded under an earlier wording goes last, not lost.
+    order = list(options) + [o for o in counts if o not in options]
+    df = pd.DataFrame({"option": order,
+                       "n": [counts.get(o, 0) for o in order]})
+    n = len(answered)
+    base = alt.Chart(df).encode(
+        y=alt.Y("option:N", sort=order, title=None,
+                axis=alt.Axis(labelLimit=340, labelOverlap=False,
+                              labelFontSize=11)))
+    bars = base.mark_bar(color=ACCENT, cornerRadiusEnd=2).encode(
+        x=alt.X("n:Q", title="participants",
+                scale=alt.Scale(domain=[0, max(1, n)]),
+                # Whole people only: left to itself the axis puts ticks at
+                # halves and prints each count twice.
+                axis=alt.Axis(values=list(range(0, max(1, n) + 1,
+                                                max(1, -(-n // 8)))),
+                              format="d")),
+        tooltip=[alt.Tooltip("option:N", title="Answer"),
+                 alt.Tooltip("n:Q", title="Participants")])
+    labels = base.mark_text(align="left", dx=4, fontSize=11,
+                            color="#2C4B6E").encode(x="n:Q", text="n:Q")
+    st.altair_chart((bars + labels).properties(height=alt.Step(22)),
+                    width="stretch")
+    return n
+
+
+def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
+    """Who took part: the intake, the six background answers, and what
+    the background says about the ratings."""
+    st.subheader("Participants and background")
+    st.caption("The intake (code, age, gender, consent) and the six quick "
+               "questions asked before the session.")
+    if people.empty:
+        need("No one has completed the intake yet.")
+        return
+    bg = read("SELECT * FROM v_background")
+    if bg.empty:
+        bg = pd.DataFrame(columns=["participant"] + list(BG_SHORT))
+    texts = {k: q for k, q, _, _, _ in BACKGROUND_QUESTIONS}
+
+    t_who, t_answers, t_glance, t_against = st.tabs([
+        "Who took part", "Background answers", "Background at a glance",
+        "Background and ratings"])
+
+    # ── The intake ───────────────────────────────────────────────
+    with t_who:
+        ages = pd.to_numeric(people["age"], errors="coerce").dropna()
+        finished = int((people["finished"] == "yes").sum())
+        m = st.columns(4)
+        m[0].metric("Participants", f"{len(people)} of {TARGET_PARTICIPANTS}")
+        m[1].metric("Age, median", f"{ages.median():.0f}" if len(ages)
+                    else "—",
+                    help=(f"Range {ages.min():.0f} to {ages.max():.0f}, "
+                          f"mean {ages.mean():.1f}.") if len(ages) else None)
+        m[2].metric("Background answered",
+                    f"{bg['participant'].nunique()} of {len(people)}")
+        m[3].metric("Sessions finished", f"{finished} of {len(people)}",
+                    help="Reached the closing questionnaire and ended the "
+                         "session.")
+        gender = people["gender"].fillna("Not recorded").value_counts()
+        st.markdown(
+            "**Gender** &nbsp; " + " &nbsp;·&nbsp; ".join(
+                f"{g} {int(gender.get(g, 0))}" for g in GENDER_OPTIONS)
+            + (f" &nbsp;·&nbsp; Not recorded {int(gender['Not recorded'])}"
+               if "Not recorded" in gender else ""))
+        st.dataframe(people, width="stretch", hide_index=True)
+
+    # ── One row per participant, the six answers in full ─────────
+    with t_answers:
+        table = people[["participant", "age", "gender"]].merge(
+            bg, on="participant", how="left")
+        keys = [k for k in BG_SHORT if k in table]
+        st.dataframe(
+            table[["participant", "age", "gender"] + keys],
+            width="stretch", hide_index=True,
+            # The two questions with several answers get the room to show
+            # them; the rest are one short phrase each.
+            column_config={k: st.column_config.TextColumn(
+                BG_SHORT[k], help=texts.get(k, ""),
+                width="large" if k in ("video_types", "video_sources")
+                else None) for k in keys})
+        st.caption("Hover a header for the full question. The two questions "
+                   "with several answers hold the picks joined by a "
+                   "semicolon. A blank means the participant was not asked "
+                   "it: the earliest pilot sessions ran a version without "
+                   "the questions about kinds of video and where.")
+
+    # ── Each question as counts ───────────────────────────────────
+    with t_glance:
+        if bg.empty:
+            need("No background answers yet.")
+        else:
+            for row in range(0, len(BACKGROUND_QUESTIONS), 2):
+                cols = st.columns(2, gap="large")
+                for col, (key, text, options, _, kind) in zip(
+                        cols, BACKGROUND_QUESTIONS[row:row + 2]):
+                    with col:
+                        st.markdown(f"**{text}**")
+                        if key not in bg:
+                            st.caption("Not in this database.")
+                            continue
+                        n = option_chart(bg[key], options, kind == "many")
+                        st.caption(f"{n} answered" + (
+                            " · several answers allowed, so the bars add "
+                            "up to more" if kind == "many" else ""))
+
+    # ── What the background says about the ratings ───────────────
+    with t_against:
+        st.markdown("##### 1 · Did people rate the kinds of video they "
+                    "already watch differently?")
+        st.caption("Each category a participant explored, split by whether "
+                   "they had said they watch that kind of video regularly. "
+                   "If the two rows differ a lot, a category's score says as "
+                   "much about who saw it as about the system.")
+        watched = {}
+        for _, r in bg.dropna(subset=["video_types"]).iterrows():
+            picks = str(r["video_types"]).split("; ")
+            watched[r["participant"]] = {WATCH_TO_CATEGORY[p] for p in picks
+                                         if p in WATCH_TO_CATEGORY}
+
+        def familiar(row):
+            if row["participant"] not in watched:
+                return None
+            return ("Watches this kind" if row["category"] in
+                    watched[row["participant"]] else "Does not")
+
+        fb = read("SELECT * FROM v_category_feedback")
+        groups = ["Watches this kind", "Does not"]
+        out = pd.DataFrame({"group": groups})
+        if not fb.empty:
+            fb["group"] = fb.apply(familiar, axis=1)
+            for key, short, _ in CAT_STATEMENTS:
+                fb[key] = pd.to_numeric(fb[key], errors="coerce")
+            g = fb.dropna(subset=["group"]).groupby("group").agg(
+                windows=("category", "size"),
+                **{short: (key, "mean") for key, short, _ in CAT_STATEMENTS})
+            out = out.merge(g.reset_index(), on="group", how="left")
+        if not answers.empty:
+            a = answers.copy()
+            a["group"] = a.apply(familiar, axis=1)
+            g = a.dropna(subset=["group"]).groupby("group").agg(
+                answers=("question", "size"),
+                correctness=("correctness", "mean"),
+                trust=("trust", "mean"))
+            out = out.merge(g.reset_index(), on="group", how="left")
+        if "windows" not in out or out["windows"].isna().all():
+            need("Waiting for category feedback from participants who "
+                 "answered the question about kinds of video.")
+        else:
+            fmt = st.column_config.NumberColumn
+            st.dataframe(out, width="stretch", hide_index=True, column_config={
+                "group": st.column_config.TextColumn("Category explored"),
+                "windows": fmt("Windows", format="%d"),
+                "Correct": fmt(format="%.2f"),
+                "Find": fmt(format="%.2f"),
+                "Rely": fmt(format="%.2f"),
+                "answers": fmt("Answers", format="%d"),
+                "correctness": fmt("Answer correctness", format="%.2f"),
+                "trust": fmt("Answer trust", format="%.2f")})
+            st.caption("Correct, Find and Rely come from the category "
+                       "windows, Answer correctness and trust from the "
+                       "ratings after each answer, all 1 to 5. Only "
+                       "participants who answered the question about kinds "
+                       "of video are counted.")
+
+        st.markdown("##### 2 · Trust in AI in general, against trust in "
+                    "these answers")
+        st.caption("A mean trust of 3.5 means little on its own. Against a "
+                   "participant's general trust in AI assistants it says "
+                   "whether this system was trusted more or less than AI "
+                   "usually is.")
+        if "ai_trust" not in bg or bg["ai_trust"].dropna().empty:
+            need("No answers to the general trust question yet.")
+        else:
+            base = bg[["participant", "ai_trust"]].copy()
+            base["general"] = pd.to_numeric(
+                base["ai_trust"].astype(str).str.extract(r"^(\d)")[0],
+                errors="coerce")
+            base = base.merge(people[["participant", "mean_trust"]],
+                              on="participant", how="left")
+            base["difference"] = base["mean_trust"] - base["general"]
+            st.dataframe(
+                base[["participant", "general", "mean_trust", "difference"]],
+                width="stretch", hide_index=True, column_config={
+                    "general": st.column_config.NumberColumn(
+                        "Trust in AI in general", format="%d",
+                        help=texts.get("ai_trust", "")),
+                    "mean_trust": st.column_config.NumberColumn(
+                        "Mean trust in the answers", format="%.2f",
+                        help="The trust rating after each answer, 1 to 5, "
+                             "averaged per participant."),
+                    "difference": st.column_config.NumberColumn(
+                        "Difference", format="%+.2f",
+                        help="Positive: the answers were trusted more than "
+                             "AI in general.")})
+            both = base.dropna(subset=["general", "mean_trust"])
+            if len(both):
+                st.caption(f"Over {len(both)} participant(s) the answers "
+                           f"were trusted {both['difference'].mean():+.2f} "
+                           "points against general trust in AI. Both are "
+                           "1 to 5.")
+
+
 @st.fragment(run_every="5s")
 def dashboard():
     answers = read("SELECT * FROM v_answers ORDER BY asked_at DESC")
@@ -869,11 +1108,8 @@ def dashboard():
     st.divider()
 
     # ── Who took part ────────────────────────────────────────────
-    st.subheader("Participants")
-    if people.empty:
-        st.caption("No one has completed the intake yet.")
-    else:
-        st.dataframe(people, width="stretch", hide_index=True)
+    participants_section(people, answers)
+    st.divider()
 
     # ── Every answer, newest first ───────────────────────────────
     st.subheader("Answers, newest first")
