@@ -3669,20 +3669,16 @@ CATEGORY_FEEDBACK_STATEMENTS = [
     ("cat_rely", "For videos like these, I would ask the system instead of "
                  "watching the whole video."),
 ]
-# (key, question, example shown in the empty box). The examples name the
-# things that can go right or wrong with any kind of video (speech, text on
-# screen, the frames, speed, refusals), so a participant has a start
-# without the box suggesting one answer. They vanish as soon as typing
-# starts, and "optional" moved into the question so it is still said.
+# (key, question, example shown in the empty box). One short example
+# each, true of any kind of video, so a participant has a start without a
+# list to pick from. It vanishes as soon as typing starts, and "optional"
+# moved into the question so it is still said.
 CATEGORY_FEEDBACK_OPEN = [
     ("cat_positive", "What worked well with these videos? (optional)",
-     "For example: the answers matched what was said or shown on screen, "
-     "the frames jumped to the right moment, the answers came quickly."),
+     "For example: the frame took me straight to the right moment."),
     ("cat_negative", "What did not work well, or should be improved? "
                      "(optional)",
-     "For example: an answer missed or got a detail wrong, a frame showed "
-     "the wrong moment, an answer was too long, or it said it could not "
-     "answer although the video showed it."),
+     "For example: an answer missed a detail that was in the video."),
 ]
 
 
