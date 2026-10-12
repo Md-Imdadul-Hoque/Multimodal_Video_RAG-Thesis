@@ -3673,15 +3673,20 @@ def _ask_ueq(items):
     """
     picked = {}
     for key, left, right in items:
-        c1, c2, c3 = st.columns([1.6, 2.6, 2.8], vertical_alignment="center")
+        # The circles take the widest column, so the seven fit even on a
+        # laptop, and the two words get equal room either side of them.
+        c1, c2, c3 = st.columns([1.5, 3.2, 1.5], vertical_alignment="center")
         with c1:
             st.markdown(f'<div class="ueq-pole ueq-left">{left}</div>',
                         unsafe_allow_html=True)
         with c2:
+            # Stretched, so the seven circles spread across the column and
+            # each word sits beside its end of the row; sized to their
+            # content they bunched at the left, far from the right word.
             picked[key] = st.radio(
                 f"{left} or {right}", UEQ_SCALE, index=None,
                 horizontal=True, key=f"ueq_{key}",
-                label_visibility="collapsed",
+                label_visibility="collapsed", width="stretch",
             )
         with c3:
             st.markdown(f'<div class="ueq-pole ueq-right">{right}</div>',
@@ -5366,9 +5371,17 @@ def _render_answer_section():
         #
         # Three columns when the system abstained, because there is no
         # frame to judge and an empty fourth column would leave the
-        # scales bunched to the left.
+        # scales bunched to the left. Five when two or more frames were
+        # shown: the duplicates question takes a column of its own beside
+        # the frame question, rather than a second line under it that
+        # broke the one row the ratings are read as.
         given = {}
-        widths = [1, 1, 1, 1.3] if frames_shown else [1, 1, 1]
+        if several_frames:
+            widths = [1, 1, 1, 1.35, 0.95]
+        elif frames_shown:
+            widths = [1, 1, 1, 1.3]
+        else:
+            widths = [1, 1, 1]
         rate_cols = st.columns(widths, gap="medium")
         for (key, question, anchors), col in zip(RATING_ITEMS, rate_cols):
             with col:
@@ -5400,17 +5413,18 @@ def _render_answer_section():
                     disabled=saved,
                 )
                 st.caption(frame_help)
-                if several_frames:
-                    duplicates = st.radio(
-                        DUPLICATE_RATING_QUESTION,
-                        options=DUPLICATE_RATING_OPTIONS,
-                        index=None,
-                        horizontal=True,
-                        help=DUPLICATE_RATING_HELP,
-                        key=f"rate_dupes_{n}",
-                        disabled=saved,
-                    )
-                    st.caption(DUPLICATE_RATING_HELP)
+        if several_frames:
+            with rate_cols[4]:
+                duplicates = st.radio(
+                    DUPLICATE_RATING_QUESTION,
+                    options=DUPLICATE_RATING_OPTIONS,
+                    index=None,
+                    horizontal=True,
+                    help=DUPLICATE_RATING_HELP,
+                    key=f"rate_dupes_{n}",
+                    disabled=saved,
+                )
+                st.caption(DUPLICATE_RATING_HELP)
 
         complete = (
             all(given[k] is not None for k, _, _ in RATING_ITEMS)
