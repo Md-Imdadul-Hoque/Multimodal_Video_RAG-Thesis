@@ -2421,6 +2421,18 @@ summary:focus-visible {{
     color: {INK_BODY};
     margin: 0 0 18px;
 }}
+/* Sub-heading for the two blocks of word pairs in part 2: a small accent
+   label with a rule under it, so the switch between blocks is seen. */
+.closing-sub {{
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: {ACCENT};
+    border-bottom: 1px solid {LINE};
+    padding-bottom: 4px;
+    margin: 4px 0 8px;
+}}
 .closing-q {{
     font-size: 16px;
     font-weight: 600;
@@ -3736,11 +3748,19 @@ def _render_closing_page():
                         f'<div class="closing-instr">For each pair, click '
                         f'the circle closest to the word that fits better. '
                         f'The middle circle means neither.</div>'
+                        f'<div class="closing-sub">A · Using the system</div>'
                         f'<div class="closing-q">{UEQ_INTRO}</div>',
                         unsafe_allow_html=True)
             picked.update(_ask_ueq(UEQ_ITEMS))
-            st.markdown(f'<div class="closing-q" style="margin-top:18px;">'
-                        f'{TRUST_INTRO}</div>', unsafe_allow_html=True)
+            # Two questionnaires share this part, the UEQ-S about the system
+            # as a tool and the trust scale about its answers. Each gets a
+            # sub-heading, because one run of twelve word pairs read as a
+            # single list, and the switch from "the system" to "its
+            # information" went unnoticed.
+            st.markdown(f'<div class="closing-sub" style="margin-top:22px;">'
+                        f"B · The system's answers</div>"
+                        f'<div class="closing-q">{TRUST_INTRO}</div>',
+                        unsafe_allow_html=True)
             picked.update(_ask_ueq(TRUST_ITEMS))
             submitted = st.form_submit_button("Continue", type="primary",
                                               width="stretch")
