@@ -280,12 +280,14 @@ def report_by_category(rows):
 
 
 # Worded the same in every category: the answers were right, the frames
-# led to the right place, and would rely on the system for this kind of
-# video.
+# led to the right place, would rely on the system for this kind of video,
+# and would use it to find a specific part or piece of information in a
+# video. Use was added in October 2026, so earlier windows have none.
 CATFB_ITEMS = [
     ("cat_correct", "Correct"),
     ("cat_find", "Find"),
     ("cat_rely", "Rely"),
+    ("cat_use", "Use"),
 ]
 
 
@@ -308,7 +310,7 @@ def report_category_feedback(catfb, rows):
     print(f"{'Category':<22}{'n':>3}{header}")
     for cat in sorted(groups):
         g = groups[cat]
-        cells = "".join(f"{fmt(mean([f[k] for f in g])):>9}"
+        cells = "".join(f"{fmt(mean([f.get(k) for f in g])):>9}"
                         for k, _ in CATFB_ITEMS)
         print(f"{cat[:21]:<22}{len(g):>3}{cells}")
     per_answer = defaultdict(list)

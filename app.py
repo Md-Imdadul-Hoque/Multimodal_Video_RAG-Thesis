@@ -3599,7 +3599,7 @@ def _render_closing_page():
 # only once at the end, when three categories have run together, and for
 # the items to come from the research questions.
 #
-# Three statements and two optional boxes, in a window over the page like
+# Four statements and two optional boxes, in a window over the page like
 # the reminder to rate. The statements are worded the same in every
 # category. They were first written per category; the supervisor said one
 # wording for all is fine too, and identical items make the categories
@@ -3614,6 +3614,14 @@ def _render_closing_page():
 #   cat_rely     RQ3 usefulness and trust. Would they ask the system rather
 #                than watch, for this kind of video. Trust measured as
 #                reliance (Lee and See 2004).
+#   cat_use      RQ3 usefulness for looking something up. Would they use
+#                the system to find one specific part or piece of
+#                information in a video. Added at the supervisor's request
+#                (8 October 2026), who sees it as different from cat_rely:
+#                rely is about asking instead of watching, this is about
+#                going to a video for one particular thing, for example
+#                coming back a week later for a detail that was forgotten.
+#                The wording is the author's.
 #
 # The two open boxes ask for the good and the bad separately, on the
 # supervisor's advice: one box for both tends to get one or the other.
@@ -3636,6 +3644,8 @@ CATEGORY_FEEDBACK_STATEMENTS = [
     ("cat_find", "The frames shown took me to the right part of the video."),
     ("cat_rely", "For videos like these, I would ask the system instead of "
                  "watching the whole video."),
+    ("cat_use", "To find a specific part or information of a video, I "
+                "would use this system."),
 ]
 # (key, question, example shown in the empty box). One short example
 # each, true of any kind of video, so a participant has a start without a
@@ -3802,10 +3812,10 @@ def _category_feedback_dialog():
     slug = category_slug(cat)
     again = cat in st.session_state.get("cat_feedback_at", {})
     lead = (f'You are leaving the <b>{html.escape(cat)}</b> videos again. '
-            f'You asked more questions this time, so please answer the three '
+            f'You asked more questions this time, so please answer the four '
             f'questions once more. Your new answers replace the earlier ones.'
             if again else
-            f'You are leaving the <b>{html.escape(cat)}</b> videos. Three '
+            f'You are leaving the <b>{html.escape(cat)}</b> videos. Four '
             f'quick questions about this video category. Please answer them.')
     st.markdown(
         f'<div class="catfb-chip">{_icon(style["icon"])} '

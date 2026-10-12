@@ -48,7 +48,7 @@ CATEGORIES = ["Lessons and lectures", "Sports",
               "Product review", "Talks and interviews", "How-to guides",
               "Documentary and News", "Vlog and influencer"]
 
-# The three statements of the window a participant answers when leaving a
+# The four statements of the window a participant answers when leaving a
 # category, in the order asked, with the short name used on this page.
 CAT_STATEMENTS = [
     ("cat_correct", "Correct",
@@ -58,6 +58,8 @@ CAT_STATEMENTS = [
     ("cat_rely", "Rely",
      "For videos like these, I would ask the system instead of watching "
      "the whole video."),
+    ("cat_use", "Use",
+     "To find a specific part or information of a video, I would use this system."),
 ]
 AGREE_LABELS = {1: "1 Strongly disagree", 2: "2 Disagree", 3: "3 Neither",
                 4: "4 Agree", 5: "5 Strongly agree"}
@@ -288,7 +290,7 @@ def category_feedback_section(answers: pd.DataFrame):
     until then a tab says what it is waiting for.
     """
     st.subheader("Category feedback")
-    st.caption("The three statements and two comment boxes a participant "
+    st.caption("The four statements and two comment boxes a participant "
                "answers when leaving a category they asked questions in.")
     fb = read("SELECT * FROM v_category_feedback")
     if fb.empty:
@@ -296,6 +298,11 @@ def category_feedback_section(answers: pd.DataFrame):
              "leaves a category they asked questions in.")
         return
     for key, _, _ in CAT_STATEMENTS:
+        # Use was added later. Until the app has opened the database
+        # once since, the view has no such column, and windows answered
+        # before it existed have none to give.
+        if key not in fb:
+            fb[key] = pd.NA
         fb[key] = pd.to_numeric(fb[key], errors="coerce")
 
     # Everything below works from these three frames.
@@ -309,6 +316,7 @@ def category_feedback_section(answers: pd.DataFrame):
         correct=("cat_correct", "mean"), correct_md=("cat_correct", "median"),
         find=("cat_find", "mean"), find_md=("cat_find", "median"),
         rely=("cat_rely", "mean"), rely_md=("cat_rely", "median"),
+        use=("cat_use", "mean"), use_md=("cat_use", "median"),
     ).reset_index()
     per_ans = ans.groupby("category").agg(
         answers=("question", "size"),
@@ -336,7 +344,7 @@ def category_feedback_section(answers: pd.DataFrame):
 
     # ── Overview ─────────────────────────────────────────────────
     with t_over:
-        m = st.columns(6)
+        m = st.columns(3 + len(CAT_STATEMENTS))
         m[0].metric("Windows answered", f"{len(fb)} of {TARGET_WINDOWS}",
                     help=f"{TARGET_PARTICIPANTS} participants times three "
                          f"categories.")
@@ -350,7 +358,7 @@ def category_feedback_section(answers: pd.DataFrame):
         st.progress(min(1.0, len(fb) / TARGET_WINDOWS),
                     text=f"{len(fb)} of {TARGET_WINDOWS} windows")
 
-        # Every category, rated or not, against the three statements: the
+        # Every category, rated or not, against the four statements: the
         # whole comparison on one screen, with how many rated each.
         grid = []
         for cat in CATEGORIES:
@@ -392,7 +400,7 @@ def category_feedback_section(answers: pd.DataFrame):
             st.altair_chart((heat + text).properties(height=alt.Step(34)),
                             width="stretch")
         with right:
-            st.markdown("**What the three statements ask**")
+            st.markdown("**What the four statements ask**")
             for key, short, text_ in CAT_STATEMENTS:
                 st.markdown(f"- **{short}** · {text_}")
             st.caption("1 strongly disagree to 5 strongly agree. A dash is "
@@ -434,7 +442,7 @@ def category_feedback_section(answers: pd.DataFrame):
         st.markdown("**The statements, per category**")
         st.dataframe(
             table[["category", "n", "correct", "correct_md", "find",
-                   "find_md", "rely", "rely_md"]],
+                   "find_md", "rely", "rely_md", "use", "use_md"]],
             width="stretch", hide_index=True,
             column_config={
                 "category": "Category", "n": "Rated by",
@@ -448,6 +456,9 @@ def category_feedback_section(answers: pd.DataFrame):
                 "rely": st.column_config.NumberColumn("Rely", format="%.2f"),
                 "rely_md": st.column_config.NumberColumn("median",
                                                          format="%.1f"),
+                "use": st.column_config.NumberColumn("Use", format="%.2f"),
+                "use_md": st.column_config.NumberColumn("median",
+                                                        format="%.1f"),
             })
         st.markdown("**Against the single answers in the same category**")
         st.dataframe(
@@ -634,13 +645,12 @@ def category_feedback_section(answers: pd.DataFrame):
                 lambda x: {1: "1st", 2: "2nd", 3: "3rd"}.get(
                     int(x), f"{int(x)}th") if pd.notna(x) else "?")
             by_pos = ordered.groupby("position").agg(
-                windows=("category", "size"), Correct=("cat_correct", "mean"),
-                Find=("cat_find", "mean"), Rely=("cat_rely", "mean")
+                windows=("category", "size"),
+                **{short: (key, "mean") for key, short, _ in CAT_STATEMENTS}
             ).reset_index()
             st.dataframe(by_pos, width="stretch", hide_index=True,
-                         column_config={k: st.column_config.NumberColumn(
-                             format="%.2f") for k in ("Correct", "Find",
-                                                      "Rely")})
+                         column_config={short: st.column_config.NumberColumn(
+                             format="%.2f") for _, short, _ in CAT_STATEMENTS})
             st.caption("Every category comes first, second and third "
                        "equally often, so the rows should look alike. A "
                        "drift downwards suggests fatigue; upwards, "
@@ -830,6 +840,8 @@ def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
         if not fb.empty:
             fb["group"] = fb.apply(familiar, axis=1)
             for key, short, _ in CAT_STATEMENTS:
+                if key not in fb:
+                    fb[key] = pd.NA
                 fb[key] = pd.to_numeric(fb[key], errors="coerce")
             g = fb.dropna(subset=["group"]).groupby("group").agg(
                 windows=("category", "size"),
@@ -854,10 +866,11 @@ def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
                 "Correct": fmt(format="%.2f"),
                 "Find": fmt(format="%.2f"),
                 "Rely": fmt(format="%.2f"),
+                "Use": fmt(format="%.2f"),
                 "answers": fmt("Answers", format="%d"),
                 "correctness": fmt("Answer correctness", format="%.2f"),
                 "trust": fmt("Answer trust", format="%.2f")})
-            st.caption("Correct, Find and Rely come from the category "
+            st.caption("Correct, Find, Rely and Use come from the category "
                        "windows, Answer correctness and trust from the "
                        "ratings after each answer, all 1 to 5. Only "
                        "participants who answered the question about kinds "

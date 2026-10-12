@@ -310,11 +310,13 @@ FROM (
 -- One row per participant per category they gave feedback on, items as
 -- columns. position says whether the category came first, second or third
 -- in the session, which is what an order effect would be checked against.
--- The three statements are worded the same in every category, so they can
+-- The four statements are worded the same in every category, so they can
 -- be compared across categories: the answers were right (cat_correct), the
--- frames led to the right place (cat_find), and they would rely on the
--- system for this kind of video (cat_rely). Two optional boxes ask what
--- worked well (cat_positive) and what did not (cat_negative).
+-- frames led to the right place (cat_find), they would rely on the system
+-- for this kind of video (cat_rely), and they would use it to find a
+-- specific part or piece of information in a video (cat_use, added in
+-- October 2026, so empty for windows answered before). Two optional boxes
+-- ask what worked well (cat_positive) and what did not (cat_negative).
 DROP VIEW IF EXISTS v_category_feedback;
 CREATE VIEW v_category_feedback AS
 SELECT
@@ -326,6 +328,7 @@ SELECT
     MAX(CASE WHEN question_key = 'cat_correct' THEN CAST(answer AS INTEGER) END) AS cat_correct,
     MAX(CASE WHEN question_key = 'cat_find'    THEN CAST(answer AS INTEGER) END) AS cat_find,
     MAX(CASE WHEN question_key = 'cat_rely'    THEN CAST(answer AS INTEGER) END) AS cat_rely,
+    MAX(CASE WHEN question_key = 'cat_use'     THEN CAST(answer AS INTEGER) END) AS cat_use,
     MAX(CASE WHEN question_key = 'cat_positive' THEN answer END) AS cat_positive,
     MAX(CASE WHEN question_key = 'cat_negative' THEN answer END) AS cat_negative,
     MIN(answered_at) AS answered_at
@@ -342,7 +345,8 @@ SELECT
     ROUND(AVG(n_answers), 1)   AS mean_answers,
     ROUND(AVG(cat_correct), 2) AS correct,
     ROUND(AVG(cat_find), 2)    AS find,
-    ROUND(AVG(cat_rely), 2)    AS rely
+    ROUND(AVG(cat_rely), 2)    AS rely,
+    ROUND(AVG(cat_use), 2)     AS use
 FROM v_category_feedback
 GROUP BY category;
 
