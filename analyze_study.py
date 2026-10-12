@@ -91,6 +91,35 @@ def fmt(value, nd=2):
     return "—" if value is None else f"{value:.{nd}f}"
 
 
+def msd(values, nd=2):
+    """Mean and standard deviation as "4.20 (0.75)", the form a table uses.
+
+    The supervisor asked for the spread beside every mean (8 October 2026):
+    a group split between people who liked the system and people who did
+    not gives a middling mean, and only the spread shows the split. The
+    sample standard deviation, so one value gives the mean alone.
+    """
+    values = [v for v in values if v is not None]
+    if not values:
+        return "—"
+    if len(values) == 1:
+        return f"{values[0]:.{nd}f}"
+    return f"{statistics.mean(values):.{nd}f} ({statistics.stdev(values):.{nd}f})"
+
+
+def spread(values, lo=1, hi=5):
+    """How many gave each answer, as "1:0 2:1 3:4 4:9 5:6".
+
+    The text form of the dot plots on the dashboard. Two peaks with a gap
+    between them is a split group, whatever the mean says.
+    """
+    counts = defaultdict(int)
+    for v in values:
+        if v is not None:
+            counts[int(v)] += 1
+    return " ".join(f"{k}:{counts.get(k, 0)}" for k in range(lo, hi + 1))
+
+
 def setup_console():
     """Print reliably on a Windows console.
 
@@ -240,7 +269,13 @@ def report_post_study(post):
         vals = [int(a[key]) for a in by_person.values()
                 if str(a.get(key, "")).lstrip("-").isdigit()]
         if vals:
-            print(f"   {key:<18}mean {fmt(mean(vals), 1):>6}  n {len(vals)}")
+            sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
+            print(f"   {key:<18}mean {fmt(mean(vals), 1):>6}  "
+                  f"sd {fmt(sd, 1):>5}  n {len(vals)}")
+    again = [int(a["bi_future"]) for a in by_person.values()
+             if str(a.get("bi_future", "")).isdigit()]
+    if again:
+        print(f"   {'bi_future':<18}answers {spread(again)}")
 
     comments = [(who, a["final_comments"].strip())
                 for who, a in by_person.items()
@@ -273,7 +308,7 @@ def report_ratings(rows):
         sd = statistics.stdev(values) if len(values) > 1 else 0.0
         print(f"  {label:<14}mean {fmt(mean(values))}  "
               f"sd {fmt(sd)}  median {fmt(statistics.median(values), 1)}  "
-              f"n {len(values)}")
+              f"n {len(values)}   answers {spread(values)}")
 
     # Correctness and trust are the pair worth watching. A large gap means
     # participants believe the answer and still do not trust the system,
@@ -292,16 +327,17 @@ def report_by_category(rows):
     if not groups:
         print("No answers.")
         return
-    print(f"{'Category':<22}{'n':>4}{'Corr':>7}{'Trust':>7}{'Help':>7}"
+    print("  Ratings are mean (SD), 1 to 5.")
+    print(f"{'Category':<22}{'n':>4}{'Corr':>13}{'Trust':>13}{'Help':>13}"
           f"{'Abst':>7}{'Play':>7}")
     for cat in sorted(groups):
         g = groups[cat]
         abst = 100 * sum(1 for r in g if r["abstained"]) / len(g)
         play = 100 * sum(1 for r in g if (r["play_count"] or 0) > 0) / len(g)
         print(f"{cat[:21]:<22}{len(g):>4}"
-              f"{fmt(mean([r['rating_correctness'] for r in g])):>7}"
-              f"{fmt(mean([r['rating_trust'] for r in g])):>7}"
-              f"{fmt(mean([r['rating_helpfulness'] for r in g])):>7}"
+              f"{msd([r['rating_correctness'] for r in g]):>13}"
+              f"{msd([r['rating_trust'] for r in g]):>13}"
+              f"{msd([r['rating_helpfulness'] for r in g]):>13}"
               f"{abst:>6.0f}%{play:>6.0f}%")
 
 
@@ -332,13 +368,20 @@ def report_category_feedback(catfb, rows):
     groups = defaultdict(list)
     for f in catfb:
         groups[f["category"] or "unknown"].append(f)
-    header = "".join(f"{label:>9}" for _, label in CATFB_ITEMS)
+    print("  Each statement is mean (SD), 1 to 5.")
+    header = "".join(f"{label:>13}" for _, label in CATFB_ITEMS)
     print(f"{'Category':<22}{'n':>3}{header}")
     for cat in sorted(groups):
         g = groups[cat]
-        cells = "".join(f"{fmt(mean([f.get(k) for f in g])):>9}"
+        cells = "".join(f"{msd([f.get(k) for f in g]):>13}"
                         for k, _ in CATFB_ITEMS)
         print(f"{cat[:21]:<22}{len(g):>3}{cells}")
+    print()
+    for k, label in CATFB_ITEMS:
+        vals = [f.get(k) for f in catfb if f.get(k) is not None]
+        if vals:
+            print(f"  {label:<8}all windows {msd(vals):>12}   "
+                  f"answers {spread(vals)}")
     per_answer = defaultdict(list)
     for r in rows:
         if r.get("rating_correctness") is not None:
@@ -379,10 +422,10 @@ def report_abstention(rows):
     print(f"Withheld frames on {len(abst)} of {len(rows)} answers "
           f"({100 * len(abst) / len(rows):.0f}%)")
     if abst and shown:
-        print(f"  mean helpfulness when abstaining : "
-              f"{fmt(mean([r['rating_helpfulness'] for r in abst]))}")
-        print(f"  mean helpfulness when showing    : "
-              f"{fmt(mean([r['rating_helpfulness'] for r in shown]))}")
+        print(f"  helpfulness when abstaining, mean (SD) : "
+              f"{msd([r['rating_helpfulness'] for r in abst])}")
+        print(f"  helpfulness when showing, mean (SD)    : "
+              f"{msd([r['rating_helpfulness'] for r in shown])}")
         print("\n  A question the video cannot answer should still score "
               "well here.\n  A low score means the refusal was worded badly, "
               "or was wrong.")

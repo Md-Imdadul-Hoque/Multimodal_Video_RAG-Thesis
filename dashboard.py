@@ -122,6 +122,81 @@ def read(sql: str, params: tuple = ()) -> pd.DataFrame:
         conn.close()
 
 
+def msd(values, fmt: str = ".2f", signed: bool = False) -> str:
+    """Mean ± standard deviation as one string, or a dash with no data.
+
+    The supervisor asked for the spread beside every mean (8 October
+    2026). With about twenty participants, a group split between people
+    who liked the system and people who did not gives a middling mean that
+    describes nobody, and only the spread shows it. The sample standard
+    deviation, so it needs two values; with one there is only the mean.
+    """
+    s = pd.to_numeric(pd.Series(values), errors="coerce").dropna()
+    if s.empty:
+        return "—"
+    f = ("+" if signed else "") + fmt
+    if len(s) < 2:
+        return format(s.mean(), f)
+    return f"{format(s.mean(), f)} ± {format(s.std(), fmt)}"
+
+
+def spread_chart(df: pd.DataFrame, value: str, group: str, domain: list,
+                 order: list = None, title: str = None):
+    """Every answer as a dot, with the mean and one SD either side over it.
+
+    The whiskers say how much people disagreed; the dots say how, whether
+    spread evenly or split into two groups, which a mean and a standard
+    deviation alone cannot tell apart. Each dot is nudged up or down by a
+    fixed amount derived from its row, so answers on the same value stay
+    visible and the picture does not move on every refresh.
+    """
+    d = df[[group, value]].copy()
+    d[value] = pd.to_numeric(d[value], errors="coerce")
+    d = d.dropna()
+    if title:
+        st.markdown(f"**{title}**")
+    if d.empty:
+        need("No answers yet.")
+        return
+    counts = d[group].value_counts()
+    d["row"] = d[group].map(lambda g: f"{g}  (n = {counts[g]})")
+    rows = [f"{g}  (n = {counts[g]})" for g in (order or sorted(counts.index))
+            if g in counts.index]
+    d["jitter"] = [((zlib.crc32(f"{g}|{i}".encode()) % 1000) / 1000 - 0.5)
+                   * 16 for i, g in zip(range(len(d)), d[group])]
+    # Clamped, so a whisker that one SD would carry past the end of the
+    # scale (a mean of 4.8 with an SD of 0.6 on a 1 to 5 item) stops at
+    # the edge instead of being drawn outside the chart.
+    scale = alt.Scale(domain=domain, clamp=True)
+    x = alt.X(f"{value}:Q", title=None, scale=scale,
+              axis=alt.Axis(tickMinStep=1))
+    y = alt.Y("row:N", sort=rows, title=None,
+              axis=alt.Axis(labelLimit=320, labelOverlap=False,
+                            labelFontSize=11))
+    dots = alt.Chart(d).mark_circle(size=60, opacity=0.5, color=ACCENT).encode(
+        x=x, y=y, yOffset=alt.YOffset("jitter:Q"),
+        tooltip=[alt.Tooltip(f"{group}:N", title="Group"),
+                 alt.Tooltip(f"{value}:Q", title="Answer")])
+    whisk = alt.Chart(d).mark_errorbar(extent="stdev", color=INK,
+                                       thickness=1.5).encode(
+        x=alt.X(f"{value}:Q", scale=scale, title=None),
+        y=alt.Y("row:N", sort=rows))
+    mean_ = alt.Chart(d).mark_tick(color=INK, thickness=3, size=22).encode(
+        x=alt.X(f"mean({value}):Q", scale=scale),
+        y=alt.Y("row:N", sort=rows),
+        tooltip=[alt.Tooltip(f"mean({value}):Q", title="Mean", format=".2f"),
+                 alt.Tooltip(f"stdev({value}):Q", title="SD", format=".2f"),
+                 alt.Tooltip(f"count({value}):Q", title="n")])
+    st.altair_chart((dots + whisk + mean_).properties(height=alt.Step(40)),
+                    width="stretch")
+
+
+SPREAD_NOTE = ("Each dot is one answer. The dark tick is the mean and the "
+               "line runs one standard deviation either side of it. Two "
+               "clusters of dots with a long line between them mean people "
+               "split, not that they were lukewarm.")
+
+
 def bar(series: pd.Series, title: str):
     """A 1 to 5 distribution, with the empty ratings shown as empty."""
     counts = series.dropna().astype(int).value_counts()
@@ -129,7 +204,7 @@ def bar(series: pd.Series, title: str):
         {"answers": [int(counts.get(i, 0)) for i in range(1, 6)]},
         index=[str(i) for i in range(1, 6)],
     )
-    st.caption(title)
+    st.caption(f"{title} · mean ± SD {msd(series)}")
     st.bar_chart(frame, height=170, color=ACCENT)
 
 
@@ -351,10 +426,10 @@ def category_feedback_section(answers: pd.DataFrame):
         m[1].metric("Participants", fb["participant"].nunique())
         m[2].metric("Categories rated", f"{n_cats} of {len(CATEGORIES)}")
         for i, (key, short, text) in enumerate(CAT_STATEMENTS, start=3):
-            m[i].metric(short, f"{fb[key].mean():.2f}"
-                        if fb[key].notna().any() else "—",
-                        help=f"{text} Mean over all windows, 1 strongly "
-                             f"disagree to 5 strongly agree.")
+            m[i].metric(short, msd(fb[key]),
+                        help=f"{text} Mean ± standard deviation over all "
+                             f"windows, 1 strongly disagree to 5 strongly "
+                             f"agree.")
         st.progress(min(1.0, len(fb) / TARGET_WINDOWS),
                     text=f"{len(fb)} of {TARGET_WINDOWS} windows")
 
@@ -368,8 +443,11 @@ def category_feedback_section(answers: pd.DataFrame):
                 val = (float(row[col].iloc[0])
                        if len(row) and pd.notna(row[col].iloc[0]) else None)
                 n = int(row["n"].iloc[0]) if len(row) else 0
+                vals = fb.loc[fb["category"] == cat, key].dropna()
                 grid.append({"category": cat, "statement": short,
                              "mean": val, "n": n,
+                             "sd": float(vals.std()) if len(vals) > 1
+                             else None,
                              "label": f"{val:.1f}" if val is not None else "–"})
         g = pd.DataFrame(grid)
         g["row"] = g.apply(lambda r: f"{r['category']}  (n = {r['n']})",
@@ -386,6 +464,7 @@ def category_feedback_section(answers: pd.DataFrame):
                                                    "#2563EB"],
                                             interpolate="rgb")),
             tooltip=["category", "statement", alt.Tooltip("mean:Q",
+                     format=".2f"), alt.Tooltip("sd:Q", title="SD",
                      format=".2f"), "n"])
         # White on the strong colours at either end, dark in between.
         text = alt.Chart(g).mark_text(fontSize=13, fontWeight="bold").encode(
@@ -416,6 +495,10 @@ def category_feedback_section(answers: pd.DataFrame):
                 "2010).\n"
                 "- The distributions are **diverging stacked bars** centred "
                 "on \"neither\" (Heiberger and Robbins 2014).\n"
+                "- Every mean is shown with **± one standard deviation**, "
+                "and every answer is also plotted as a dot, so a group that "
+                "split into likers and dislikers is visible rather than "
+                "averaged into a neutral middle.\n"
                 "- With 21 participants each rating three of seven "
                 "categories, every category gets **about nine ratings**. "
                 "Differences are descriptive. Associations use **Spearman's "
@@ -439,27 +522,33 @@ def category_feedback_section(answers: pd.DataFrame):
         for key, short, text_ in CAT_STATEMENTS:
             likert_chart(fb, key, f"{short} · {text_}")
 
+        st.markdown("**Mean ± SD, with every answer shown**")
+        names = {short: key for key, short, _ in CAT_STATEMENTS}
+        pick = st.radio("Statement to plot", list(names), horizontal=True,
+                        key="catfb_spread_pick")
+        spread_chart(fb, names[pick], "category", [1, 5],
+                     order=CATEGORIES + sorted(
+                         set(fb["category"].dropna()) - set(CATEGORIES)))
+        st.caption(SPREAD_NOTE)
+
         st.markdown("**The statements, per category**")
+        stat = fb.groupby("category").agg(
+            n=("participant", "nunique"),
+            **{f"{short}": (key, msd) for key, short, _ in CAT_STATEMENTS},
+            **{f"{short} md": (key, "median")
+               for key, short, _ in CAT_STATEMENTS}).reset_index()
+        stat = stat[["category", "n"] + [
+            c for _, short, _ in CAT_STATEMENTS
+            for c in (short, f"{short} md")]]
         st.dataframe(
-            table[["category", "n", "correct", "correct_md", "find",
-                   "find_md", "rely", "rely_md", "use", "use_md"]],
-            width="stretch", hide_index=True,
+            stat, width="stretch", hide_index=True,
             column_config={
                 "category": "Category", "n": "Rated by",
-                "correct": st.column_config.NumberColumn("Correct",
-                                                         format="%.2f"),
-                "correct_md": st.column_config.NumberColumn("median",
-                                                            format="%.1f"),
-                "find": st.column_config.NumberColumn("Find", format="%.2f"),
-                "find_md": st.column_config.NumberColumn("median",
-                                                         format="%.1f"),
-                "rely": st.column_config.NumberColumn("Rely", format="%.2f"),
-                "rely_md": st.column_config.NumberColumn("median",
-                                                         format="%.1f"),
-                "use": st.column_config.NumberColumn("Use", format="%.2f"),
-                "use_md": st.column_config.NumberColumn("median",
-                                                        format="%.1f"),
-            })
+                **{f"{short} md": st.column_config.NumberColumn(
+                    "median", format="%.1f")
+                   for _, short, _ in CAT_STATEMENTS}})
+        st.caption("Each statement as mean ± standard deviation, then its "
+                   "median, 1 strongly disagree to 5 strongly agree.")
         st.markdown("**Against the single answers in the same category**")
         st.dataframe(
             table[["category", "answers", "correct", "answer_correctness",
@@ -646,11 +735,10 @@ def category_feedback_section(answers: pd.DataFrame):
                     int(x), f"{int(x)}th") if pd.notna(x) else "?")
             by_pos = ordered.groupby("position").agg(
                 windows=("category", "size"),
-                **{short: (key, "mean") for key, short, _ in CAT_STATEMENTS}
+                **{short: (key, msd) for key, short, _ in CAT_STATEMENTS}
             ).reset_index()
-            st.dataframe(by_pos, width="stretch", hide_index=True,
-                         column_config={short: st.column_config.NumberColumn(
-                             format="%.2f") for _, short, _ in CAT_STATEMENTS})
+            st.dataframe(by_pos, width="stretch", hide_index=True)
+            st.caption("Mean ± standard deviation, 1 to 5.")
             st.caption("Every category comes first, second and third "
                        "equally often, so the rows should look alike. A "
                        "drift downwards suggests fatigue; upwards, "
@@ -845,15 +933,15 @@ def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
                 fb[key] = pd.to_numeric(fb[key], errors="coerce")
             g = fb.dropna(subset=["group"]).groupby("group").agg(
                 windows=("category", "size"),
-                **{short: (key, "mean") for key, short, _ in CAT_STATEMENTS})
+                **{short: (key, msd) for key, short, _ in CAT_STATEMENTS})
             out = out.merge(g.reset_index(), on="group", how="left")
         if not answers.empty:
             a = answers.copy()
             a["group"] = a.apply(familiar, axis=1)
             g = a.dropna(subset=["group"]).groupby("group").agg(
                 answers=("question", "size"),
-                correctness=("correctness", "mean"),
-                trust=("trust", "mean"))
+                correctness=("correctness", msd),
+                trust=("trust", msd))
             out = out.merge(g.reset_index(), on="group", how="left")
         if "windows" not in out or out["windows"].isna().all():
             need("Waiting for category feedback from participants who "
@@ -863,16 +951,13 @@ def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
             st.dataframe(out, width="stretch", hide_index=True, column_config={
                 "group": st.column_config.TextColumn("Category explored"),
                 "windows": fmt("Windows", format="%d"),
-                "Correct": fmt(format="%.2f"),
-                "Find": fmt(format="%.2f"),
-                "Rely": fmt(format="%.2f"),
-                "Use": fmt(format="%.2f"),
                 "answers": fmt("Answers", format="%d"),
-                "correctness": fmt("Answer correctness", format="%.2f"),
-                "trust": fmt("Answer trust", format="%.2f")})
+                "correctness": "Answer correctness",
+                "trust": "Answer trust"})
             st.caption("Correct, Find, Rely and Use come from the category "
                        "windows, Answer correctness and trust from the "
-                       "ratings after each answer, all 1 to 5. Only "
+                       "ratings after each answer, all 1 to 5 and shown "
+                       "as mean ± standard deviation. Only "
                        "participants who answered the question about kinds "
                        "of video are counted.")
 
@@ -909,9 +994,9 @@ def participants_section(people: pd.DataFrame, answers: pd.DataFrame):
             both = base.dropna(subset=["general", "mean_trust"])
             if len(both):
                 st.caption(f"Over {len(both)} participant(s) the answers "
-                           f"were trusted {both['difference'].mean():+.2f} "
-                           "points against general trust in AI. Both are "
-                           "1 to 5.")
+                           f"were trusted {msd(both['difference'], signed=True)} "
+                           "points against general trust in AI (mean ± "
+                           "standard deviation). Both are 1 to 5.")
 
 
 @st.fragment(run_every="5s")
@@ -947,11 +1032,12 @@ def dashboard():
     c[0].metric("Participants", f"{n_people} of {TARGET_PARTICIPANTS}")
     c[1].metric("Answers", len(answers))
     c[2].metric("Rated", f"{rated} of {len(answers)}")
-    c[3].metric("Correctness", f"{answers['correctness'].mean():.2f}"
-                if rated else "—")
-    c[4].metric("Trust", f"{answers['trust'].mean():.2f}" if rated else "—")
-    c[5].metric("Helpfulness", f"{answers['helpfulness'].mean():.2f}"
-                if rated else "—")
+    for col, (key, name) in zip(c[3:], (("correctness", "Correctness"),
+                                        ("trust", "Trust"),
+                                        ("helpfulness", "Helpfulness"))):
+        col.metric(name, msd(answers[key]) if rated else "—",
+                   help="Mean ± standard deviation over every rated "
+                        "answer, 1 to 5.")
 
     st.progress(min(1.0, n_people / TARGET_PARTICIPANTS),
                 text=f"{n_people} of {TARGET_PARTICIPANTS} participants")
@@ -1001,7 +1087,8 @@ def dashboard():
         if "seconds" in answers:
             secs = answers["seconds"].dropna()
             if len(secs):
-                t1, t2, t3 = st.columns(3)
+                t0, t1, t2, t3 = st.columns(4)
+                t0.metric("Mean ± SD", f"{msd(secs, '.1f')}s")
                 t1.metric("Median", f"{secs.median():.1f}s")
                 t2.metric("95th", f"{secs.quantile(0.95):.1f}s")
                 t3.metric("Slowest", f"{secs.max():.1f}s")
@@ -1015,15 +1102,42 @@ def dashboard():
 
     # ── Per category, which is the comparison the thesis makes ───
     st.subheader("By video category")
-    by_cat = read("SELECT * FROM v_by_category")
-    if by_cat.empty:
+    if answers.empty:
         st.caption("No answers yet.")
     else:
-        st.dataframe(by_cat, width="stretch", hide_index=True)
+        # Built here rather than read from v_by_category, which has means
+        # only and no spread.
+        g = answers.groupby("category")
+        by_cat = pd.DataFrame({
+            "answers": g.size(),
+            "Correctness": g["correctness"].apply(msd),
+            "Trust": g["trust"].apply(msd),
+            "Helpfulness": g["helpfulness"].apply(msd),
+            "abstained": g["abstained"].apply(
+                lambda v: round(100 * (v == "yes").mean())),
+            "frames": g["frames_shown"].apply(
+                lambda v: pd.to_numeric(v, errors="coerce").mean()),
+            "seconds": g["seconds"].apply(lambda v: msd(v, ".1f")),
+        }).reset_index()
+        st.dataframe(by_cat, width="stretch", hide_index=True, column_config={
+            "category": "Category", "answers": "Answers",
+            "abstained": st.column_config.NumberColumn("Abstained %",
+                                                       format="%d"),
+            "frames": st.column_config.NumberColumn("Frames shown",
+                                                    format="%.2f"),
+            "seconds": "Seconds"})
+        st.caption("Ratings are mean ± standard deviation, 1 to 5.")
         seen = " ".join(str(x) for x in by_cat["category"].tolist())
         missing = [c for c in CATEGORIES if c.lower() not in seen.lower()]
         if missing:
             st.caption("Not seen by anyone yet: **" + ", ".join(missing) + "**")
+        pick = st.radio("Rating to plot", ["Correctness", "Trust",
+                                           "Helpfulness"],
+                        horizontal=True, key="cat_spread_pick")
+        spread_chart(answers, pick.lower(), "category", [1, 5],
+                     order=CATEGORIES + sorted(
+                         set(answers["category"].dropna()) - set(CATEGORIES)))
+        st.caption(SPREAD_NOTE)
 
     st.divider()
     category_feedback_section(answers)
@@ -1036,11 +1150,11 @@ def dashboard():
     a1, a2, a3 = st.columns(3)
     a1.metric("Refused to answer", f"{n_abst} of {len(answers)}")
     a2.metric("Helpfulness when refusing",
-              f"{answers.loc[abst, 'helpfulness'].mean():.2f}"
-              if answers.loc[abst, "helpfulness"].notna().any() else "—")
+              msd(answers.loc[abst, "helpfulness"]),
+              help="Mean ± standard deviation, 1 to 5.")
     a3.metric("Helpfulness when showing frames",
-              f"{answers.loc[~abst, 'helpfulness'].mean():.2f}"
-              if answers.loc[~abst, "helpfulness"].notna().any() else "—")
+              msd(answers.loc[~abst, "helpfulness"]),
+              help="Mean ± standard deviation, 1 to 5.")
     st.caption(
         "A question the video cannot answer should still score well. A low "
         "score there means the refusal was worded badly, or was wrong."
@@ -1104,24 +1218,19 @@ def dashboard():
                              col("bi_future"))
         q = st.columns(6)
         q[0].metric("Completed", f"{len(post)} of {n_people}")
-        q[1].metric("Workload (Raw TLX)", f"{tlx.mean():.1f} of 100"
-                    if len(tlx) else "—",
+        q[1].metric("Workload (Raw TLX)", msd(tlx, ".1f"),
                     help="Mean of mental demand, performance, effort and "
                          "frustration. Higher is more workload.")
-        q[2].metric("UEQ-S pragmatic", f"{prag.mean():+.2f}"
-                    if len(prag) else "—",
+        q[2].metric("UEQ-S pragmatic", msd(prag, signed=True),
                     help="Supportive, easy, efficient, clear. -3 to +3; the "
                          "handbook reads above +0.8 as positive and below "
                          "-0.8 as negative.")
-        q[3].metric("UEQ-S hedonic", f"{hed.mean():+.2f}"
-                    if len(hed) else "—",
+        q[3].metric("UEQ-S hedonic", msd(hed, signed=True),
                     help="Exciting, interesting, inventive, leading edge. "
                          "-3 to +3, read the same way.")
-        q[4].metric("Trust in the information", f"{trust.mean():+.2f}"
-                    if len(trust) else "—",
+        q[4].metric("Trust in the information", msd(trust, signed=True),
                     help="UEQ+ Trustworthiness of Content, -3 to +3.")
-        q[5].metric("Would use it again", f"{future.mean():.2f}"
-                    if len(future) else "—",
+        q[5].metric("Would use it again", msd(future),
                     help="\"I would like to use this system in the "
                          "future.\" 1 strongly disagree to 5 strongly "
                          "agree, from the last page.")
@@ -1132,8 +1241,40 @@ def dashboard():
             "pairs of opposite words, four pragmatic and four hedonic; trust "
             "is the UEQ+ scale Trustworthiness of Content, four pairs. Every "
             "pair is scored -3 to +3. Would use it again is one agreement "
-            "statement on the page after the questionnaire."
+            "statement on the page after the questionnaire. Every score is "
+            "mean ± standard deviation over participants."
         )
+
+        # Every participant's score as a dot. On three scales, so three
+        # charts rather than one axis that would flatten the -3 to +3
+        # scores against 0 to 100.
+        def long(pairs):
+            frames = [pd.DataFrame({"score": name,
+                                    "value": pd.to_numeric(post[key],
+                                                           errors="coerce")})
+                      for key, name in pairs if key in post]
+            return (pd.concat(frames, ignore_index=True) if frames
+                    else pd.DataFrame(columns=["score", "value"]))
+
+        tlx_rows = [("tlx_mental", "Mental"), ("tlx_performance",
+                    "Performance"), ("tlx_effort", "Effort"),
+                    ("tlx_frustration", "Frustration"), ("raw_tlx", "Raw TLX")]
+        ux_rows = [("ueq_pragmatic", "UEQ-S pragmatic"),
+                   ("ueq_hedonic", "UEQ-S hedonic"),
+                   ("trust_content", "Trust in the information")]
+        s1, s2 = st.columns(2, gap="large")
+        with s1:
+            spread_chart(long(tlx_rows), "value", "score", [0, 100],
+                         order=[n for _, n in tlx_rows],
+                         title="Workload, 0 to 100")
+        with s2:
+            spread_chart(long(ux_rows), "value", "score", [-3, 3],
+                         order=[n for _, n in ux_rows],
+                         title="Experience and trust, -3 to +3")
+            spread_chart(long([("bi_future", "Would use it again")]),
+                         "value", "score", [1, 5],
+                         title="Would use it again, 1 to 5")
+        st.caption(SPREAD_NOTE)
 
         # Everything each person actually chose, not just what it averages
         # to: a workload of 40 made of low effort and high frustration is a
