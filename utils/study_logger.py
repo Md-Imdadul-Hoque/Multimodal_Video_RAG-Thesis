@@ -307,6 +307,7 @@ def log_ratings(
     helpfulness: Optional[int],
     scale_max: int,
     frames_right: Optional[str] = None,
+    duplicates: Optional[str] = None,
 ) -> bool:
     """Record the ratings a participant gave one answer.
 
@@ -317,7 +318,8 @@ def log_ratings(
 
     ``frames_right`` judges the evidence rather than the answer, and is
     None when the system abstained, because there were no frames to judge
-    and the question was never put.
+    and the question was never put. ``duplicates`` is None when fewer than
+    two frames were shown, for the same reason.
     """
     if is_dev(participant):
         return True
@@ -328,6 +330,7 @@ def log_ratings(
         helpfulness=helpfulness,
         scale_max=scale_max,
         frames_right=frames_right,
+        duplicates=duplicates,
     )
     ok_file = _write({
         "event": "rating",
@@ -339,6 +342,7 @@ def log_ratings(
         "helpfulness": helpfulness,
         "scale_max": int(scale_max),
         "frames_right": frames_right,
+        "duplicates": duplicates,
     })
     return ok_db and ok_file
 
@@ -509,6 +513,7 @@ def migrate_jsonl(path: Optional[str] = None) -> dict:
                 helpfulness=e.get("helpfulness", legacy),
                 scale_max=e.get("scale_max", 5),
                 frames_right=e.get("frames_right"),
+                duplicates=e.get("duplicates"),
             ):
                 stats["ratings"] += 1
         elif kind == "play_moment":

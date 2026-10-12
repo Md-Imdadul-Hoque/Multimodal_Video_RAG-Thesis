@@ -401,6 +401,27 @@ FRAME_RATING_QUESTION = "Is the frame correctly retrieved?"
 FRAME_RATING_OPTIONS = ["No", "Partly correct", "Yes"]
 FRAME_RATING_HELP = ("Does the frame shown actually match what you asked "
                      "about?")
+# The same question when two or three frames are shown, so the wording
+# matches what is on screen.
+FRAME_RATING_QUESTION_MANY = "Are the frames correctly retrieved?"
+FRAME_RATING_HELP_MANY = ("Do the frames shown actually match what you "
+                          "asked about?")
+
+# Asked under the frame question, and only when two or more frames were
+# shown, since one frame cannot duplicate itself. The supervisor asked for
+# it (8 October 2026) because the system still sometimes shows the same
+# slide or scene twice; it is the participants' check on the duplicate
+# removal before display.
+#
+# A question of its own rather than a fourth option to the one above. Two
+# frames can show exactly the right moment twice, and one combined
+# question would make the participant choose between saying the frames
+# were right and saying they repeated. Yes or no rather than a tick box,
+# because an empty box cannot tell "no duplicates" from "did not look".
+DUPLICATE_RATING_QUESTION = "Are any of the frames duplicates?"
+DUPLICATE_RATING_OPTIONS = ["No", "Yes"]
+DUPLICATE_RATING_HELP = ("Two or more frames show the same thing, for "
+                         "example the same slide or scene twice.")
 
 RATING_ITEMS = [
     ("correctness",
@@ -5044,7 +5065,10 @@ def _render_answer_section():
         already = st.session_state.rated_query_ids
         n = st.session_state.session_query_count
 
-        frames_shown = bool([p for p in images if p and os.path.exists(p)])
+        shown_paths = [p for p in images if p and os.path.exists(p)]
+        frames_shown = bool(shown_paths)
+        # Two or more, so there is something a frame could duplicate.
+        several_frames = len(shown_paths) >= 2
 
         saved = bool(query_id and query_id in already)
         if saved:
@@ -5099,25 +5123,41 @@ def _render_answer_section():
                 st.caption(anchors)
 
         frames_right = None
+        duplicates = None
         if frames_shown:
             with rate_cols[3]:
+                frame_help = (FRAME_RATING_HELP_MANY if several_frames
+                              else FRAME_RATING_HELP)
                 frames_right = st.radio(
-                    FRAME_RATING_QUESTION,
+                    FRAME_RATING_QUESTION_MANY if several_frames
+                    else FRAME_RATING_QUESTION,
                     options=FRAME_RATING_OPTIONS,
                     index=None,
                     horizontal=True,
-                    help=FRAME_RATING_HELP,
+                    help=frame_help,
                     key=f"rate_frames_{n}",
                     disabled=saved,
                 )
-                st.caption(FRAME_RATING_HELP)
+                st.caption(frame_help)
+                if several_frames:
+                    duplicates = st.radio(
+                        DUPLICATE_RATING_QUESTION,
+                        options=DUPLICATE_RATING_OPTIONS,
+                        index=None,
+                        horizontal=True,
+                        help=DUPLICATE_RATING_HELP,
+                        key=f"rate_dupes_{n}",
+                        disabled=saved,
+                    )
+                    st.caption(DUPLICATE_RATING_HELP)
 
         complete = (
             all(given[k] is not None for k, _, _ in RATING_ITEMS)
             and (frames_right is not None if frames_shown else True)
+            and (duplicates is not None if several_frames else True)
         )
         current = (given["correctness"], given["trust"],
-                   given["helpfulness"], frames_right)
+                   given["helpfulness"], frames_right, duplicates)
         changed = current != st.session_state.get("rated_values", {}).get(query_id)
 
         # Written when Submit is pressed, not the moment the last scale is
@@ -5175,6 +5215,7 @@ def _render_answer_section():
                 helpfulness=given["helpfulness"],
                 scale_max=RATING_SCALE_MAX,
                 frames_right=frames_right,
+                duplicates=duplicates,
             )
             if ok:
                 st.session_state.setdefault("rated_values", {})[query_id] = current

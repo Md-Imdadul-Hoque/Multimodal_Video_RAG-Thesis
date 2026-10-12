@@ -52,7 +52,7 @@ DB_FILE = "study.db"
 
 # Bumped whenever the table shapes change. ``_migrate`` brings an older file
 # up to this without losing what is already in it.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS participants (
@@ -115,6 +115,10 @@ CREATE TABLE IF NOT EXISTS interactions (
     -- nobody was offered. Null when the system abstained, since there was
     -- no frame to judge.
     rating_frames      TEXT,
+    -- Whether the participant saw duplicates among the frames, "Yes" or
+    -- "No". Null when fewer than two frames were shown, since one frame
+    -- cannot duplicate itself and the question was never put.
+    rating_duplicates  TEXT,
     rated_at           TEXT,
     play_count         INTEGER NOT NULL DEFAULT 0,
     asked_at           TEXT,
@@ -200,6 +204,7 @@ SELECT
     i.rating_trust          AS trust,
     i.rating_helpfulness    AS helpfulness,
     i.rating_frames         AS frames_right,
+    i.rating_duplicates     AS duplicates,
     ROUND(i.latency_s, 1)   AS seconds,
     i.model                 AS model,
     i.error                 AS error,
@@ -386,7 +391,8 @@ def _migrate(conn):
     the ``post_study_answers`` table for the closing questionnaire; the
     CREATE IF NOT EXISTS in ``SCHEMA`` brings it in on an older file, so
     nothing here has to move data. Version 6 adds ``category_feedback`` the
-    same way.
+    same way. Version 7 adds ``rating_duplicates``, whether the participant
+    saw duplicates among two or more frames.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
@@ -401,6 +407,10 @@ def _migrate(conn):
 
     if existing and "rating_frames" not in existing:
         conn.execute("ALTER TABLE interactions ADD COLUMN rating_frames TEXT")
+
+    if existing and "rating_duplicates" not in existing:
+        conn.execute(
+            "ALTER TABLE interactions ADD COLUMN rating_duplicates TEXT")
 
     if existing and "frames_json" in existing:
         rows = conn.execute(
@@ -703,6 +713,7 @@ def record_ratings(
     helpfulness: Optional[int],
     scale_max: int,
     frames_right: Optional[str] = None,
+    duplicates: Optional[str] = None,
 ) -> bool:
     """Attach the ratings to an answer already recorded.
 
@@ -712,6 +723,9 @@ def record_ratings(
     ``frames_right`` is None when the system abstained. There were no
     frames, so the question was never put, and a null says that rather than
     a "No" that would read as retrieval having failed.
+
+    ``duplicates`` is None when fewer than two frames were shown, for the
+    same reason: there was nothing to compare.
     """
     return _run(
         """
@@ -721,11 +735,12 @@ def record_ratings(
                rating_helpfulness = ?,
                rating_scale_max   = ?,
                rating_frames      = ?,
+               rating_duplicates  = ?,
                rated_at           = ?
          WHERE query_id = ?
         """,
         (correctness, trust, helpfulness, int(scale_max), frames_right,
-         _now(), query_id),
+         duplicates, _now(), query_id),
     )
 
 

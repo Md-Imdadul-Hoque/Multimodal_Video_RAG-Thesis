@@ -399,6 +399,16 @@ def report_frame_rating(rows):
     print(f"  Asked on {total} of {len(rows)} answers. The rest abstained, "
           f"so there was no frame to judge.")
 
+    # Asked only when two or more frames were shown. Blank on answers rated
+    # before the question existed, which are left out rather than counted
+    # as No.
+    judged = [r for r in rows if (r.get("n_frames") or 0) >= 2
+              and r.get("rating_duplicates")]
+    if judged:
+        n = sum(1 for r in judged if r["rating_duplicates"] == "Yes")
+        print(f"\n  Duplicates reported on {n} of {len(judged)} answers "
+              f"with two or more frames ({100 * n / len(judged):.0f}%).")
+
 
 def report_playback(rows, plays):
     rule("Playback")
@@ -435,6 +445,7 @@ CSV_COLUMNS = [
     "query_id", "participant_id", "condition", "video", "category",
     "question", "answer", "n_frames", "abstained", "latency_s",
     "rating_correctness", "rating_trust", "rating_helpfulness",
+    "rating_frames", "rating_duplicates",
     "play_count", "provider", "model", "asked_at",
 ]
 

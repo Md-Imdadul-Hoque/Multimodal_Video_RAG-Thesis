@@ -1053,6 +1053,24 @@ def dashboard():
             )
         else:
             st.caption("Not rated yet.")
+        # Asked only when two or more frames were shown. A database the
+        # app has not opened since the question was added has no column.
+        if "duplicates" in answers:
+            several = answers[pd.to_numeric(
+                answers["frames_shown"], errors="coerce").fillna(0) >= 2]
+            judged = several["duplicates"].dropna()
+            if len(judged):
+                n_dup = int((judged == "Yes").sum())
+                st.markdown(
+                    f"**Duplicates reported:** {n_dup} of {len(judged)} "
+                    f"answers with two or more frames "
+                    f"({100 * n_dup / len(judged):.0f}%)")
+            st.caption(
+                "\"Are any of the frames duplicates?\" is asked only when "
+                "two or more frames were shown, since one frame cannot "
+                "duplicate itself. Answers rated before the question "
+                "existed are blank and not counted."
+                + ("" if len(judged) else " None judged yet."))
     else:
         st.caption("This database predates the question.")
 
@@ -1122,7 +1140,8 @@ def dashboard():
     cols = [c for c in ["asked_at", "participant", "category", "video",
                         "question", "answer", "abstained", "frames_shown",
                         "moments_played", "correctness", "trust",
-                        "helpfulness", "frames_right", "seconds",
+                        "helpfulness", "frames_right", "duplicates",
+                        "seconds",
                         "error"] if c in show]
     st.dataframe(show[cols], width="stretch", hide_index=True, height=420)
 
