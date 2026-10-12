@@ -2484,6 +2484,7 @@ summary:focus-visible {{
     gap: 0 !important;
     width: 100% !important;
     height: 38px;
+    margin-top: 16px;  /* room for the value above the marker */
     align-items: stretch;
 }}
 [class*="st-key-tlx_"] div[role="radiogroup"] label {{
@@ -2588,6 +2589,44 @@ summary:focus-visible {{
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
     white-space: nowrap;
+}}
+/* The chosen value, shown above the marker at the author's request, as a
+   slider shows its value; the paper form has no numbers, and the thesis
+   states the difference. While the pointer is over the line, the value a
+   click would choose shows paler in the same place. It is the option's own
+   label, so it is always the value that is stored. */
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked) > div:last-child,
+[class*="st-key-tlx_"] div[role="radiogroup"] label:hover > div:last-child {{
+    width: auto !important;
+    height: auto !important;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    left: 50%;
+    top: -15px;
+    transform: translateX(-50%);
+    z-index: 2;
+    pointer-events: none;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child p {{
+    margin: 0 !important;
+    font-size: 12px !important;
+    font-weight: 700;
+    line-height: 1;
+    color: {ACCENT} !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:hover:not(:has(input:checked)) > div:last-child p {{
+    color: {INK_MUTED} !important;
+    font-weight: 600;
+}}
+/* While hovering another point, that point's value shows and the chosen
+   one steps back, so two numbers never sit side by side. */
+[class*="st-key-tlx_"] div[role="radiogroup"]:has(label:hover) label:has(input:checked):not(:hover) > div:last-child {{
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
 }}
 .tlx-ends {{
     display: flex;
@@ -3506,7 +3545,10 @@ def _render_background_page():
 # supervisor's request. It starts empty: a slider handle has to start
 # somewhere, and an untouched one would be stored as an answer nobody
 # gave. Sliders that start empty have little missing data on 21 point
-# scales (Liu and Conrad 2019). Raw TLX is the mean of the four.
+# scales (Liu and Conrad 2019). The chosen value, 0 to 100, is shown above
+# the marker at the author's request, as a slider shows its value; the
+# paper form shows no numbers, and the thesis states the difference. Raw
+# TLX is the mean of the four.
 #
 # Page one, part 2, the user experience: the UEQ-S (Schrepp, Hinderks and
 # Thomaschewski 2017), eight pairs of opposite words. The first four are
