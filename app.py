@@ -34,7 +34,7 @@ from config import (
     GWDG_AVAILABLE, GEMINI_AVAILABLE, MISTRAL_AVAILABLE, OCR_ENGINE, OpenAIClient,
 )
 from utils.rate_limiter import APIRateLimiter
-from utils import study_logger
+from utils import study_db, study_logger
 from processors.video_processor import VideoProcessor
 from rag.embeddings import setup_embedding_model
 from rag.prompts import DEFAULT_PROMPT
@@ -3084,6 +3084,16 @@ def _thanks_dialog():
     st.caption("Or close this window to look at the answer again.")
 
 
+# The codes a participant can pick at sign in, one per row of the
+# counterbalancing table in the study script (Part C3). That table, not
+# this list, decides which three categories a participant works through,
+# so the list is exactly its twenty-one rows: a code outside it would have
+# no categories, and a row whose code is never picked leaves a gap in the
+# balance. Each code is offered until it is used, so after twenty-one
+# sessions every row has run once, whatever order people picked in.
+PARTICIPANT_CODES = [f"P{n:02d}" for n in range(1, 22)]
+
+
 def _render_login_page():
     """Collect who is doing this session, before anything else happens.
 
@@ -3128,12 +3138,41 @@ def _render_login_page():
             # so nothing is lost by the change, and the login page has
             # no model loaded, so a rerun costs nothing.
             with st.container(key="signinform"):
-                code = st.text_input(
-                    "Participant code",
-                    value=st.session_state.get("study_participant", ""),
-                    placeholder="P01",
-                    help="Given to you by the facilitator.",
-                )
+                # Picked from a list rather than typed. Typed codes came
+                # back as "User 1", "User2" and "user5" for what was meant
+                # to be one scheme, and a typo silently starts a new
+                # participant. A code already used is not offered again.
+                # A code in the URL (?pid=P07) is the facilitator resuming
+                # a broken session, so it is offered and selected even
+                # when it is used.
+                resume = st.session_state.get("study_participant", "")
+                # Read once per visit to this page, not on every rerun. The
+                # options are part of a selectbox's identity, so a list
+                # that shrank under a participant, because another session
+                # took a code, silently emptied their choice and asked them
+                # to choose again without saying why. The check on Continue
+                # below catches that case and says so instead. "Start the
+                # next session" clears all state, so each new participant
+                # still gets a fresh list.
+                if "signin_codes" not in st.session_state:
+                    used = study_db.used_participant_ids()
+                    codes = [c for c in PARTICIPANT_CODES if c not in used]
+                    if resume and resume not in codes:
+                        codes.insert(0, resume)
+                    st.session_state.signin_codes = codes
+                codes = st.session_state.signin_codes
+                code = st.selectbox(
+                    "Participant code", codes,
+                    index=codes.index(resume) if resume else None,
+                    placeholder="Choose any code",
+                    filter_mode=None,
+                    help="Pick any code from the list. Each code is used "
+                         "once, so the one you pick is not offered to the "
+                         "next participant.",
+                ) or ""
+                if not codes:
+                    st.error("Every participant code has been used. Please "
+                             "tell the facilitator.")
                 c1, c2 = st.columns(2)
                 with c1:
                     age = st.number_input("Age", min_value=16, max_value=99,
@@ -3202,9 +3241,20 @@ def _render_login_page():
                 # optional on purpose, because a participant who would rather
                 # not state an age should not be blocked from taking part.
                 if not code.strip():
-                    st.error("Please enter the participant code you were given.")
+                    st.error("Please choose a participant code.")
                 elif not consent:
                     st.error("The session cannot start without your agreement.")
+                # Two people signing in at once can both be offered the
+                # same free code. The second to press Continue would
+                # overwrite the first's details, so the list is read
+                # again here rather than trusted.
+                elif (code != resume
+                      and code in study_db.used_participant_ids()):
+                    # The list is read again on the next rerun, without
+                    # the code that was just taken.
+                    st.session_state.pop("signin_codes", None)
+                    st.error("That code was taken a moment ago. Please "
+                             "choose another one.")
                 else:
                     st.session_state.study_participant = code.strip()
                     ok = study_logger.log_participant(
@@ -3227,6 +3277,14 @@ def _render_login_page():
                     "Skipping the intake is for development only, and logs "
                     "the session under the code `dev`, which excludes it from "
                     "analysis and keeps the Upload and Settings tabs visible."
+                )
+                st.caption(
+                    "To resume a session that broke off, open the app with "
+                    "`?pid=P07` after the address; that code is then "
+                    "offered even though it is used. To give a code back "
+                    "after a session that cannot be used, run "
+                    "`python study_data.py --delete P07` and it appears in "
+                    "the list again."
                 )
                 if st.button("Skip intake (development)", use_container_width=True):
                     st.session_state.study_participant = "dev"

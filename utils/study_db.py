@@ -805,6 +805,22 @@ def counts() -> dict:
     return out
 
 
+def used_participant_ids() -> set:
+    """Every participant code already in the database.
+
+    The sign in page offers only the codes not in here, so each code is
+    used once. Deleting a participant with ``study_data.py --delete``
+    frees the code again, which is how the slot of a session that could
+    not be used goes back into the list.
+    """
+    try:
+        with _session() as conn:
+            return {row[0] for row in conn.execute(
+                "SELECT participant_id FROM participants")}
+    except sqlite3.Error:
+        return set()
+
+
 def participant_exists(participant_id: str) -> bool:
     try:
         with _session() as conn:

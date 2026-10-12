@@ -18,6 +18,7 @@ Usage:
     python study_data.py --show P01         just that participant
     python study_data.py --delete P01       remove one participant
     python study_data.py --delete dev       remove development sessions
+    python study_data.py --rename hasan PILOT1   give a participant a new code
     python study_data.py --reset            remove everything
     python study_data.py --backup           timestamped copy, no changes
 
@@ -303,6 +304,81 @@ def delete_participant(participant):
             print(f"  {path}")
 
 
+def rename_participant(old, new):
+    """Give a participant a new code in both files, changing nothing else.
+
+    Made for the pilot sessions. Participants pick their code from the
+    rows of the counterbalancing table, P01 to P21, and the app does not
+    offer a code that is already used, so a pilot recorded as P02 would
+    take P02's row and leave the design one row short.
+    """
+    if not os.path.exists(DB_PATH):
+        print("Nothing recorded yet.")
+        return
+    conn = connect()
+    try:
+        has_old = conn.execute(
+            "SELECT 1 FROM participants WHERE participant_id = ?",
+            (old,)).fetchone()
+        has_new = conn.execute(
+            "SELECT 1 FROM participants WHERE participant_id = ?",
+            (new,)).fetchone()
+    finally:
+        conn.close()
+    if not has_old:
+        print(f"No participant {old}.")
+        return
+    if has_new:
+        print(f"{new} is already a participant. Choose another code.")
+        return
+    made = backup(f"before-rename-{old}")
+
+    changed = {}
+    conn = connect()
+    try:
+        for table in TABLES:
+            # retrieved_frames hangs off interactions by query_id and
+            # has no participant column to change.
+            if table == "retrieved_frames" or not _has_table(conn, table):
+                continue
+            cur = conn.execute(
+                f"UPDATE {table} SET participant_id = ? "
+                f"WHERE participant_id = ?", (new, old))
+            changed[table] = cur.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+
+    # The mirror too, or analyze_study.py rebuilding the database from it
+    # would bring the old code back.
+    renamed = 0
+    if os.path.exists(JSONL_PATH):
+        lines = []
+        with open(JSONL_PATH, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    lines.append(line)
+                    continue
+                if event.get("participant") == old:
+                    event["participant"] = new
+                    line = json.dumps(event, ensure_ascii=False) + "\n"
+                    renamed += 1
+                lines.append(line)
+        with open(JSONL_PATH, "w", encoding="utf-8") as fh:
+            fh.writelines(lines)
+
+    print(f"Renamed participant {old} to {new}.")
+    for table, n in changed.items():
+        print(f"  {table:<20}{n:>5} rows")
+    print(f"  mirror{'':<14}{renamed:>5} events")
+    if made:
+        print("\nBacked up first to:")
+        for path in made:
+            print(f"  {path}")
+
+
 def reset(confirmed):
     if not have_data():
         print("Nothing recorded yet.")
@@ -338,6 +414,8 @@ def main():
                     help="print every answer, or just one participant's")
     ap.add_argument("--delete", metavar="CODE",
                     help="remove one participant from both files")
+    ap.add_argument("--rename", nargs=2, metavar=("OLD", "NEW"),
+                    help="give one participant a new code in both files")
     ap.add_argument("--reset", action="store_true",
                     help="remove every participant from both files")
     ap.add_argument("--backup", action="store_true",
@@ -357,6 +435,9 @@ def main():
         return
     if args.delete:
         delete_participant(args.delete)
+        return
+    if args.rename:
+        rename_participant(*args.rename)
         return
     if args.reset:
         reset(args.yes)
