@@ -1306,6 +1306,35 @@ def dashboard():
                 "Pragmatic, Hedonic and Trust are those positions minus "
                 "four, averaged. Use again is 1 to 5."
             )
+        # The one TLX line whose good end is on the left. A reversed scale is
+        # a known source of misread answers (Taylor 2026), so a performance
+        # answer that contradicts the participant's own ratings of the
+        # answers is flagged: answers rated well but performance marked
+        # near "Not successful", or the reverse. Flagged, not changed; the
+        # thesis reports how many.
+        if "tlx_performance" in post and not answers.empty:
+            own = (answers.groupby("participant")[["correctness",
+                                                    "helpfulness"]]
+                   .mean().mean(axis=1))
+            chk = post[["participant"]].copy()
+            chk["performance"] = pd.to_numeric(post["tlx_performance"],
+                                               errors="coerce")
+            chk["rating"] = chk["participant"].map(own)
+            odd = chk[((chk["rating"] >= 4) & (chk["performance"] >= 70))
+                      | ((chk["rating"] <= 2) & (chk["performance"] <= 30))]
+            if len(odd):
+                st.warning(
+                    "Possibly reversed success answer: " + "; ".join(
+                        f"**{r.participant}** rated the answers "
+                        f"{r.rating:.1f} of 5 on average but marked success "
+                        f"at {r.performance:.0f} of 100, where 0 is Very "
+                        f"successful" for r in odd.itertuples())
+                    + ". Do not change it; report it.")
+            else:
+                st.caption("No success answer contradicts the participant's "
+                           "own ratings (checked: answers rated 4 or more "
+                           "with success at 70 or more, or rated 2 or less "
+                           "with success at 30 or less).")
         if "final_comments" in post:
             notes = post[["participant", "final_comments"]].copy()
             notes = notes[notes["final_comments"].fillna("").str.strip()

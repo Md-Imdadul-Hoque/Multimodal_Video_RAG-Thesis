@@ -2496,8 +2496,11 @@ summary:focus-visible {{
     gap: 0 !important;
     width: 100% !important;
     height: 38px;
-    margin-top: 16px;  /* room for the value above the marker */
     align-items: stretch;
+    /* Dragged, not scrolled: a sideways press moves the marker, and an
+       up or down swipe still scrolls the page on a touch screen. */
+    touch-action: pan-y;
+    user-select: none;
 }}
 [class*="st-key-tlx_"] div[role="radiogroup"] label {{
     position: relative;
@@ -2601,44 +2604,6 @@ summary:focus-visible {{
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
     white-space: nowrap;
-}}
-/* The chosen value, shown above the marker at the author's request, as a
-   slider shows its value; the paper form has no numbers, and the thesis
-   states the difference. While the pointer is over the line, the value a
-   click would choose shows paler in the same place. It is the option's own
-   label, so it is always the value that is stored. */
-[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked) > div:last-child,
-[class*="st-key-tlx_"] div[role="radiogroup"] label:hover > div:last-child {{
-    width: auto !important;
-    height: auto !important;
-    overflow: visible;
-    clip: auto;
-    clip-path: none;
-    left: 50%;
-    top: -15px;
-    transform: translateX(-50%);
-    z-index: 2;
-    pointer-events: none;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child p {{
-    margin: 0 !important;
-    font-size: 12px !important;
-    font-weight: 700;
-    line-height: 1;
-    color: {ACCENT} !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:hover:not(:has(input:checked)) > div:last-child p {{
-    color: {INK_MUTED} !important;
-    font-weight: 600;
-}}
-/* While hovering another point, that point's value shows and the chosen
-   one steps back, so two numbers never sit side by side. */
-[class*="st-key-tlx_"] div[role="radiogroup"]:has(label:hover) label:has(input:checked):not(:hover) > div:last-child {{
-    width: 1px !important;
-    height: 1px !important;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
 }}
 .tlx-ends {{
     display: flex;
@@ -3557,10 +3522,15 @@ def _render_background_page():
 # supervisor's request. It starts empty: a slider handle has to start
 # somewhere, and an untouched one would be stored as an answer nobody
 # gave. Sliders that start empty have little missing data on 21 point
-# scales (Liu and Conrad 2019). The chosen value, 0 to 100, is shown above
-# the marker at the author's request, as a slider shows its value; the
-# paper form shows no numbers, and the thesis states the difference. Raw
-# TLX is the mean of the four.
+# scales (Liu and Conrad 2019). It can be clicked or dragged. No number is
+# shown: one was for a day, and on the performance line, whose good end is
+# on the left, a value such as 20 read as "20 percent successful". The
+# reversed performance scale is a known source of misread answers in the
+# NASA-TLX (Taylor 2026), so the instruction states one rule for all four
+# lines, that left means it went well, and the performance line repeats
+# it. The dashboard flags a performance answer that contradicts the
+# participant's own ratings of the answers. Raw TLX is the mean of the
+# four.
 #
 # Page one, part 2, the user experience: the UEQ-S (Schrepp, Hinderks and
 # Thomaschewski 2017), eight pairs of opposite words. The first four are
@@ -3603,8 +3573,8 @@ TLX_ITEMS = [
      "Very little", "Very much"),
     ("tlx_performance",
      "How successful were you in finding what you were looking for?",
-     "Think of whether you got the answers you needed, and how happy you "
-     "are with them.",
+     "<b>Careful: here the left end is the good end.</b> Think of whether "
+     "you got the answers you needed, and how happy you are with them.",
      "Very successful", "Not successful"),
     ("tlx_effort",
      "How much effort did it take to get those answers?",
@@ -3645,6 +3615,79 @@ UEQ_ITEMS = [
 ]
 
 
+def _install_tlx_drag():
+    """Let a press-and-drag move the marker on a TLX line, as on a slider.
+
+    The line is a radio underneath, which answers clicks only, but it looks
+    like a slider and people try to drag it. A press on a line picks the
+    nearest of its 21 points, and moving with the button or finger down
+    keeps picking the point under the pointer, by clicking that option, so
+    the stored value is whatever a click on that point would have stored.
+    Inside the form a pick does not rerun the page, so the marker follows
+    the pointer smoothly.
+
+    Injected into the parent page, as the click feedback is, and replaced
+    on every run rather than added again.
+    """
+    components.html(
+        """
+        <script>
+          (function () {
+            const doc = window.parent.document;
+            const old = doc.getElementById("mrag-tlx-drag");
+            if (old) { old.remove(); }
+            const s = doc.createElement("script");
+            s.id = "mrag-tlx-drag";
+            s.textContent = `
+              if (window.__mragTlxDown) {
+                document.removeEventListener(
+                  "pointerdown", window.__mragTlxDown, true);
+                document.removeEventListener(
+                  "pointermove", window.__mragTlxMove, true);
+                document.removeEventListener(
+                  "pointerup", window.__mragTlxUp, true);
+                document.removeEventListener(
+                  "pointercancel", window.__mragTlxUp, true);
+              }
+              window.__mragTlxGroup = null;
+              window.__mragTlxPick = function (group, x) {
+                let best = null, gap = Infinity;
+                group.querySelectorAll("label").forEach(function (l) {
+                  const r = l.getBoundingClientRect();
+                  const d = Math.abs((r.left + r.right) / 2 - x);
+                  if (d < gap) { gap = d; best = l; }
+                });
+                const input = best && best.querySelector("input");
+                if (input && !input.checked) { best.click(); }
+              };
+              window.__mragTlxDown = function (e) {
+                if (e.button !== 0) { return; }
+                const group = e.target.closest &&
+                  e.target.closest('[class*="st-key-tlx_"] [role="radiogroup"]');
+                if (!group) { return; }
+                window.__mragTlxGroup = group;
+                window.__mragTlxPick(group, e.clientX);
+              };
+              window.__mragTlxMove = function (e) {
+                const group = window.__mragTlxGroup;
+                if (!group) { return; }
+                if (!(e.buttons & 1)) { window.__mragTlxGroup = null; return; }
+                window.__mragTlxPick(group, e.clientX);
+              };
+              window.__mragTlxUp = function () { window.__mragTlxGroup = null; };
+              document.addEventListener("pointerdown", window.__mragTlxDown, true);
+              document.addEventListener("pointermove", window.__mragTlxMove, true);
+              document.addEventListener("pointerup", window.__mragTlxUp, true);
+              document.addEventListener("pointercancel", window.__mragTlxUp, true);
+            `;
+            doc.head.appendChild(s);
+          })();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def _ask_tlx(items):
     """One TLX question: the question, a line explaining it, then the line.
 
@@ -3652,7 +3695,8 @@ def _ask_tlx(items):
     can be set at a readable size; the widget keeps it as its hidden label
     for screen readers. The line is the 21 point radio, drawn by the
     stylesheet as one line with a tick per point and nothing chosen; a
-    click places a marker on the nearest point. The values stay in the
+    click, or a drag (see _install_tlx_drag), places a marker on the
+    nearest point. The values stay in the
     markup, clipped out of sight, and the answer stored is the value, 0 to
     100.
     """
@@ -3726,6 +3770,7 @@ def _render_closing_page():
     does not trigger a rerun on every click. All sixteen are required: a
     score cannot be computed from part of its items.
     """
+    _install_tlx_drag()
     _study_intake_header(
         "Almost done",
         "Sixteen quick questions about the system you just used, then one "
@@ -3739,8 +3784,9 @@ def _render_closing_page():
             st.markdown('<div class="closing-part">Part 1 of 3 · Finding '
                         'information with the system</div>'
                         '<div class="closing-instr">Think about the videos '
-                        'you used today. Click on each line where your '
-                        'answer lies. Click again to move it.</div>',
+                        'you used today. <b>On every line, left means it '
+                        'went well, right means it was hard.</b> Click or '
+                        'drag on each line to place your answer.</div>',
                         unsafe_allow_html=True)
             picked = _ask_tlx(TLX_ITEMS)
             st.markdown(f'<div class="closing-part">Part 2 of 3 · The '

@@ -224,7 +224,7 @@ def closing_scores(answers: dict):
             mean_of(["bi_future"]))
 
 
-def report_post_study(post):
+def report_post_study(post, rows=None):
     rule("Closing questionnaire")
     if not post:
         print("None recorded.")
@@ -276,6 +276,30 @@ def report_post_study(post):
              if str(a.get("bi_future", "")).isdigit()]
     if again:
         print(f"   {'bi_future':<18}answers {spread(again)}")
+
+    # The performance line runs the other way to the other three, a known
+    # source of misread answers (Taylor 2026). A participant whose answers
+    # were rated well but who marked success near "Not successful", or the
+    # reverse, is listed, not corrected.
+    own = defaultdict(list)
+    for r in rows or []:
+        for col in ("rating_correctness", "rating_helpfulness"):
+            if r.get(col) is not None:
+                own[r["participant_id"]].append(r[col])
+    odd = []
+    for who, a in by_person.items():
+        perf = a.get("tlx_performance")
+        if not str(perf or "").isdigit() or not own.get(who):
+            continue
+        rating, perf = mean(own[who]), int(perf)
+        if (rating >= 4 and perf >= 70) or (rating <= 2 and perf <= 30):
+            odd.append((who, rating, perf))
+    if odd:
+        print()
+        print("   Possibly reversed success answers (0 is Very successful):")
+        for who, rating, perf in odd:
+            print(f"   [{who}] answers rated {rating:.1f} of 5, success at "
+                  f"{perf} of 100")
 
     comments = [(who, a["final_comments"].strip())
                 for who, a in by_person.items()
@@ -606,7 +630,7 @@ def main():
 
     report_participants(people, rows)
     report_background(background)
-    report_post_study(post)
+    report_post_study(post, rows)
     report_ratings(rows)
     report_by_category(rows)
     report_category_feedback(catfb, rows)
