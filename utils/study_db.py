@@ -279,6 +279,14 @@ GROUP BY participant_id;
 -- Content, complete, four positions from 1 to 7, each scored as the
 -- position minus four, -3 to +3, averaged into trust_content.
 --
+-- User experience: the UEQ-S, eight positions from 1 to 7 scored the same
+-- way. ueq_pragmatic is the first four, ueq_hedonic the last four, and
+-- ueq_overall all eight (Schrepp, Hinderks and Thomaschewski 2017).
+--
+-- bi_future is the intention to use the system again, 1 to 5 agreement,
+-- and final_comments the optional last box, both from the page after the
+-- questionnaire.
+--
 -- NULL arithmetic leaves a score NULL until all its items are in, which is
 -- the right reading of an incomplete scale. Rows under keys from earlier
 -- versions of this page stay in post_study_answers and no longer appear
@@ -290,7 +298,11 @@ SELECT
     ROUND((tlx_mental + tlx_performance + tlx_effort + tlx_frustration)
           / 4.0, 1) AS raw_tlx,
     ROUND((trust_useful + trust_plausible + trust_trustworthy
-           + trust_accurate) / 4.0 - 4, 2) AS trust_content
+           + trust_accurate) / 4.0 - 4, 2) AS trust_content,
+    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04) / 4.0 - 4, 2) AS ueq_pragmatic,
+    ROUND((ueq_05 + ueq_06 + ueq_07 + ueq_08) / 4.0 - 4, 2) AS ueq_hedonic,
+    ROUND((ueq_01 + ueq_02 + ueq_03 + ueq_04
+         + ueq_05 + ueq_06 + ueq_07 + ueq_08) / 8.0 - 4, 2) AS ueq_overall
 FROM (
     SELECT
         participant_id AS participant,
@@ -302,6 +314,16 @@ FROM (
         MAX(CASE WHEN question_key = 'trust_plausible'   THEN CAST(answer AS INTEGER) END) AS trust_plausible,
         MAX(CASE WHEN question_key = 'trust_trustworthy' THEN CAST(answer AS INTEGER) END) AS trust_trustworthy,
         MAX(CASE WHEN question_key = 'trust_accurate'    THEN CAST(answer AS INTEGER) END) AS trust_accurate,
+        MAX(CASE WHEN question_key = 'ueq_01'           THEN CAST(answer AS INTEGER) END) AS ueq_01,
+        MAX(CASE WHEN question_key = 'ueq_02'           THEN CAST(answer AS INTEGER) END) AS ueq_02,
+        MAX(CASE WHEN question_key = 'ueq_03'           THEN CAST(answer AS INTEGER) END) AS ueq_03,
+        MAX(CASE WHEN question_key = 'ueq_04'           THEN CAST(answer AS INTEGER) END) AS ueq_04,
+        MAX(CASE WHEN question_key = 'ueq_05'           THEN CAST(answer AS INTEGER) END) AS ueq_05,
+        MAX(CASE WHEN question_key = 'ueq_06'           THEN CAST(answer AS INTEGER) END) AS ueq_06,
+        MAX(CASE WHEN question_key = 'ueq_07'           THEN CAST(answer AS INTEGER) END) AS ueq_07,
+        MAX(CASE WHEN question_key = 'ueq_08'           THEN CAST(answer AS INTEGER) END) AS ueq_08,
+        MAX(CASE WHEN question_key = 'bi_future'         THEN CAST(answer AS INTEGER) END) AS bi_future,
+        MAX(CASE WHEN question_key = 'final_comments'    THEN answer END) AS final_comments,
         MIN(answered_at) AS answered_at
     FROM post_study_answers
     GROUP BY participant_id

@@ -166,12 +166,17 @@ def show(participant=None):
         post = conn.execute(
             "SELECT participant_id, question_text, answer "
             "FROM post_study_answers" + where + " ORDER BY id", params).fetchall()
-        # The two scores v_post_study computes for the closing page. Read by
-        # name, because the page has changed twice (SUS, then UEQ-S, then
-        # this) and a column that no longer exists stops --show outright.
+        # The scores v_post_study computes for the closing pages. Read by
+        # name, and only those the view has: the page has changed several
+        # times, the view is rebuilt only when the app next opens the
+        # database, and a column that is not there stops --show outright.
+        have = {r[1] for r in conn.execute("PRAGMA table_info(v_post_study)")}
+        wanted = [c for c in ("raw_tlx", "trust_content", "ueq_pragmatic",
+                              "ueq_hedonic", "bi_future") if c in have]
         scores = conn.execute(
-            "SELECT participant, raw_tlx, trust_content FROM v_post_study" +
-            (" WHERE participant = ?" if participant else ""), params).fetchall()
+            "SELECT participant, " + ", ".join(wanted) + " FROM v_post_study"
+            + (" WHERE participant = ?" if participant else ""),
+            params).fetchall() if wanted else []
         catfb = (conn.execute(
             "SELECT participant_id, category, position, n_answers, "
             "question_text, answer FROM category_feedback" + where +
@@ -200,10 +205,14 @@ def show(participant=None):
 
     if post:
         rule("Closing questionnaire")
-        for who, tlx, trust in scores:
-            print(f"  [{who}] workload (Raw TLX) "
-                  f"{'incomplete' if tlx is None else tlx}, trust "
-                  f"{'incomplete' if trust is None else trust}")
+        names = {"raw_tlx": "workload (Raw TLX)", "trust_content": "trust",
+                 "ueq_pragmatic": "UEQ-S pragmatic",
+                 "ueq_hedonic": "UEQ-S hedonic", "bi_future": "use again"}
+        for row in scores:
+            parts = [f"{names[k]} "
+                     f"{'incomplete' if row[k] is None else row[k]}"
+                     for k in row.keys() if k != "participant"]
+            print(f"  [{row['participant']}] " + ", ".join(parts))
         for b in post:
             print(f"  [{b['participant_id']}] {b['question_text']}")
             print(f"      → {b['answer']}")

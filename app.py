@@ -2467,26 +2467,118 @@ summary:focus-visible {{
     clip-path: inset(50%);
     white-space: nowrap;
 }}
-/* NASA-TLX: the official 21 point line, 0 to 100 in steps of 5, drawn as
-   small unnumbered points on one row with the two ends named under it.
-   The middle point is drawn a little stronger, as the paper form marks
-   its midpoint. The value stays in the markup for screen readers. */
+/* NASA-TLX as a line to click: the official 21 points, 0 to 100 in steps
+   of 5, drawn as one line with a small tick at each point and nothing
+   chosen. A click places a round marker on the nearest point and fills
+   the line up to it; another click moves it. Underneath it is the same
+   radio as before, each option an equal slice of the line, so the stored
+   value and the required check do not change. The middle tick is taller,
+   as the paper form marks its midpoint, and the value stays in the markup
+   for screen readers. Each slice draws its own piece of the line, grey or
+   filled, so the two can never sit at different heights; the first and
+   last slices draw only their inner half, so the line runs from the first
+   point to the last. */
 [class*="st-key-tlx_"] div[role="radiogroup"] {{
+    position: relative;
     flex-wrap: nowrap !important;
-    gap: 4px !important;
-    width: max-content !important;
+    gap: 0 !important;
+    width: 100% !important;
+    height: 38px;
+    align-items: stretch;
 }}
 [class*="st-key-tlx_"] div[role="radiogroup"] label {{
     position: relative;
-    width: 18px;
-    min-width: 18px;
-    height: 18px;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 38px;
     padding: 0 !important;
-    border-radius: 50% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: linear-gradient({LINE}, {LINE}) center / 100% 4px
+                no-repeat !important;
     justify-content: center;
 }}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:nth-child(11) {{
-    border-width: 2px !important;
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child {{
+    background: linear-gradient({LINE}, {LINE}) right center / 50% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child {{
+    background: linear-gradient({LINE}, {LINE}) left center / 50% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label::before {{
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2px;
+    height: 12px;
+    margin: -6px 0 0 -1px;
+    border-radius: 1px;
+    background: {LINE_CONTROL};
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:nth-child(11)::before {{
+    height: 20px;
+    margin-top: -10px;
+}}
+/* The line fills from the start to the choice: whole slices before it,
+   half of the first slice and half of the chosen one. */
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(~ label input:checked) {{
+    background: linear-gradient({ACCENT}, {ACCENT}) center / 100% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(~ label input:checked) {{
+    background: linear-gradient({ACCENT}, {ACCENT}) right center / 50% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked) {{
+    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 4px
+                no-repeat,
+                linear-gradient({LINE}, {LINE}) right center / 50% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(input:checked) {{
+    background: linear-gradient({LINE}, {LINE}) right center / 50% 4px
+                no-repeat !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child:has(input:checked) {{
+    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 4px
+                no-repeat !important;
+}}
+/* A click focuses the point, and the general keyboard ring would draw a
+   box round one slice of the line. The ring goes on the marker instead,
+   and only for the keyboard. */
+[class*="st-key-tlx_"] div[role="radiogroup"] label:focus-within {{
+    outline: none !important;
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:focus-visible)::after {{
+    box-shadow: 0 0 0 1px {ACCENT}, 0 0 0 4px {ACCENT_LINE};
+}}
+/* The marker, hidden until its point is chosen. Before anything is
+   chosen, a pale one shows where a click would land. */
+[class*="st-key-tlx_"] div[role="radiogroup"] label::after {{
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    border-radius: 50%;
+    background: {ACCENT};
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 0 0 1px {ACCENT};
+    transform: scale(0);
+    transition: transform var(--dur-quick) var(--ease);
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked)::after {{
+    transform: scale(1);
+}}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:hover:not(:has(input:checked))::after {{
+    transform: scale(.7);
+    background: {ACCENT_LINE};
+    box-shadow: none;
 }}
 [class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child {{
     position: absolute !important;
@@ -2500,11 +2592,10 @@ summary:focus-visible {{
 .tlx-ends {{
     display: flex;
     justify-content: space-between;
-    width: 458px;
-    max-width: 100%;
+    width: 100%;
     font-size: var(--fs-sm);
     color: {INK_MUTED};
-    margin: -2px 0 20px;
+    margin: -10px 0 20px;
 }}
 .ueq-pole {{
     font-size: var(--fs-base);
@@ -2968,17 +3059,18 @@ from utils.background_questions import (  # noqa: E402
     VIDEO_TYPE_OPTIONS)
 
 
-def _study_intake_header(step: str, caption: str):
-    """Centred heading for the second intake step.
+def _study_intake_header(step: str, caption: str,
+                         title: str = "A few quick questions"):
+    """Centred heading for the questionnaire pages.
 
     The sign in step carries its own heading inside its tile, so this is
-    used once, on the background questions.
+    used on the background questions and the two closing pages.
     """
     st.markdown(
         f"""
         <div class="intake-head">
           <span class="intake-step">{step}</span>
-          <h2>A few quick questions</h2>
+          <h2>{title}</h2>
           <p>{caption}</p>
         </div>
         """,
@@ -3394,38 +3486,59 @@ def _render_background_page():
 # ═══════════════════════════════════════════════════════════════
 # Closing questionnaire — after the session, before goodbye
 # ═══════════════════════════════════════════════════════════════
-# DRAFT, to be reviewed with the supervisor. Eight questions in two parts,
-# and no comment box: the category windows already ask what worked and what
-# did not, and asked the per category judgements (correct, find, rely), so
-# the closing page measures only what nothing else in the session measures.
+# Two pages, as the supervisor asked on 8 October 2026: the questionnaire,
+# then one more step before Thank you.
 #
-# Part 1, workload: a Raw NASA-TLX (Hart and Staveland 1988; Hart 2006)
-# with four of its six subscales. Mental demand, effort and frustration
-# are the cost of using the system; performance is the participant's own
-# view of whether they succeeded, which RQ3 asks. Physical demand is left
-# out because the task is reading and clicking, and temporal demand because
-# the tasks are self-paced; Raw TLX allows dropping subscales that do not
-# apply. Each question is the subscale's own definition (Hart and
-# Staveland 1988) put in plain words for this task, with no subscale name
-# on screen. The end labels answer the question asked (Very little to Very
-# much rather than Low to High), and the low workload end is always on the
-# left, so performance runs from Very successful to Not successful and a
-# higher value means more workload on all four. The official 21 point
-# line, 0 to 100 in steps of 5, without numbers. Raw TLX is the mean of
-# the four.
+# Page one, part 1, workload: a Raw NASA-TLX (Hart and Staveland 1988; Hart
+# 2006) with four of its six subscales. Mental demand, effort and
+# frustration are the cost of using the system; performance is the
+# participant's own view of whether they succeeded, which RQ3 asks.
+# Physical demand is left out because the task is reading and clicking,
+# and temporal demand because the tasks are self-paced; Raw TLX allows
+# dropping subscales that do not apply. Each question is the subscale's
+# own definition (Hart and Staveland 1988) put in plain words for this
+# task, with no subscale name on screen. The end labels answer the
+# question asked (Very little to Very much rather than Low to High), and
+# the low workload end is always on the left, so performance runs from
+# Very successful to Not successful and a higher value means more
+# workload on all four. The official 21 point scale, 0 to 100 in steps of
+# 5, drawn as a line the participant taps rather than as 21 dots, at the
+# supervisor's request. It starts empty: a slider handle has to start
+# somewhere, and an untouched one would be stored as an answer nobody
+# gave. Sliders that start empty have little missing data on 21 point
+# scales (Liu and Conrad 2019). Raw TLX is the mean of the four.
 #
-# Part 2, trust in the system as a whole: the UEQ+ scale Trustworthiness of
-# Content (Schrepp and Thomaschewski 2019), complete, with its own
+# Page one, part 2, the user experience: the UEQ-S (Schrepp, Hinderks and
+# Thomaschewski 2017), eight pairs of opposite words. The first four are
+# pragmatic quality, whether the system helps get the task done; the last
+# four are hedonic quality, whether it is engaging to use. The supervisor
+# asked for a complete user experience instrument rather than four items;
+# the author chose the short version over the 26 item UEQ to keep the end
+# of the session short. The handbook reserves the UEQ-S for settings where
+# the full UEQ is too long and says it gives only the two meta dimensions,
+# which the thesis states as a limitation. Wording, order and polarity are
+# the published English version (negative word on the left) and must not
+# be edited. Each position minus four, -3 to +3; the handbook reads a
+# mean above +0.8 as positive and below -0.8 as negative.
+#
+# Then trust in the system's information: the UEQ+ scale Trustworthiness
+# of Content (Schrepp and Thomaschewski 2019), complete, with its own
 # introductory sentence. The category windows ask whether participants
 # would rely on the system for one kind of video; this asks about the
 # system overall, which RQ3 names. The UEQ+ handbook forbids dropping
-# single items from a scale, so it is all four pairs or none, and only
-# complete it is the published scale. Its sentence says "product"; it says
-# "system" here, the word the participant has seen all session. Scored as
-# each position minus four, -3 to +3, averaged.
+# single items from a scale, so it is all four pairs or none. Its sentence
+# says "product"; it says "system" here, the word the participant has seen
+# all session. Scored like the UEQ-S.
 #
-# This replaced the UEQ-S and three agreement items, whose rows stay in
-# post_study_answers under their old keys.
+# Page two, one last thing: intention to use, the construct the technology
+# acceptance literature (Davis 1989; Venkatesh et al. 2003) finds predicts
+# actual use, as one agreement statement on the same five point scale as
+# the category windows, and an optional box for a last question or
+# observation, which the supervisor asked for.
+#
+# The first UEQ-S version of this page used the keys ueq_01 to ueq_08 and
+# bi_future too, so any rows from then join these. Rows under keys from
+# other earlier versions stay in post_study_answers and are not scored.
 TLX_SCALE = [str(v) for v in range(0, 101, 5)]
 # (key, question, explanation under it, low end, high end)
 TLX_ITEMS = [
@@ -3462,24 +3575,43 @@ TRUST_ITEMS = [
 ]
 UEQ_SCALE = ["1", "2", "3", "4", "5", "6", "7"]
 
+# (key, negative word, positive word): the UEQ-S as published, pragmatic
+# quality first, then hedonic. The handbook gives no standard sentence for
+# the short version, so the question above the pairs is plain.
+UEQ_INTRO = "How would you describe the system?"
+UEQ_ITEMS = [
+    ("ueq_01", "obstructive", "supportive"),
+    ("ueq_02", "complicated", "easy"),
+    ("ueq_03", "inefficient", "efficient"),
+    ("ueq_04", "confusing", "clear"),
+    ("ueq_05", "boring", "exciting"),
+    ("ueq_06", "not interesting", "interesting"),
+    ("ueq_07", "conventional", "inventive"),
+    ("ueq_08", "usual", "leading edge"),
+]
+
 
 def _ask_tlx(items):
     """One TLX question: the question, a line explaining it, then the line.
 
     The question is drawn as text rather than as the widget's label, so it
     can be set at a readable size; the widget keeps it as its hidden label
-    for screen readers. The line has 21 unnumbered points; the values stay
-    in the markup, clipped out of sight, and the answer stored is the
-    value, 0 to 100.
+    for screen readers. The line is the 21 point radio, drawn by the
+    stylesheet as one line with a tick per point and nothing chosen; a
+    click places a marker on the nearest point. The values stay in the
+    markup, clipped out of sight, and the answer stored is the value, 0 to
+    100.
     """
     picked = {}
     for key, question, hint, low, high in items:
         st.markdown(f'<div class="closing-q">{question}</div>'
                     f'<div class="closing-hint">{hint}</div>',
                     unsafe_allow_html=True)
+        # Stretched, so the line spans the column; sized to its content
+        # the drawn line has no width at all.
         picked[key] = st.radio(
             question, TLX_SCALE, index=None, horizontal=True, key=key,
-            label_visibility="collapsed",
+            label_visibility="collapsed", width="stretch",
         )
         st.markdown(f'<div class="tlx-ends"><span>{low}</span>'
                     f'<span>{high}</span></div>', unsafe_allow_html=True)
@@ -3518,39 +3650,52 @@ def _ask_ueq(items):
 AGREE_SCALE = ["1", "2", "3", "4", "5"]
 AGREE_HINT = "1 = strongly disagree · 5 = strongly agree"
 
+# The last page, in the shape _ask_items takes.
+FINAL_ITEMS = [
+    ("bi_future", "I would like to use this system in the future.",
+     AGREE_SCALE, AGREE_HINT, "one"),
+    ("final_comments", "Any final questions or observations? (optional)",
+     None, "For example: something you expected the system to do, or "
+     "something that surprised you.", "text"),
+]
+
 
 def _render_closing_page():
-    """The questionnaire that ends a session.
+    """The questionnaire that ends a session, before the last page.
 
     Everything is inside one form, so a participant working down the page
-    does not trigger a rerun on every click. All eight are required: a
+    does not trigger a rerun on every click. All sixteen are required: a
     score cannot be computed from part of its items.
     """
     _study_intake_header(
-        "Last step",
-        "Eight quick questions about the system you just used, then you are "
-        "done. Answer for the system, not for yourself: it is the thing "
-        "being tested.",
+        "Almost done",
+        "Sixteen quick questions about the system you just used, then one "
+        "last page. Answer for the system, not for yourself: it is the "
+        "thing being tested.",
     )
 
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         with st.form("study_closing", clear_on_submit=False):
-            st.markdown('<div class="closing-part">Part 1 of 2 · Finding '
+            st.markdown('<div class="closing-part">Part 1 of 3 · Finding '
                         'information with the system</div>'
                         '<div class="closing-instr">Think about the videos '
-                        'you used today. Click the point on each line that '
-                        'fits best.</div>', unsafe_allow_html=True)
+                        'you used today. Click on each line where your '
+                        'answer lies. Click again to move it.</div>',
+                        unsafe_allow_html=True)
             picked = _ask_tlx(TLX_ITEMS)
-            st.markdown(f'<div class="closing-part">Part 2 of 2 · The '
-                        f'system\'s answers</div>'
+            st.markdown(f'<div class="closing-part">Part 2 of 3 · The '
+                        f'system and its answers</div>'
                         f'<div class="closing-instr">For each pair, click '
                         f'the circle closest to the word that fits better. '
                         f'The middle circle means neither.</div>'
-                        f'<div class="closing-q">{TRUST_INTRO}</div>',
+                        f'<div class="closing-q">{UEQ_INTRO}</div>',
                         unsafe_allow_html=True)
+            picked.update(_ask_ueq(UEQ_ITEMS))
+            st.markdown(f'<div class="closing-q" style="margin-top:18px;">'
+                        f'{TRUST_INTRO}</div>', unsafe_allow_html=True)
             picked.update(_ask_ueq(TRUST_ITEMS))
-            submitted = st.form_submit_button("Finish", type="primary",
+            submitted = st.form_submit_button("Continue", type="primary",
                                               width="stretch")
 
         if submitted:
@@ -3558,6 +3703,8 @@ def _render_closing_page():
             # the database records exactly what the participant was shown.
             asked = ([(k, f"{q} ({lo} to {hi}, 0 to 100)")
                       for k, q, _, lo, hi in TLX_ITEMS]
+                     + [(k, f"{UEQ_INTRO} {l} – {r}")
+                        for k, l, r in UEQ_ITEMS]
                      + [(k, f"{TRUST_INTRO} {l} – {r}")
                         for k, l, r in TRUST_ITEMS])
             missing = [q for k, q in asked if not picked.get(k)]
@@ -3569,6 +3716,67 @@ def _render_closing_page():
                     session_id=st.session_state.study_session_id,
                     participant=st.session_state.study_participant,
                     answers=[(k, q, picked[k]) for k, q in asked],
+                )
+                if not ok:
+                    # Said on the next page too, since this one is gone by
+                    # the time anyone could read it here.
+                    st.session_state.closing_save_failed = True
+                st.session_state.study_stage = "final"
+                _request_scroll("top")
+                st.rerun()
+
+        if _is_facilitator():
+            with st.expander("Facilitator"):
+                st.caption("Skip the questionnaire. Under `dev` nothing is "
+                           "recorded either way.")
+                if st.button("Skip (development)", width="stretch"):
+                    st.session_state.study_stage = "final"
+                    _request_scroll("top")
+                    st.rerun()
+
+
+def _render_final_page():
+    """One last thing: intention to use, and an optional last comment.
+
+    The step the supervisor asked for between the questionnaire and Thank
+    you. The session is marked finished here, not on the page before, so
+    a participant who stops after the questionnaire is not counted as
+    having finished.
+    """
+    _study_intake_header(
+        "Last step",
+        "One more question and, if you like, a last comment. Then you are "
+        "done.",
+        title="One last thing",
+    )
+
+    _, mid, _ = st.columns([1, 3, 1])
+    with mid:
+        if st.session_state.pop("closing_save_failed", False):
+            st.warning("Your answers on the previous page could not be "
+                       "fully saved. Tell the facilitator before you leave.")
+        with st.form("study_final", clear_on_submit=False):
+            st.markdown('<div class="closing-part">Part 3 of 3 · Looking '
+                        'ahead</div>', unsafe_allow_html=True)
+            picked = _ask_items(FINAL_ITEMS, "final", horizontal=True)
+            submitted = st.form_submit_button("Finish", type="primary",
+                                              width="stretch")
+
+        if submitted:
+            if not picked["bi_future"]:
+                st.error("Please answer the first question. The comment "
+                         "box is optional.")
+            else:
+                ok = study_logger.log_post_study(
+                    session_id=st.session_state.study_session_id,
+                    participant=st.session_state.study_participant,
+                    answers=[
+                        ("bi_future", f"{FINAL_ITEMS[0][1]} (1 strongly "
+                         f"disagree to 5 strongly agree)",
+                         picked["bi_future"]),
+                        ("final_comments", FINAL_ITEMS[1][1],
+                         picked["final_comments"]),
+                    ],
                 )
                 study_logger.log_session_end(
                     session_id=st.session_state.study_session_id,
@@ -3583,9 +3791,10 @@ def _render_closing_page():
 
         if _is_facilitator():
             with st.expander("Facilitator"):
-                st.caption("Skip the questionnaire. Under `dev` nothing is "
+                st.caption("Skip this page. Under `dev` nothing is "
                            "recorded either way.")
-                if st.button("Skip (development)", width="stretch"):
+                if st.button("Skip (development)", width="stretch",
+                             key="skip_final"):
                     st.session_state.study_stage = "done"
                     _request_scroll("top")
                     st.rerun()
@@ -6618,6 +6827,10 @@ def main():
         return
     if st.session_state.study_stage == "closing":
         _render_closing_page()
+        _emit_page_actions()
+        return
+    if st.session_state.study_stage == "final":
+        _render_final_page()
         _emit_page_actions()
         return
     if st.session_state.study_stage == "done":

@@ -169,22 +169,30 @@ def report_background(background):
 TLX_KEYS = ["tlx_mental", "tlx_performance", "tlx_effort", "tlx_frustration"]
 TRUST_KEYS = ["trust_useful", "trust_plausible", "trust_trustworthy",
               "trust_accurate"]
+UEQ_PRAGMATIC = ["ueq_01", "ueq_02", "ueq_03", "ueq_04"]
+UEQ_HEDONIC = ["ueq_05", "ueq_06", "ueq_07", "ueq_08"]
+FINAL_KEYS = ["bi_future", "final_comments"]
 
 
 def closing_scores(answers: dict):
-    """(raw TLX 0 to 100, trust -3 to +3), each None if its items are incomplete.
+    """(raw TLX, trust, UEQ-S pragmatic, UEQ-S hedonic, use again).
 
-    Raw TLX is the mean of the four subscales, where higher is more workload
-    on all four (Hart 2006). Trust is the complete UEQ+ scale
-    Trustworthiness of Content: each position 1 to 7 minus four, averaged
-    (Schrepp and Thomaschewski 2019).
+    Each is None if its items are incomplete. Raw TLX is the mean of the
+    four subscales, 0 to 100, where higher is more workload on all four
+    (Hart 2006). Trust is the complete UEQ+ scale Trustworthiness of
+    Content (Schrepp and Thomaschewski 2019) and the two UEQ-S scores are
+    the first and last four pairs (Schrepp, Hinderks and Thomaschewski
+    2017): each position 1 to 7 minus four, averaged, -3 to +3. Use again
+    is the one agreement statement on the last page, 1 to 5.
     """
     def mean_of(keys, shift=0):
         try:
             return mean([int(answers[k]) - shift for k in keys])
         except (KeyError, ValueError, TypeError):
             return None
-    return mean_of(TLX_KEYS), mean_of(TRUST_KEYS, shift=4)
+    return (mean_of(TLX_KEYS), mean_of(TRUST_KEYS, shift=4),
+            mean_of(UEQ_PRAGMATIC, shift=4), mean_of(UEQ_HEDONIC, shift=4),
+            mean_of(["bi_future"]))
 
 
 def report_post_study(post):
@@ -198,16 +206,24 @@ def report_post_study(post):
 
     scores = [(who, closing_scores(a)) for who, a in by_person.items()]
     print(f"{len(by_person)} participant(s) answered")
-    print(f"   {'':<10}{'raw TLX':>9}{'trust':>8}")
-    for who, (tlx, trust) in scores:
-        print(f"   {who:<10}"
-              f"{'—' if tlx is None else f'{tlx:.1f}':>9}"
-              f"{'—' if trust is None else f'{trust:+.2f}':>8}")
+    print(f"   {'':<10}{'raw TLX':>9}{'trust':>8}{'pragm.':>8}"
+          f"{'hedon.':>8}{'again':>7}")
+
+    def cell(v, form, width):
+        return f"{'—' if v is None else format(v, form):>{width}}"
+
+    for who, (tlx, trust, prag, hed, again) in scores:
+        print(f"   {who:<10}{cell(tlx, '.1f', 9)}{cell(trust, '+.2f', 8)}"
+              f"{cell(prag, '+.2f', 8)}{cell(hed, '+.2f', 8)}"
+              f"{cell(again, '.0f', 7)}")
 
     print()
     for i, (name, scale) in enumerate((
             ("Raw TLX", "0 to 100, higher is more workload"),
-            ("Trust", "-3 to +3, UEQ+ Trustworthiness of Content"))):
+            ("Trust", "-3 to +3, UEQ+ Trustworthiness of Content"),
+            ("Pragm.", "-3 to +3, UEQ-S pragmatic quality"),
+            ("Hedon.", "-3 to +3, UEQ-S hedonic quality"),
+            ("Again", "1 to 5, would like to use it in the future"))):
         vals = [sc[i] for _, sc in scores if sc[i] is not None]
         if not vals:
             continue
@@ -220,13 +236,23 @@ def report_post_study(post):
     # one made of the reverse. With about twenty participants the interval
     # around each mean is wide, so these are positions, not verdicts.
     print()
-    for key in TLX_KEYS + TRUST_KEYS:
+    for key in TLX_KEYS + UEQ_PRAGMATIC + UEQ_HEDONIC + TRUST_KEYS:
         vals = [int(a[key]) for a in by_person.values()
                 if str(a.get(key, "")).lstrip("-").isdigit()]
         if vals:
             print(f"   {key:<18}mean {fmt(mean(vals), 1):>6}  n {len(vals)}")
 
-    old = {a["question_key"] for a in post} - set(TLX_KEYS) - set(TRUST_KEYS)
+    comments = [(who, a["final_comments"].strip())
+                for who, a in by_person.items()
+                if (a.get("final_comments") or "").strip()]
+    if comments:
+        print("\n   Final questions and observations:")
+        for who, text in comments:
+            print(f"   [{who}] {text}")
+
+    old = ({a["question_key"] for a in post} - set(TLX_KEYS)
+           - set(TRUST_KEYS) - set(UEQ_PRAGMATIC) - set(UEQ_HEDONIC)
+           - set(FINAL_KEYS))
     if old:
         print(f"\n   {len(old)} item key(s) from an earlier version of this "
               f"page are stored but not scored.")

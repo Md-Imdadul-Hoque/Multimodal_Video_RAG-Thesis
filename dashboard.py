@@ -1093,23 +1093,46 @@ def dashboard():
     if post.empty:
         st.caption("No one has reached it yet.")
     else:
-        tlx = post["raw_tlx"].dropna()
-        trust = post["trust_content"].dropna()
-        q1, q2, q3 = st.columns(3)
-        q1.metric("Completed", f"{len(post)} of {n_people}")
-        q2.metric("Workload (Raw TLX)", f"{tlx.mean():.1f} of 100"
-                  if len(tlx) else "—",
-                  help="Mean of mental demand, performance, effort and "
-                       "frustration. Higher is more workload.")
-        q3.metric("Trust in the information", f"{trust.mean():+.2f}"
-                  if len(trust) else "—",
-                  help="UEQ+ Trustworthiness of Content, -3 to +3.")
+        def col(name):
+            # A database the app has not reopened since a column was added
+            # has an older view without it.
+            return (pd.to_numeric(post[name], errors="coerce").dropna()
+                    if name in post else pd.Series(dtype=float))
+
+        tlx, trust = col("raw_tlx"), col("trust_content")
+        prag, hed, future = (col("ueq_pragmatic"), col("ueq_hedonic"),
+                             col("bi_future"))
+        q = st.columns(6)
+        q[0].metric("Completed", f"{len(post)} of {n_people}")
+        q[1].metric("Workload (Raw TLX)", f"{tlx.mean():.1f} of 100"
+                    if len(tlx) else "—",
+                    help="Mean of mental demand, performance, effort and "
+                         "frustration. Higher is more workload.")
+        q[2].metric("UEQ-S pragmatic", f"{prag.mean():+.2f}"
+                    if len(prag) else "—",
+                    help="Supportive, easy, efficient, clear. -3 to +3; the "
+                         "handbook reads above +0.8 as positive and below "
+                         "-0.8 as negative.")
+        q[3].metric("UEQ-S hedonic", f"{hed.mean():+.2f}"
+                    if len(hed) else "—",
+                    help="Exciting, interesting, inventive, leading edge. "
+                         "-3 to +3, read the same way.")
+        q[4].metric("Trust in the information", f"{trust.mean():+.2f}"
+                    if len(trust) else "—",
+                    help="UEQ+ Trustworthiness of Content, -3 to +3.")
+        q[5].metric("Would use it again", f"{future.mean():.2f}"
+                    if len(future) else "—",
+                    help="\"I would like to use this system in the "
+                         "future.\" 1 strongly disagree to 5 strongly "
+                         "agree, from the last page.")
         st.caption(
             "Workload is a Raw NASA-TLX with four of its six subscales, each "
             "0 to 100, where higher is more workload on all four (performance "
-            "runs from Very successful to Not successful). Trust is the UEQ+ "
-            "scale Trustworthiness of Content: four pairs of opposite words, "
-            "each scored -3 to +3."
+            "runs from Very successful to Not successful). The UEQ-S is eight "
+            "pairs of opposite words, four pragmatic and four hedonic; trust "
+            "is the UEQ+ scale Trustworthiness of Content, four pairs. Every "
+            "pair is scored -3 to +3. Would use it again is one agreement "
+            "statement on the page after the questionnaire."
         )
 
         # Everything each person actually chose, not just what it averages
@@ -1120,9 +1143,15 @@ def dashboard():
             ("tlx_mental", "Mental"), ("tlx_performance", "Performance"),
             ("tlx_effort", "Effort"), ("tlx_frustration", "Frustration"),
             ("raw_tlx", "Raw TLX"),
+            ("ueq_01", "Supportive"), ("ueq_02", "Easy"),
+            ("ueq_03", "Efficient"), ("ueq_04", "Clear"),
+            ("ueq_05", "Exciting"), ("ueq_06", "Interesting"),
+            ("ueq_07", "Inventive"), ("ueq_08", "Leading edge"),
+            ("ueq_pragmatic", "Pragmatic"), ("ueq_hedonic", "Hedonic"),
             ("trust_useful", "Useful"), ("trust_plausible", "Plausible"),
             ("trust_trustworthy", "Trustworthy"),
             ("trust_accurate", "Accurate"), ("trust_content", "Trust"),
+            ("bi_future", "Use again"),
         ]
         cols = [c for c, _ in labels if c in post]
         if cols:
@@ -1132,9 +1161,22 @@ def dashboard():
             st.dataframe(table, width="stretch", hide_index=True)
             st.caption(
                 "TLX columns are 0 to 100. The word pair columns are the "
-                "raw positions, 1 to 7, with the negative word at 1; Trust "
-                "is those positions minus four, averaged."
+                "raw positions, 1 to 7, with the negative word at 1; "
+                "Pragmatic, Hedonic and Trust are those positions minus "
+                "four, averaged. Use again is 1 to 5."
             )
+        if "final_comments" in post:
+            notes = post[["participant", "final_comments"]].copy()
+            notes = notes[notes["final_comments"].fillna("").str.strip()
+                          != ""]
+            st.markdown(f"**Final questions and observations** "
+                        f"({len(notes)})")
+            if len(notes):
+                st.dataframe(notes, width="stretch", hide_index=True,
+                             column_config={"participant": "Participant",
+                                            "final_comments": "Comment"})
+            else:
+                st.caption("None yet. The box is optional.")
 
     st.divider()
 
