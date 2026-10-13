@@ -140,15 +140,25 @@ def msd(values, fmt: str = ".2f", signed: bool = False) -> str:
     return f"{format(s.mean(), f)} ± {format(s.std(), fmt)}"
 
 
-def spread_chart(df: pd.DataFrame, value: str, group: str, domain: list,
-                 order: list = None, title: str = None):
-    """Every answer as a dot, with the mean and one SD either side over it.
+def _ordered(present, order):
+    """The groups present, in the given order and then alphabetically."""
+    first = [g for g in (order or []) if g in present]
+    return first + sorted(g for g in present if g not in first)
 
-    The whiskers say how much people disagreed; the dots say how, whether
-    spread evenly or split into two groups, which a mean and a standard
-    deviation alone cannot tell apart. Each dot is nudged up or down by a
-    fixed amount derived from its row, so answers on the same value stay
-    visible and the picture does not move on every refresh.
+
+def mean_sd_chart(df: pd.DataFrame, value: str, group: str, domain: list,
+                  base: float, order: list = None, title: str = None,
+                  zones: bool = False, fmt: str = ".2f"):
+    """One bar per group to its mean, with a line for one SD either side.
+
+    The usual way to show a mean with its spread, and what the supervisor
+    meant by error indication. The numbers themselves are written into the
+    row label, so nothing has to be read off the axis. The bar starts at
+    base: the bottom of a 1 to 5 scale, or 0 on a scale that has a
+    neutral middle, where a bar to the left is a negative mean. The SD
+    line stops at the ends of the scale rather than running off the chart.
+    With zones, the -3 to +3 scale is shaded as the UEQ handbook reads it:
+    below -0.8 negative, -0.8 to +0.8 neutral, above +0.8 positive.
     """
     d = df[[group, value]].copy()
     d[value] = pd.to_numeric(d[value], errors="coerce")
@@ -158,43 +168,137 @@ def spread_chart(df: pd.DataFrame, value: str, group: str, domain: list,
     if d.empty:
         need("No answers yet.")
         return
-    counts = d[group].value_counts()
-    d["row"] = d[group].map(lambda g: f"{g}  (n = {counts[g]})")
-    rows = [f"{g}  (n = {counts[g]})" for g in (order or sorted(counts.index))
-            if g in counts.index]
-    d["jitter"] = [((zlib.crc32(f"{g}|{i}".encode()) % 1000) / 1000 - 0.5)
-                   * 16 for i, g in zip(range(len(d)), d[group])]
-    # Clamped, so a whisker that one SD would carry past the end of the
-    # scale (a mean of 4.8 with an SD of 0.6 on a 1 to 5 item) stops at
-    # the edge instead of being drawn outside the chart.
-    scale = alt.Scale(domain=domain, clamp=True)
-    x = alt.X(f"{value}:Q", title=None, scale=scale,
-              axis=alt.Axis(tickMinStep=1))
+    stat = d.groupby(group)[value].agg(["mean", "std", "count"]).reset_index()
+    stat["std"] = stat["std"].fillna(0.0)
+    stat["lo"] = (stat["mean"] - stat["std"]).clip(lower=domain[0])
+    stat["hi"] = (stat["mean"] + stat["std"]).clip(upper=domain[1])
+    stat["base"] = base
+    sign = "+" if base == 0 and domain[0] < 0 else ""
+    stat["row"] = [
+        f"{g}   {format(m, sign + fmt)} ± {format(sd, fmt)}   (n = {int(n)})"
+        for g, m, sd, n in zip(stat[group], stat["mean"], stat["std"],
+                               stat["count"])]
+    by_group = dict(zip(stat[group], stat["row"]))
+    rows = [by_group[g] for g in _ordered(set(stat[group]), order)]
+    x_scale = alt.Scale(domain=domain)
     y = alt.Y("row:N", sort=rows, title=None,
-              axis=alt.Axis(labelLimit=320, labelOverlap=False,
-                            labelFontSize=11))
-    dots = alt.Chart(d).mark_circle(size=60, opacity=0.5, color=ACCENT).encode(
-        x=x, y=y, yOffset=alt.YOffset("jitter:Q"),
+              axis=alt.Axis(labelLimit=460, labelFontSize=12,
+                            labelOverlap=False))
+    layers = []
+    if zones:
+        z = pd.DataFrame({"x0": [domain[0], -0.8, 0.8],
+                          "x1": [-0.8, 0.8, domain[1]],
+                          "zone": ["negative", "neutral", "positive"]})
+        layers.append(alt.Chart(z).mark_rect(opacity=0.45).encode(
+            x=alt.X("x0:Q", scale=x_scale, title=None), x2="x1:Q",
+            color=alt.Color("zone:N", legend=None, scale=alt.Scale(
+                domain=["negative", "neutral", "positive"],
+                range=["#F6DCD5", "#ECEFF4", "#D9EEDC"]))))
+    layers.append(alt.Chart(stat).mark_bar(size=18).encode(
+        x=alt.X("base:Q", scale=x_scale, title=None), x2="mean:Q", y=y,
+        color=alt.condition(alt.datum.mean >= base, alt.value(ACCENT),
+                            alt.value("#B3412C")),
         tooltip=[alt.Tooltip(f"{group}:N", title="Group"),
-                 alt.Tooltip(f"{value}:Q", title="Answer")])
-    whisk = alt.Chart(d).mark_errorbar(extent="stdev", color=INK,
-                                       thickness=1.5).encode(
-        x=alt.X(f"{value}:Q", scale=scale, title=None),
-        y=alt.Y("row:N", sort=rows))
-    mean_ = alt.Chart(d).mark_tick(color=INK, thickness=3, size=22).encode(
-        x=alt.X(f"mean({value}):Q", scale=scale),
-        y=alt.Y("row:N", sort=rows),
-        tooltip=[alt.Tooltip(f"mean({value}):Q", title="Mean", format=".2f"),
-                 alt.Tooltip(f"stdev({value}):Q", title="SD", format=".2f"),
-                 alt.Tooltip(f"count({value}):Q", title="n")])
-    st.altair_chart((dots + whisk + mean_).properties(height=alt.Step(40)),
+                 alt.Tooltip("mean:Q", title="Mean", format=fmt),
+                 alt.Tooltip("std:Q", title="SD", format=fmt),
+                 alt.Tooltip("count:Q", title="n")]))
+    layers.append(alt.Chart(stat).mark_rule(color=INK, strokeWidth=1.6)
+                  .encode(x=alt.X("lo:Q", scale=x_scale), x2="hi:Q", y=y))
+    for end in ("lo", "hi"):
+        layers.append(alt.Chart(stat).mark_tick(color=INK, thickness=1.6,
+                                                size=12)
+                      .encode(x=alt.X(f"{end}:Q", scale=x_scale), y=y))
+    if domain[0] < base < domain[1]:
+        layers.append(alt.Chart(pd.DataFrame({"x": [base]})).mark_rule(
+            color="#526B8C").encode(x=alt.X("x:Q", scale=x_scale)))
+    st.altair_chart(alt.layer(*layers).properties(height=alt.Step(34)),
                     width="stretch")
 
 
-SPREAD_NOTE = ("Each dot is one answer. The dark tick is the mean and the "
-               "line runs one standard deviation either side of it. Two "
-               "clusters of dots with a long line between them mean people "
-               "split, not that they were lukewarm.")
+def share_chart(df: pd.DataFrame, value: str, group: str, levels: list,
+                labels: dict, colours: list, order: list = None,
+                title: str = None, band=None, white: tuple = (0, 4)):
+    """For each group, how many gave each answer, as one bar of 100 per cent.
+
+    Read like a progress bar split into colours: "72 per cent gave 5". A
+    group split into people who liked something and people who did not
+    shows as two large blocks at opposite ends, which a mean hides. With
+    band, values are first put into bands (the 0 to 100 workload scale in
+    five), and labels name the bands. white lists the positions in levels
+    whose colour is dark enough to need white text.
+    """
+    d = df[[group, value]].copy()
+    d[value] = pd.to_numeric(d[value], errors="coerce")
+    d = d.dropna()
+    if title:
+        st.markdown(f"**{title}**")
+    if d.empty:
+        need("No answers yet.")
+        return
+    d["level"] = d[value].map(band) if band else d[value].round().astype(int)
+    st.markdown(
+        '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;'
+        'color:#2C4B6E;margin:0 0 6px;">' + "".join(
+            f'<span><span style="display:inline-block;width:11px;height:11px;'
+            f'border-radius:2px;background:{c};margin-right:5px;'
+            f'vertical-align:-1px;"></span>{labels[lv]}</span>'
+            for lv, c in zip(levels, colours)) + '</div>',
+        unsafe_allow_html=True)
+    rows, order_rows = [], []
+    for g in _ordered(set(d[group]), order):
+        vals = d.loc[d[group] == g, "level"]
+        n = len(vals)
+        label = f"{g}   (n = {n})"
+        order_rows.append(label)
+        start = 0.0
+        for lv in levels:
+            pct = 100 * int((vals == lv).sum()) / n
+            rows.append({"row": label, "level": labels[lv], "start": start,
+                         "end": start + pct, "mid": start + pct / 2,
+                         "pct": pct, "count": int((vals == lv).sum()),
+                         "text": f"{pct:.0f}%" if pct >= 12 else "",
+                         "ink": ("#FFFFFF" if levels.index(lv) in white
+                                 else "#0C2440")})
+            start += pct
+    data = pd.DataFrame(rows)
+    y = alt.Y("row:N", sort=order_rows, title=None,
+              axis=alt.Axis(labelLimit=460, labelFontSize=12,
+                            labelOverlap=False))
+    bars = alt.Chart(data).mark_bar(size=20).encode(
+        x=alt.X("start:Q", scale=alt.Scale(domain=[0, 100]),
+                title="per cent of answers", axis=alt.Axis(format="d")),
+        x2="end:Q", y=y,
+        color=alt.Color("level:N", legend=None, scale=alt.Scale(
+            domain=[labels[lv] for lv in levels], range=colours)),
+        tooltip=[alt.Tooltip("row:N", title="Group"),
+                 alt.Tooltip("level:N", title="Answer"),
+                 alt.Tooltip("count:Q", title="People"),
+                 alt.Tooltip("pct:Q", title="%", format=".0f")])
+    text = alt.Chart(data).mark_text(fontSize=11, fontWeight="bold").encode(
+        x="mid:Q", y=y, text="text:N",
+        color=alt.Color("ink:N", scale=None))
+    st.altair_chart((bars + text).properties(height=alt.Step(30)),
+                    width="stretch")
+
+
+# The five ratings after each answer and the agreement statements share one
+# colour scale, red for the low end to blue for the high end.
+RATING_LEVELS = [1, 2, 3, 4, 5]
+RATING_LABELS = {1: "1 lowest", 2: "2", 3: "3", 4: "4", 5: "5 highest"}
+# The 0 to 100 workload scale in five bands, light for little workload and
+# dark for a lot. Values come in steps of 5, so each band holds four or
+# five of the 21 points.
+WORKLOAD_BANDS = ["0 to 20 · very low", "25 to 40 · low",
+                  "45 to 60 · medium", "65 to 80 · high",
+                  "85 to 100 · very high"]
+WORKLOAD_COLOURS = ["#DCE7F5", "#A9C4EA", "#6F9BDB", "#3667C2", "#1E3A6E"]
+
+
+def workload_band(v):
+    for limit, name in zip((20, 40, 60, 80, 100), WORKLOAD_BANDS):
+        if v <= limit:
+            return name
+    return WORKLOAD_BANDS[-1]
 
 
 def bar(series: pd.Series, title: str):
@@ -496,7 +600,7 @@ def category_feedback_section(answers: pd.DataFrame):
                 "- The distributions are **diverging stacked bars** centred "
                 "on \"neither\" (Heiberger and Robbins 2014).\n"
                 "- Every mean is shown with **± one standard deviation**, "
-                "and every answer is also plotted as a dot, so a group that "
+                "and the share of each answer is shown too, so a group that "
                 "split into likers and dislikers is visible rather than "
                 "averaged into a neutral middle.\n"
                 "- With 21 participants each rating three of seven "
@@ -522,14 +626,16 @@ def category_feedback_section(answers: pd.DataFrame):
         for key, short, text_ in CAT_STATEMENTS:
             likert_chart(fb, key, f"{short} · {text_}")
 
-        st.markdown("**Mean ± SD, with every answer shown**")
         names = {short: key for key, short, _ in CAT_STATEMENTS}
         pick = st.radio("Statement to plot", list(names), horizontal=True,
                         key="catfb_spread_pick")
-        spread_chart(fb, names[pick], "category", [1, 5],
-                     order=CATEGORIES + sorted(
-                         set(fb["category"].dropna()) - set(CATEGORIES)))
-        st.caption(SPREAD_NOTE)
+        mean_sd_chart(fb, names[pick], "category", [1, 5], base=1,
+                      order=CATEGORIES,
+                      title=f"{pick}: average ± standard deviation")
+        st.caption("The bar runs to the average agreement, 1 strongly "
+                   "disagree to 5 strongly agree, and the thin line shows "
+                   "one standard deviation either side. The coloured bars "
+                   "above show how many gave each answer.")
 
         st.markdown("**The statements, per category**")
         stat = fb.groupby("category").agg(
@@ -1134,10 +1240,22 @@ def dashboard():
         pick = st.radio("Rating to plot", ["Correctness", "Trust",
                                            "Helpfulness"],
                         horizontal=True, key="cat_spread_pick")
-        spread_chart(answers, pick.lower(), "category", [1, 5],
-                     order=CATEGORIES + sorted(
-                         set(answers["category"].dropna()) - set(CATEGORIES)))
-        st.caption(SPREAD_NOTE)
+        g1, g2 = st.columns(2, gap="large")
+        with g1:
+            mean_sd_chart(answers, pick.lower(), "category", [1, 5], base=1,
+                          order=CATEGORIES,
+                          title=f"{pick}: average ± standard deviation")
+        with g2:
+            share_chart(answers, pick.lower(), "category", RATING_LEVELS,
+                        RATING_LABELS, AGREE_COLOURS,
+                        order=CATEGORIES,
+                        title=f"{pick}: how many gave each rating")
+        st.caption("Left: the bar runs to the average rating and the thin "
+                   "line shows the usual spread, one standard deviation "
+                   "either side; the numbers are in each row's name. Right: "
+                   "the share of answers that gave each rating, 1 (red) to "
+                   "5 (blue). Red and blue blocks in the same row mean "
+                   "people disagreed.")
 
     st.divider()
     category_feedback_section(answers)
@@ -1245,9 +1363,9 @@ def dashboard():
             "mean ± standard deviation over participants."
         )
 
-        # Every participant's score as a dot. On three scales, so three
-        # charts rather than one axis that would flatten the -3 to +3
-        # scores against 0 to 100.
+        # Averages with their spread, and how the answers fall. On three
+        # scales, so separate charts rather than one axis that would
+        # flatten the -3 to +3 scores against 0 to 100.
         def long(pairs):
             frames = [pd.DataFrame({"score": name,
                                     "value": pd.to_numeric(post[key],
@@ -1264,17 +1382,33 @@ def dashboard():
                    ("trust_content", "Trust in the information")]
         s1, s2 = st.columns(2, gap="large")
         with s1:
-            spread_chart(long(tlx_rows), "value", "score", [0, 100],
-                         order=[n for _, n in tlx_rows],
-                         title="Workload, 0 to 100")
+            mean_sd_chart(long(tlx_rows), "value", "score", [0, 100], base=0,
+                          order=[n for _, n in tlx_rows], fmt=".0f",
+                          title="Workload: average ± SD, 0 to 100 "
+                                "(higher is more work)")
+            share_chart(long(tlx_rows), "value", "score", WORKLOAD_BANDS,
+                        {b: b for b in WORKLOAD_BANDS}, WORKLOAD_COLOURS,
+                        order=[n for _, n in tlx_rows], band=workload_band,
+                        white=(3, 4),
+                        title="Workload: how many people in each band")
         with s2:
-            spread_chart(long(ux_rows), "value", "score", [-3, 3],
-                         order=[n for _, n in ux_rows],
-                         title="Experience and trust, -3 to +3")
-            spread_chart(long([("bi_future", "Would use it again")]),
-                         "value", "score", [1, 5],
-                         title="Would use it again, 1 to 5")
-        st.caption(SPREAD_NOTE)
+            mean_sd_chart(long(ux_rows), "value", "score", [-3, 3], base=0,
+                          order=[n for _, n in ux_rows], zones=True,
+                          title="Experience and trust: average ± SD, "
+                                "-3 to +3")
+            st.caption("Shading as the UEQ handbook reads a score: red "
+                       "below -0.8 is negative, grey between is neutral, "
+                       "green above +0.8 is positive.")
+            share_chart(long([("bi_future", "Would use it again")]),
+                        "value", "score", RATING_LEVELS,
+                        AGREE_LABELS, AGREE_COLOURS,
+                        title="Would use it again: how many gave each "
+                              "answer")
+        st.caption("Bars run to the average and the thin line shows one "
+                   "standard deviation either side; the numbers are in "
+                   "each row's name. Coloured bars show how the answers "
+                   "fall: two large blocks at opposite ends mean people "
+                   "split, not that they were lukewarm.")
 
         # Everything each person actually chose, not just what it averages
         # to: a workload of 40 made of low effort and high frustration is a
