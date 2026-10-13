@@ -28,6 +28,9 @@ from collections import defaultdict
 
 DEFAULT_DB = os.path.join("study_logs", "study.db")
 DEFAULT_LOG = os.path.join("study_logs", "study_events.jsonl")
+# The pilot study's own files, moved out of the main study's before
+# participant P01 so the two are never mixed. Analysed with --pilot.
+PILOT_DB = os.path.join("study_logs", "pilot", "study.db")
 
 RATING_COLUMNS = [
     ("rating_correctness", "Correctness"),
@@ -42,6 +45,11 @@ def ensure_db(db_path):
     """Return a usable database path, rebuilding from the mirror if needed."""
     if os.path.exists(db_path):
         return db_path
+    # The replay writes to the main study's database, so it is only ever
+    # used to rebuild that one. A missing pilot database is reported, not
+    # rebuilt into the main study.
+    if os.path.normpath(db_path) != os.path.normpath(DEFAULT_DB):
+        return None
     if os.path.exists(DEFAULT_LOG):
         print(f"No database at {db_path}. Replaying {DEFAULT_LOG} into it.\n")
         from utils import study_logger
@@ -600,9 +608,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db", default=DEFAULT_DB,
                     help="path to the study database")
+    ap.add_argument("--pilot", action="store_true",
+                    help="analyse the pilot study (study_logs/pilot) instead "
+                         "of the main study")
     ap.add_argument("--exclude-dev", action="store_true",
                     help="drop the `dev` participant before reporting")
     args = ap.parse_args()
+    if args.pilot:
+        args.db = PILOT_DB
 
     db_path = ensure_db(args.db)
     if not db_path:
@@ -624,7 +637,8 @@ def main():
         print(f"{db_path} holds no answers yet.")
         return
 
-    print(f"Study data from {db_path}")
+    print(f"{'PILOT STUDY' if args.pilot else 'MAIN STUDY'} data from "
+          f"{db_path}")
     print(f"{len(people)} participant(s), {len(rows)} answer(s), "
           f"{len(plays)} playback click(s)")
 

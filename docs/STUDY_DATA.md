@@ -15,6 +15,23 @@ touch both** or the deleted rows come back. `study_data.py` always does both.
 
 Everything below assumes you are in the project folder, `D:\RAG_openai_gemini`.
 
+## The pilot study is kept apart
+
+The three pilot sessions (PILOT1 to PILOT3) were moved into their own folder,
+`study_logs/pilot/`, before participant P01, with their own `study.db` and
+`study_events.jsonl`. The main study's files hold P01 to P21 only, and the app
+writes nothing to the pilot folder. Every tool shows the main study unless told
+otherwise:
+
+```bash
+venv/Scripts/python.exe study_data.py --pilot          # what the pilot holds
+venv/Scripts/python.exe analyze_study.py --pilot       # the pilot's report and CSV
+```
+
+The dashboard has a switch at the top, *Main study* or *Pilot study*.
+`--reset` is refused on the pilot's files; a single pilot participant can
+still be deleted on request with `--pilot --delete PILOT2`.
+
 ---
 
 # SHOW

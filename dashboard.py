@@ -36,6 +36,16 @@ from utils.background_questions import (  # noqa: E402
     BACKGROUND_QUESTIONS, GENDER_OPTIONS, VIDEO_TYPE_OPTIONS)
 
 DB = os.path.join("study_logs", "study.db")
+# The two datasets the page can show. The pilot study's files were moved
+# out of the main study's before participant P01, so the main study holds
+# P01 to P21 only and the pilot can be analysed on its own.
+DATASETS = {"Main study": DB,
+            "Pilot study": os.path.join("study_logs", "pilot", "study.db")}
+
+
+def current_db() -> str:
+    """The database of the dataset chosen at the top of the page."""
+    return DATASETS.get(st.session_state.get("dataset") or "Main study", DB)
 
 # The counterbalancing table in the study script plans for twenty-one,
 # three categories each, so every category is seen nine times. The count
@@ -110,9 +120,10 @@ def read(sql: str, params: tuple = ()) -> pd.DataFrame:
     query_only is set on the connection rather than trusted to the SQL,
     so a mistake in here cannot write to a study in progress.
     """
-    if not os.path.exists(DB):
+    path = current_db()
+    if not os.path.exists(path):
         return pd.DataFrame()
-    conn = sqlite3.connect(DB, timeout=5)
+    conn = sqlite3.connect(path, timeout=5)
     try:
         conn.execute("PRAGMA query_only = ON")
         return pd.read_sql_query(sql, conn, params=params)
@@ -1114,7 +1125,8 @@ def dashboard():
         f"""
         <div class="dash-head">
           <h1>Study data</h1>
-          <span>{DB} · refreshed {datetime.now().strftime('%H:%M:%S')} ·
+          <span>{st.session_state.get("dataset") or "Main study"} ·
+                {current_db()} · refreshed {datetime.now().strftime('%H:%M:%S')} ·
                 updates every 5 seconds</span>
         </div>
         """,
@@ -1510,4 +1522,9 @@ def dashboard():
     )
 
 
+# Outside the refreshing part of the page, so the choice holds between
+# refreshes; the refreshing part reads it from the session.
+st.radio("Showing", list(DATASETS), horizontal=True, key="dataset",
+         help="The main study (P01 to P21) and the pilot study are kept in "
+              "separate files and shown separately.")
 dashboard()

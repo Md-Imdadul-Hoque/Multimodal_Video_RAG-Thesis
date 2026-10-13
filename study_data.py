@@ -21,6 +21,8 @@ Usage:
     python study_data.py --rename hasan PILOT1   give a participant a new code
     python study_data.py --reset            remove everything
     python study_data.py --backup           timestamped copy, no changes
+    python study_data.py --pilot            any of the above, on the pilot
+                                            study's files in study_logs/pilot
 
 Deleting always writes a backup into ``study_logs/backups/`` first, so a
 mistake costs a minute rather than a participant. ``--reset`` additionally
@@ -40,6 +42,9 @@ LOG_DIR = "study_logs"
 DB_PATH = os.path.join(LOG_DIR, "study.db")
 JSONL_PATH = os.path.join(LOG_DIR, "study_events.jsonl")
 BACKUP_DIR = os.path.join(LOG_DIR, "backups")
+# The pilot study's own files, kept apart from the main study's. --pilot
+# points every command at them.
+PILOT_DIR = os.path.join(LOG_DIR, "pilot")
 
 TABLES = ["participants", "background_answers", "post_study_answers",
           "category_feedback", "interactions", "retrieved_frames",
@@ -431,7 +436,21 @@ def main():
                     help="write a timestamped copy and change nothing")
     ap.add_argument("--yes", action="store_true",
                     help="confirm --reset")
+    ap.add_argument("--pilot", action="store_true",
+                    help="work on the pilot study's files in study_logs/pilot")
     args = ap.parse_args()
+
+    if args.pilot:
+        global DB_PATH, JSONL_PATH, BACKUP_DIR
+        DB_PATH = os.path.join(PILOT_DIR, "study.db")
+        JSONL_PATH = os.path.join(PILOT_DIR, "study_events.jsonl")
+        BACKUP_DIR = os.path.join(PILOT_DIR, "backups")
+        print("PILOT STUDY data in", PILOT_DIR)
+        # The pilot is finished and kept for its own analysis; a single
+        # participant can still be deleted on request, but not all at once.
+        if args.reset:
+            print("--reset is not allowed on the pilot study's data.")
+            return
 
     if args.backup:
         made = backup("manual")
