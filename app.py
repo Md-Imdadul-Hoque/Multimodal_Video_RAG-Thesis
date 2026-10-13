@@ -2421,6 +2421,12 @@ summary:focus-visible {{
     color: {INK_BODY};
     margin: 0 0 18px;
 }}
+/* A block of word pairs, held to a width at which the seven circles sit
+   close together. On a wide screen they had spread about 85 pixels
+   apart, and a row no longer read as one scale. */
+[class*="st-key-ueqblock_"] {{
+    max-width: 640px;
+}}
 /* Sub-heading for the two blocks of word pairs in part 2: a small accent
    label with a rule under it, so the switch between blocks is seen. */
 .closing-sub {{
@@ -3208,7 +3214,7 @@ def _thanks_dialog():
             st.rerun()
     with c2:
         if st.button("Finish session", width="stretch", key="thanks_finish"):
-            _go_to_closing()
+            _ask_to_finish()
             st.rerun()
     st.caption("Or close this window to look at the answer again.")
 
@@ -3728,10 +3734,15 @@ def _ask_ueq(items):
     of across the page from it.
     """
     picked = {}
+    # One block per scale, held to a fixed width (see .st-key-ueqblock_),
+    # so on a wide screen the seven circles stay close together and each
+    # row reads at a glance, instead of spreading across the whole form.
+    block = st.container(key=f"ueqblock_{items[0][0]}")
     for key, left, right in items:
         # The circles take the widest column, so the seven fit even on a
         # laptop, and the two words get equal room either side of them.
-        c1, c2, c3 = st.columns([1.5, 3.2, 1.5], vertical_alignment="center")
+        c1, c2, c3 = block.columns([1.5, 3.2, 1.5],
+                                   vertical_alignment="center")
         with c1:
             st.markdown(f'<div class="ueq-pole ueq-left">{left}</div>',
                         unsafe_allow_html=True)
@@ -3791,9 +3802,10 @@ def _render_closing_page():
             picked = _ask_tlx(TLX_ITEMS)
             st.markdown(f'<div class="closing-part">Part 2 of 3 · The '
                         f'system and its answers</div>'
-                        f'<div class="closing-instr">For each pair, click '
-                        f'the circle closest to the word that fits better. '
-                        f'The middle circle means neither.</div>'
+                        f'<div class="closing-instr"><b>Here the words show '
+                        f'the direction:</b> for each pair, click the circle '
+                        f'closest to the word that fits better. The middle '
+                        f'circle means neither.</div>'
                         f'<div class="closing-sub">A · Using the system</div>'
                         f'<div class="closing-q">{UEQ_INTRO}</div>',
                         unsafe_allow_html=True)
@@ -4020,6 +4032,48 @@ def _awaiting_feedback(category: str) -> bool:
         return False
     given_at = st.session_state.get("cat_feedback_at", {}).get(category)
     return given_at is None or answers > given_at
+
+
+def _ask_to_finish():
+    """Ask before leaving the videos, rather than leave on one click.
+
+    Finish session is offered after every rated answer, in the thanks
+    window and under the ratings, from the first category on. One click
+    used to go straight to the closing questionnaire, and there is no way
+    back from it: the ratings lock on purpose, so the answers capture the
+    moment rather than hindsight. A misclick there ended a session early.
+    The window says what finishing means and, when fewer than the planned
+    categories are done, how many are.
+    """
+    st.session_state.confirm_finish = True
+
+
+def _close_finish_dialog():
+    st.session_state.confirm_finish = False
+
+
+@st.dialog("Finish the session?", on_dismiss=_close_finish_dialog)
+def _finish_dialog():
+    done = len(_categories_explored())
+    planned = STUDY_CATEGORIES_PER_PARTICIPANT
+    short = (f"You have explored {done} of {planned} categories. "
+             if done < planned else "")
+    st.markdown(
+        f'<div class="thanks-body">{short}After this you answer a few '
+        f'closing questions and cannot return to the videos.</div>',
+        unsafe_allow_html=True,
+    )
+    c1, c2 = st.columns(2)
+    with c1:
+        if st.button("Keep exploring", width="stretch", key="finish_no"):
+            st.session_state.confirm_finish = False
+            st.rerun()
+    with c2:
+        if st.button("Yes, finish", type="primary", width="stretch",
+                     key="finish_yes"):
+            st.session_state.confirm_finish = False
+            _go_to_closing()
+            st.rerun()
 
 
 def _categories_explored() -> list:
@@ -4351,12 +4405,13 @@ def _render_sidebar():
 
         # Ending goes through the closing questionnaire, which is where
         # the session is actually marked finished. A session that ends
-        # without it has no SUS score, and the mark would say "finished"
-        # about something that was not.
+        # without it has no closing scores, and the mark would say
+        # "finished" about something that was not. It asks first, like
+        # every other way out of the videos.
         if st.button("End session", width="stretch",
                      help="Opens the closing questionnaire. The session is "
                           "marked finished once it is submitted."):
-            _go_to_closing()
+            _ask_to_finish()
             st.rerun()
 
         if _is_facilitator():
@@ -5542,7 +5597,7 @@ def _render_answer_section():
                 if st.button("Finish session", width="stretch",
                              key=f"finish_{n}",
                              help="Opens the closing questionnaire."):
-                    _go_to_closing()
+                    _ask_to_finish()
                     st.rerun()
 
         if pressed and complete and query_id:
@@ -5795,7 +5850,7 @@ def _render_finish_bar():
             f'questions.</div>', unsafe_allow_html=True)
         if st.button("Finish session :material/arrow_forward:",
                      key="finish_bar_btn", type="primary", width="content"):
-            _go_to_closing()
+            _ask_to_finish()
             st.rerun()
 
 
@@ -6999,6 +7054,8 @@ def main():
     # one is owed.
     if st.session_state.get("cat_feedback_for"):
         _category_feedback_dialog()
+    elif st.session_state.get("confirm_finish"):
+        _finish_dialog()
     if st.session_state.pop("catfb_save_failed", False):
         st.warning("Your answers about the last category could not be fully "
                    "saved. Tell the facilitator before continuing.")
