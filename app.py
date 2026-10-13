@@ -2456,112 +2456,25 @@ summary:focus-visible {{
    scale rather than five separate buttons, and the chosen point swells
    for a beat so the click is seen to land. Fill widths are arithmetic
    on the fixed point width and gap, which is why both are pinned. */
-/* Word pairs (UEQ-S and the trust scale): seven circles on a line,
-   growing from the middle towards each word, so size reads as how strongly
-   a word fits. Drawn this way at the supervisor's wish for something like
-   a slider, while staying what the published scale is: seven separate,
-   equally spaced points with no numbers. Each option is an equal slice of
-   the line, so the centres stay evenly spaced whatever the circle size,
-   and the slice is the click target. Choosing a point fills the line from
-   the middle out to it and lights the word on that side, bold near the
-   end, which also shows plainly which way the scale runs. The value stays
-   in the markup, clipped out of sight, for screen readers. */
+/* UEQ-S: seven equal circles between two opposite words. No numbers are
+   shown, because a number on each point turns a semantic differential into
+   a rating scale. The number stays in the markup, clipped out of sight, so
+   a screen reader still reads it. One line always: the seven points are
+   the scale, and a wrapped row would split it. */
 [class*="st-key-ueq_"] div[role="radiogroup"] {{
-    position: relative;
     flex-wrap: nowrap !important;
-    gap: 0 !important;
     width: 100% !important;
-    height: 40px;
-    align-items: stretch;
-    touch-action: pan-y;
-    user-select: none;
+    justify-content: space-between;
+    gap: 6px !important;
 }}
 [class*="st-key-ueq_"] div[role="radiogroup"] label {{
     position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    height: 40px;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
     padding: 0 !important;
-    border: none !important;
-    border-radius: 0 !important;
-    background: linear-gradient({LINE}, {LINE}) center / 100% 3px no-repeat !important;
+    border-radius: 50% !important;
     justify-content: center;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:first-child {{
-    background: linear-gradient({LINE}, {LINE}) right center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:last-child {{
-    background: linear-gradient({LINE}, {LINE}) left center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(1), [class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(7) {{ --d: 30px; }}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(2), [class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(6) {{ --d: 24px; }}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(3), [class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(5) {{ --d: 19px; }}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(4) {{ --d: 15px; }}
-[class*="st-key-ueq_"] div[role="radiogroup"] label::before {{
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    z-index: 1;
-    width: var(--d);
-    height: var(--d);
-    margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
-    box-sizing: border-box;
-    border-radius: 50%;
-    background: #FFFFFF;
-    border: 2px solid {LINE_CONTROL};
-    transition: background var(--dur-quick) var(--ease),
-                border-color var(--dur-quick) var(--ease),
-                box-shadow var(--dur-quick) var(--ease);
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:hover::before {{
-    border-color: {ACCENT};
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:has(input:checked)::before {{
-    background: {ACCENT};
-    border-color: {ACCENT};
-    box-shadow: 0 0 0 3px {ACCENT_TINT};
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:has(input:focus-visible)::before {{
-    box-shadow: 0 0 0 3px {ACCENT_LINE};
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:focus-within {{
-    outline: none !important;
-}}
-/* A chosen middle point keeps the plain line; the general rule would
-   colour its whole slice. */
-[class*="st-key-ueq_"] div[role="radiogroup"] label:has(input:checked) {{
-    background: linear-gradient({LINE}, {LINE}) center / 100% 3px no-repeat !important;
-}}
-/* Leaning right: from the middle point out to the chosen one. */
-[class*="st-key-ueq_"] div[role="radiogroup"]:has(label:nth-child(n+5) input:checked) label:nth-child(4) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) right center / 50% 3px no-repeat,
-                linear-gradient({LINE}, {LINE}) left center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(n+5):has(~ label input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) center / 100% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(n+5):has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 3px no-repeat,
-                linear-gradient({LINE}, {LINE}) right center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(7):has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 3px no-repeat !important;
-}}
-/* Leaning left, the mirror image. */
-[class*="st-key-ueq_"] div[role="radiogroup"]:has(label:nth-child(-n+3) input:checked) label:nth-child(4) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 3px no-repeat,
-                linear-gradient({LINE}, {LINE}) right center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:has(input:checked) ~ label:nth-child(-n+3) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) center / 100% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(-n+3):has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) right center / 50% 3px no-repeat,
-                linear-gradient({LINE}, {LINE}) left center / 50% 3px no-repeat !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(1):has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) right center / 50% 3px no-repeat !important;
 }}
 [class*="st-key-ueq_"] div[role="radiogroup"] label > div:last-child {{
     position: absolute !important;
@@ -2571,20 +2484,6 @@ summary:focus-visible {{
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
     white-space: nowrap;
-}}
-/* The word the answer leans towards lights up; near the end, it is bold.
-   Scoped to the rows of a word pair block: the page's own columns are a
-   row too, and matched there every word on the page lit up at once. */
-.ueq-pole {{
-    transition: color var(--dur-quick) var(--ease);
-}}
-[class*="st-key-ueqblock_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(n+5) input:checked) .ueq-right,
-[class*="st-key-ueqblock_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(-n+3) input:checked) .ueq-left {{
-    color: {ACCENT};
-}}
-[class*="st-key-ueqblock_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(n+6) input:checked) .ueq-right,
-[class*="st-key-ueqblock_"] [data-testid="stHorizontalBlock"]:has([class*="st-key-ueq_"] div[role="radiogroup"] label:nth-child(-n+2) input:checked) .ueq-left {{
-    font-weight: 700;
 }}
 /* NASA-TLX as a line to click: the official 21 points, 0 to 100 in steps
    of 5, drawn as one line with a small tick at each point and nothing
@@ -3722,15 +3621,14 @@ UEQ_ITEMS = [
 ]
 
 
-def _install_scale_drag():
-    """Let a press-and-drag move the choice on a TLX line or a word pair.
+def _install_tlx_drag():
+    """Let a press-and-drag move the marker on a TLX line, as on a slider.
 
-    Both are radios underneath, which answer clicks only, but both are
-    drawn as lines and people try to drag them. A press on one picks the
-    nearest of its points, 21 on a TLX line and 7 on a word pair, and
-    moving with the button or finger down keeps picking the point under
-    the pointer, by clicking that option, so the stored value is whatever
-    a click on that point would have stored.
+    The line is a radio underneath, which answers clicks only, but it looks
+    like a slider and people try to drag it. A press on a line picks the
+    nearest of its 21 points, and moving with the button or finger down
+    keeps picking the point under the pointer, by clicking that option, so
+    the stored value is whatever a click on that point would have stored.
     Inside the form a pick does not rerun the page, so the marker follows
     the pointer smoothly.
 
@@ -3771,8 +3669,7 @@ def _install_scale_drag():
               window.__mragTlxDown = function (e) {
                 if (e.button !== 0) { return; }
                 const group = e.target.closest &&
-                  e.target.closest('[class*="st-key-tlx_"] [role="radiogroup"], '
-                                   + '[class*="st-key-ueq_"] [role="radiogroup"]');
+                  e.target.closest('[class*="st-key-tlx_"] [role="radiogroup"]');
                 if (!group) { return; }
                 window.__mragTlxGroup = group;
                 window.__mragTlxPick(group, e.clientX);
@@ -3804,7 +3701,7 @@ def _ask_tlx(items):
     can be set at a readable size; the widget keeps it as its hidden label
     for screen readers. The line is the 21 point radio, drawn by the
     stylesheet as one line with a tick per point and nothing chosen; a
-    click, or a drag (see _install_scale_drag), places a marker on the
+    click, or a drag (see _install_tlx_drag), places a marker on the
     nearest point. The values stay in the
     markup, clipped out of sight, and the answer stored is the value, 0 to
     100.
@@ -3826,10 +3723,7 @@ def _ask_tlx(items):
 
 
 def _ask_ueq(items):
-    """Seven points between two opposite words, one row per pair.
-
-    Drawn by the stylesheet as circles on a line that grow towards each
-    word; see the comment on the word pairs there.
+    """Seven circles between two opposite words, one row per pair.
 
     The circles carry no visible number, because the UEQ family uses a
     semantic differential and a number on each point turns it into a rating
@@ -3887,7 +3781,7 @@ def _render_closing_page():
     does not trigger a rerun on every click. All sixteen are required: a
     score cannot be computed from part of its items.
     """
-    _install_scale_drag()
+    _install_tlx_drag()
     _study_intake_header(
         "Almost done",
         "Sixteen quick questions about the system you just used, then one "
