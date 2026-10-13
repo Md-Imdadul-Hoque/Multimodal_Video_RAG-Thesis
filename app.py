@@ -918,6 +918,32 @@ section.main > div.block-container,
     margin-bottom: 16px;
     text-align: center;
 }}
+/* Time so far, at the right of the band, quiet on the brand colour. */
+.lab-header .session-timer {{
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: var(--r-pill);
+    background: rgba(255, 255, 255, .12);
+    color: {ON_BRAND};
+    font-size: var(--fs-sm);
+    line-height: 1;
+    cursor: default;
+}}
+.lab-header .session-timer b {{font-weight: 700;}}
+/* On a narrow screen it would sit on the title, so it moves under it. */
+@media (max-width: 760px) {{
+    .lab-header .session-timer {{
+        position: static;
+        transform: none;
+        margin-top: 8px;
+    }}
+}}
 .lab-header .lab-titlerow {{
     display: inline-flex;
     align-items: center;
@@ -3392,6 +3418,8 @@ def _render_login_page():
                              "choose another one.")
                 else:
                     st.session_state.study_participant = code.strip()
+                    # The clock in the header counts from here.
+                    st.session_state.session_started_at = time.time()
                     ok = study_logger.log_participant(
                         session_id=st.session_state.study_session_id,
                         participant=code.strip(),
@@ -3423,6 +3451,7 @@ def _render_login_page():
                 )
                 if st.button("Skip intake (development)", use_container_width=True):
                     st.session_state.study_participant = "dev"
+                    st.session_state.session_started_at = time.time()
                     st.session_state.study_stage = "app"
                     _request_scroll("top")
                     st.rerun()
@@ -4275,10 +4304,29 @@ def _render_header():
     No status chips. Whether the backend is online and which model is
     generating are facts for whoever is running the study, not for the
     participant sitting in front of it, and both are already in Settings.
+
+    The one thing on the right is how long the session has run, at the
+    supervisor's request, so a participant can pace an hour that has no
+    clock of its own. Time so far, in whole minutes, counted from sign in:
+    not a countdown and not seconds, because a running clock or a deadline
+    would put time pressure on tasks that are meant to be self-paced, and
+    the closing questionnaire leaves temporal demand out for that reason.
+    The page script moves it on every few seconds without a rerun.
     """
+    started = st.session_state.setdefault("session_started_at", time.time())
+    elapsed = max(0, int(time.time() - started))
+    timer = (
+        f'<span class="session-timer" data-elapsed="{elapsed}" '
+        f'title="Counted from when you signed in. The session takes about '
+        f'an hour, and there is no time limit on any question.">'
+        f'{_icon("schedule")}<span>Time so far</span>'
+        f'<b><span class="session-timer-min">{elapsed // 60}</span> min</b>'
+        f'</span>'
+    )
     st.markdown(
         f"""
         <div class="lab-header">
+            {timer}
             <div class="lab-brand">
                 <div class="lab-titlerow">
                     <span class="lab-logo">MRAG</span>
@@ -5110,6 +5158,32 @@ def _install_click_feedback():
               };
               document.addEventListener(
                 "pointerdown", window.__mragClickHandler, true);
+
+              // Time so far in the header. The page is drawn with the
+              // seconds elapsed at that moment; from then on the minutes
+              // are counted here, so the clock moves without a rerun. The
+              // start is worked out from the elapsed seconds rather than a
+              // timestamp, so a browser clock that differs from the
+              // server's cannot throw it off.
+              if (window.__mragTimer) { clearInterval(window.__mragTimer); }
+              window.__mragTick = function () {
+                document.querySelectorAll(".session-timer[data-elapsed]")
+                  .forEach(function (el) {
+                    if (el.dataset.seen !== el.dataset.elapsed) {
+                      el.dataset.seen = el.dataset.elapsed;
+                      el.dataset.t0 = String(
+                        Date.now() - Number(el.dataset.elapsed) * 1000);
+                    }
+                    const mins = Math.max(0, Math.floor(
+                      (Date.now() - Number(el.dataset.t0)) / 60000));
+                    const out = el.querySelector(".session-timer-min");
+                    if (out && out.textContent !== String(mins)) {
+                      out.textContent = String(mins);
+                    }
+                  });
+              };
+              window.__mragTick();
+              window.__mragTimer = setInterval(window.__mragTick, 5000);
             `;
             doc.head.appendChild(s);
           })();
