@@ -918,24 +918,42 @@ section.main > div.block-container,
     margin-bottom: 16px;
     text-align: center;
 }}
-/* Time so far, at the right of the band, quiet on the brand colour. */
-.lab-header .session-timer {{
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
+/* The session clock: one small label, in the header band while the videos
+   are explored and floating in the top corner on the other pages. */
+.session-timer {{
     display: inline-flex;
     align-items: center;
     gap: 6px;
     padding: 5px 12px;
     border-radius: var(--r-pill);
-    background: rgba(255, 255, 255, .12);
-    color: {ON_BRAND};
     font-size: var(--fs-sm);
     line-height: 1;
     cursor: default;
 }}
-.lab-header .session-timer b {{font-weight: 700;}}
+.session-timer b {{font-weight: 700;}}
+/* At the right of the band, quiet on the brand colour. */
+.lab-header .session-timer {{
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    background: rgba(255, 255, 255, .12);
+    color: {ON_BRAND};
+}}
+/* Fixed in the top right corner, where Streamlit's own toolbar is hidden,
+   on the pages before and after the videos. */
+.session-clock-float {{
+    position: fixed;
+    top: 14px;
+    right: 20px;
+    z-index: 70;
+}}
+.session-clock-float .session-timer {{
+    background: #FFFFFF;
+    color: {INK};
+    border: 1px solid {LINE};
+    box-shadow: var(--e-1);
+}}
 /* On a narrow screen it would sit on the title, so it moves under it. */
 @media (max-width: 760px) {{
     .lab-header .session-timer {{
@@ -3499,6 +3517,7 @@ def _ask_items(items, prefix, horizontal=False):
 
 def _render_background_page():
     """Six short questions, then straight into the system."""
+    _render_floating_clock()
     _study_intake_header(
         "Step 2 of 2",
         "Six quick questions about what you watch and how. There are no "
@@ -3811,6 +3830,7 @@ def _render_closing_page():
     score cannot be computed from part of its items.
     """
     _install_tlx_drag()
+    _render_floating_clock()
     _study_intake_header(
         "Almost done",
         "Sixteen quick questions about the system you just used, then one "
@@ -3897,6 +3917,7 @@ def _render_final_page():
     a participant who stops after the questionnaire is not counted as
     having finished.
     """
+    _render_floating_clock()
     _study_intake_header(
         "Last step",
         "One more question and, if you like, a last comment. Then you are "
@@ -3936,6 +3957,7 @@ def _render_final_page():
                     session_id=st.session_state.study_session_id,
                     participant=st.session_state.study_participant,
                 )
+                st.session_state.session_finished_at = time.time()
                 if not ok:
                     st.warning("Your answers could not be fully saved. "
                                "Tell the facilitator before you leave.")
@@ -4275,6 +4297,7 @@ def _render_done_page():
     a fresh session id, an empty question box and the login page, without
     the facilitator having to reload the browser and hope.
     """
+    _render_floating_clock(final=True)
     _, mid, _ = st.columns([1, 2.6, 1])
     with mid:
         st.markdown(
@@ -4298,6 +4321,102 @@ def _render_done_page():
 # ═══════════════════════════════════════════════════════════════
 # Header
 # ═══════════════════════════════════════════════════════════════
+def _session_clock(final: bool = False) -> str:
+    """The clock's markup, or nothing before sign in.
+
+    Time so far in whole minutes, counted from sign in: not a countdown
+    and not seconds, because a running clock or a deadline would put time
+    pressure on tasks meant to be self-paced, and the closing
+    questionnaire leaves temporal demand out for that reason. With final
+    it is stopped and reads as the total, for the Thank you page; the
+    moment it stops is kept, so it reads the same however long the page
+    stays open.
+    """
+    started = st.session_state.get("session_started_at")
+    if not started:
+        return ""
+    if final:
+        ended = st.session_state.setdefault("session_finished_at",
+                                            time.time())
+        mins = max(0, int(ended - started)) // 60
+        return (f'<span class="session-timer" title="From sign in to the '
+                f'end of the session.">{_icon("schedule")}'
+                f'<span>Total time</span><b>{mins} min</b></span>')
+    elapsed = max(0, int(time.time() - started))
+    return (f'<span class="session-timer" data-elapsed="{elapsed}" '
+            f'title="Counted from when you signed in. The session takes '
+            f'about an hour, and there is no time limit on any question.">'
+            f'{_icon("schedule")}<span>Time so far</span>'
+            f'<b><span class="session-timer-min">{elapsed // 60}</span> min'
+            f'</b></span>')
+
+
+def _install_session_clock():
+    """Move the clock on every few seconds, on whichever page shows it.
+
+    Injected into the parent page like the other page scripts, and
+    replaced on every run rather than added again.
+    """
+    components.html(
+        """
+        <script>
+          (function () {
+            const doc = window.parent.document;
+            const old = doc.getElementById("mrag-session-clock");
+            if (old) { old.remove(); }
+            const s = doc.createElement("script");
+            s.id = "mrag-session-clock";
+            s.textContent = `
+              // Time so far. The page is drawn with the seconds elapsed at
+              // that moment; from then on the minutes are counted here, so
+              // the clock moves without a rerun. The start is worked out
+              // from the elapsed seconds rather than a timestamp, so a
+              // browser clock that differs from the server's cannot throw
+              // it off.
+              if (window.__mragTimer) { clearInterval(window.__mragTimer); }
+              window.__mragTick = function () {
+                document.querySelectorAll(".session-timer[data-elapsed]")
+                  .forEach(function (el) {
+                    if (el.dataset.seen !== el.dataset.elapsed) {
+                      el.dataset.seen = el.dataset.elapsed;
+                      el.dataset.t0 = String(
+                        Date.now() - Number(el.dataset.elapsed) * 1000);
+                    }
+                    const mins = Math.max(0, Math.floor(
+                      (Date.now() - Number(el.dataset.t0)) / 60000));
+                    const out = el.querySelector(".session-timer-min");
+                    if (out && out.textContent !== String(mins)) {
+                      out.textContent = String(mins);
+                    }
+                  });
+              };
+              window.__mragTick();
+              window.__mragTimer = setInterval(window.__mragTick, 5000);
+            `;
+            doc.head.appendChild(s);
+          })();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def _render_floating_clock(final: bool = False):
+    """The clock in the top corner, on the pages without the header band.
+
+    The sign in page has none, because the clock starts when it is left.
+    The questions before and after the videos show it ticking, and the
+    Thank you page shows the total, stopped.
+    """
+    clock = _session_clock(final)
+    if not clock:
+        return
+    st.markdown(f'<div class="session-clock-float">{clock}</div>',
+                unsafe_allow_html=True)
+    if not final:
+        _install_session_clock()
+
+
 def _render_header():
     """The masthead.
 
@@ -4313,16 +4432,8 @@ def _render_header():
     the closing questionnaire leaves temporal demand out for that reason.
     The page script moves it on every few seconds without a rerun.
     """
-    started = st.session_state.setdefault("session_started_at", time.time())
-    elapsed = max(0, int(time.time() - started))
-    timer = (
-        f'<span class="session-timer" data-elapsed="{elapsed}" '
-        f'title="Counted from when you signed in. The session takes about '
-        f'an hour, and there is no time limit on any question.">'
-        f'{_icon("schedule")}<span>Time so far</span>'
-        f'<b><span class="session-timer-min">{elapsed // 60}</span> min</b>'
-        f'</span>'
-    )
+    st.session_state.setdefault("session_started_at", time.time())
+    timer = _session_clock()
     st.markdown(
         f"""
         <div class="lab-header">
@@ -4342,6 +4453,7 @@ def _render_header():
         """,
         unsafe_allow_html=True,
     )
+    _install_session_clock()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -5158,32 +5270,6 @@ def _install_click_feedback():
               };
               document.addEventListener(
                 "pointerdown", window.__mragClickHandler, true);
-
-              // Time so far in the header. The page is drawn with the
-              // seconds elapsed at that moment; from then on the minutes
-              // are counted here, so the clock moves without a rerun. The
-              // start is worked out from the elapsed seconds rather than a
-              // timestamp, so a browser clock that differs from the
-              // server's cannot throw it off.
-              if (window.__mragTimer) { clearInterval(window.__mragTimer); }
-              window.__mragTick = function () {
-                document.querySelectorAll(".session-timer[data-elapsed]")
-                  .forEach(function (el) {
-                    if (el.dataset.seen !== el.dataset.elapsed) {
-                      el.dataset.seen = el.dataset.elapsed;
-                      el.dataset.t0 = String(
-                        Date.now() - Number(el.dataset.elapsed) * 1000);
-                    }
-                    const mins = Math.max(0, Math.floor(
-                      (Date.now() - Number(el.dataset.t0)) / 60000));
-                    const out = el.querySelector(".session-timer-min");
-                    if (out && out.textContent !== String(mins)) {
-                      out.textContent = String(mins);
-                    }
-                  });
-              };
-              window.__mragTick();
-              window.__mragTimer = setInterval(window.__mragTick, 5000);
             `;
             doc.head.appendChild(s);
           })();
