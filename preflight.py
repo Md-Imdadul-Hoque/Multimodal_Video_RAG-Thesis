@@ -110,9 +110,13 @@ def check_database():
 
     if rows:
         check("database", WARN,
-              "schema v%d, but %d answer(s) already stored from %s"
+              "schema v%d, %d answer(s) already stored from %s"
               % (version, rows, ", ".join(p or "?" for p in people)))
-        print("          clear them first:  python study_data.py --reset --yes")
+        # Once the study has begun these are participants, and a reset
+        # would delete every one of them. It used to be suggested here.
+        print("          Expected once the study has begun: do NOT reset.")
+        print("          Before participant P01, remove test codes one by")
+        print("          one:  python study_data.py --delete CODE")
     else:
         check("database", OK, "schema v%d, empty and ready" % version)
 
