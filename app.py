@@ -3339,6 +3339,11 @@ def _render_login_page():
                     if resume and resume not in codes:
                         codes.insert(0, resume)
                     st.session_state.signin_codes = codes
+                    # What a resumed code did before the break, so the
+                    # session carries on from there. None for a new code.
+                    st.session_state.resume_progress = (
+                        study_db.participant_progress(resume)
+                        if resume and resume in used else None)
                 codes = st.session_state.signin_codes
                 code = st.selectbox(
                     "Participant code", codes,
@@ -3352,6 +3357,15 @@ def _render_login_page():
                 if not codes:
                     st.error("Every participant code has been used. Please "
                              "tell the facilitator.")
+                progress = (st.session_state.get("resume_progress")
+                            if code and code == resume else None)
+                if progress:
+                    n = sum(progress["answers"].values())
+                    st.info(f"Welcome back. You carry on where you stopped: "
+                            f"{n} answer{'' if n == 1 else 's'} so far, in "
+                            f"{len(progress['answers'])} of "
+                            f"{STUDY_CATEGORIES_PER_PARTICIPANT} categories. "
+                            f"Everything you did before is kept.")
                 c1, c2 = st.columns(2)
                 with c1:
                     age = st.number_input("Age", min_value=16, max_value=99,
@@ -3436,8 +3450,15 @@ def _render_login_page():
                              "choose another one.")
                 else:
                     st.session_state.study_participant = code.strip()
+                    # A resumed session keeps the age and gender given
+                    # first, unless they are given again, and its clock
+                    # goes on from the time already spent, not the break.
+                    if progress:
+                        age = age or progress["age"]
+                        gender = gender or progress["gender"]
                     # The clock in the header counts from here.
-                    st.session_state.session_started_at = time.time()
+                    st.session_state.session_started_at = time.time() - (
+                        progress["elapsed_s"] if progress else 0)
                     ok = study_logger.log_participant(
                         session_id=st.session_state.study_session_id,
                         participant=code.strip(),
@@ -3449,7 +3470,11 @@ def _render_login_page():
                     if not ok:
                         st.warning("Your details could not be fully saved. "
                                    "Tell the facilitator before continuing.")
-                    st.session_state.study_stage = "background"
+                    if progress:
+                        _restore_progress(progress)
+                    st.session_state.study_stage = (
+                        "app" if progress and progress["background"]
+                        else "background")
                     _request_scroll("top")
                     st.rerun()
 
@@ -3462,7 +3487,11 @@ def _render_login_page():
                 st.caption(
                     "To resume a session that broke off, open the app with "
                     "`?pid=P07` after the address; that code is then "
-                    "offered even though it is used. To give a code back "
+                    "offered even though it is used, and the session "
+                    "carries on where it stopped: earlier answers and "
+                    "category questions are kept, the background questions "
+                    "are not asked again, and the clock goes on from the "
+                    "time already spent. To give a code back "
                     "after a session that cannot be used, run "
                     "`python study_data.py --delete P07` and it appears in "
                     "the list again."
@@ -4222,6 +4251,27 @@ def _finish_category_feedback():
         _request_scroll("top")
     else:
         _go_to_closing()
+
+
+def _restore_progress(progress: dict):
+    """Carry on a resumed session from where it broke off.
+
+    The counts that the category questions and the progress bar run on
+    are rebuilt from the database (study_db.participant_progress). The
+    next category is then asked about in the position it really has, a
+    category already answered for is asked again only if more questions
+    are asked in it, and the progress counts the categories done before
+    the break. A fresh session id keeps the new answers' ids apart from
+    the earlier ones.
+    """
+    feedback = progress["feedback"]
+    order = sorted(feedback, key=lambda c: feedback[c][0])
+    st.session_state.cat_answers = dict(progress["answers"])
+    st.session_state.cat_videos = {c: set(v) for c, v
+                                   in progress["videos"].items()}
+    st.session_state.cat_feedback_done = order
+    st.session_state.cat_feedback_pos = {c: feedback[c][0] for c in order}
+    st.session_state.cat_feedback_at = {c: feedback[c][1] for c in order}
 
 
 @st.dialog("Before you move on", width="medium", dismissible=False)

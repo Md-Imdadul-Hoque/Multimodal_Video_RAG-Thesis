@@ -862,6 +862,75 @@ def used_participant_ids() -> set:
         return set()
 
 
+def participant_progress(participant_id: str) -> Optional[dict]:
+    """How far a participant got before their session broke off.
+
+    Read when the facilitator resumes a session with ``?pid=``, so the app
+    carries on from where it stopped instead of from zero: answers and
+    videos per category, the position and answer count each category's
+    feedback was given at, whether the background questions are done,
+    the age and gender given at sign in, and how long the session had
+    run up to its last recorded step. None if the code is unknown.
+
+    Answers that failed with an error are left out, as the app leaves
+    them out of its own count.
+    """
+    try:
+        with _session() as conn:
+            person = conn.execute(
+                "SELECT age, gender, started_at FROM participants "
+                "WHERE participant_id = ?", (participant_id,)).fetchone()
+            if person is None:
+                return None
+            answered = """
+                FROM interactions
+                WHERE participant_id = ? AND category NOT IN ('', 'Uploaded')
+                  AND (error IS NULL OR error = '')"""
+            answers, videos = {}, {}
+            for cat, video in conn.execute(
+                    "SELECT category, video" + answered, (participant_id,)):
+                answers[cat] = answers.get(cat, 0) + 1
+                videos.setdefault(cat, set()).add(video or "")
+            # The count at feedback time is the answers asked before it,
+            # so a category asked in again afterwards is owed it again.
+            feedback = {}
+            for cat, pos, at in conn.execute(
+                    "SELECT category, MIN(position), MAX(answered_at) "
+                    "FROM category_feedback WHERE participant_id = ? "
+                    "GROUP BY category", (participant_id,)).fetchall():
+                n = conn.execute(
+                    "SELECT COUNT(*)" + answered
+                    + " AND category = ? AND asked_at <= ?",
+                    (participant_id, cat, at)).fetchone()[0]
+                feedback[cat] = (pos, n)
+            background = conn.execute(
+                "SELECT COUNT(*) FROM background_answers "
+                "WHERE participant_id = ?", (participant_id,)).fetchone()[0]
+            last = max(
+                (row[0] for row in conn.execute(
+                    """
+                    SELECT MAX(asked_at) FROM interactions WHERE participant_id = ?
+                    UNION ALL SELECT MAX(rated_at) FROM interactions WHERE participant_id = ?
+                    UNION ALL SELECT MAX(answered_at) FROM category_feedback WHERE participant_id = ?
+                    UNION ALL SELECT MAX(answered_at) FROM background_answers WHERE participant_id = ?
+                    UNION ALL SELECT MAX(clicked_at) FROM playbacks WHERE participant_id = ?
+                    """, (participant_id,) * 5) if row[0]),
+                default=None)
+    except sqlite3.Error:
+        return None
+    elapsed = 0
+    if person[2] and last:
+        try:
+            elapsed = max(0, int((datetime.fromisoformat(last)
+                                  - datetime.fromisoformat(person[2]))
+                                 .total_seconds()))
+        except ValueError:
+            pass
+    return {"answers": answers, "videos": videos, "feedback": feedback,
+            "background": background > 0, "age": person[0],
+            "gender": person[1] or "", "elapsed_s": elapsed}
+
+
 def participant_exists(participant_id: str) -> bool:
     try:
         with _session() as conn:
