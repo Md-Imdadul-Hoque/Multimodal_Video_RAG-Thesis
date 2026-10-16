@@ -3341,9 +3341,12 @@ def _render_login_page():
                     st.session_state.signin_codes = codes
                     # What a resumed code did before the break, so the
                     # session carries on from there. None for a new code.
-                    st.session_state.resume_progress = (
-                        study_db.participant_progress(resume)
-                        if resume and resume in used else None)
+                    progress = (study_db.participant_progress(resume)
+                                if resume and resume in used else None)
+                    if progress:
+                        progress["elapsed_s"] = study_logger.time_spent(
+                            resume)
+                    st.session_state.resume_progress = progress
                 codes = st.session_state.signin_codes
                 code = st.selectbox(
                     "Participant code", codes,

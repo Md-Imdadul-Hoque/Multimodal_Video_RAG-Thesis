@@ -398,6 +398,34 @@ def log_session_end(*, session_id: str, participant: str) -> bool:
 
 # ── Status and recovery ──────────────────────────────────────────
 
+def time_spent(participant: str) -> int:
+    """Seconds a participant has spent in the session, breaks left out.
+
+    Each sitting is one session id, from its sign in to its last recorded
+    step. A session that broke off and was resumed has two or more, and
+    the time between them is not counted, so the clock of a resumed
+    session goes on from the time actually spent. Read from the mirror,
+    because only it has the moment of every sign in.
+    """
+    spans = {}
+    try:
+        with open(os.path.join(LOG_DIR, LOG_FILE), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    event = json.loads(line)
+                    if event.get("participant") != participant:
+                        continue
+                    t = datetime.fromisoformat(event["ts"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                first, last = spans.get(event.get("session"), (t, t))
+                spans[event.get("session")] = (min(first, t), max(last, t))
+    except OSError:
+        return 0
+    return int(sum((last - first).total_seconds()
+                   for first, last in spans.values()))
+
+
 def event_count() -> int:
     """Number of events in the mirror, for the sidebar counter."""
     path = os.path.join(LOG_DIR, LOG_FILE)

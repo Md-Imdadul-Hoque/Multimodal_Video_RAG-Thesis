@@ -869,8 +869,9 @@ def participant_progress(participant_id: str) -> Optional[dict]:
     carries on from where it stopped instead of from zero: answers and
     videos per category, the position and answer count each category's
     feedback was given at, whether the background questions are done,
-    the age and gender given at sign in, and how long the session had
-    run up to its last recorded step. None if the code is unknown.
+    and the age and gender given at sign in. None if the code is
+    unknown. The time already spent comes from the event mirror
+    (study_logger.time_spent), which has the moment of every sign in.
 
     Answers that failed with an error are left out, as the app leaves
     them out of its own count.
@@ -906,29 +907,11 @@ def participant_progress(participant_id: str) -> Optional[dict]:
             background = conn.execute(
                 "SELECT COUNT(*) FROM background_answers "
                 "WHERE participant_id = ?", (participant_id,)).fetchone()[0]
-            last = max(
-                (row[0] for row in conn.execute(
-                    """
-                    SELECT MAX(asked_at) FROM interactions WHERE participant_id = ?
-                    UNION ALL SELECT MAX(rated_at) FROM interactions WHERE participant_id = ?
-                    UNION ALL SELECT MAX(answered_at) FROM category_feedback WHERE participant_id = ?
-                    UNION ALL SELECT MAX(answered_at) FROM background_answers WHERE participant_id = ?
-                    UNION ALL SELECT MAX(clicked_at) FROM playbacks WHERE participant_id = ?
-                    """, (participant_id,) * 5) if row[0]),
-                default=None)
     except sqlite3.Error:
         return None
-    elapsed = 0
-    if person[2] and last:
-        try:
-            elapsed = max(0, int((datetime.fromisoformat(last)
-                                  - datetime.fromisoformat(person[2]))
-                                 .total_seconds()))
-        except ValueError:
-            pass
     return {"answers": answers, "videos": videos, "feedback": feedback,
             "background": background > 0, "age": person[0],
-            "gender": person[1] or "", "elapsed_s": elapsed}
+            "gender": person[1] or ""}
 
 
 def participant_exists(participant_id: str) -> bool:
