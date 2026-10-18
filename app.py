@@ -3086,9 +3086,9 @@ def _init_state():
     # carries the query number, so a new answer starts with none playing.
     st.session_state.inline_play = None
 
-    # Category feedback. Answers counted per category, the videos they came
-    # from, the categories already asked about in order, and which category
-    # the feedback page is showing and where the participant goes after it.
+    # Category feedback. Answers counted per category and per video, the
+    # categories already asked about in order, and which category the
+    # feedback page is showing and where the participant goes after it.
     st.session_state.cat_answers = {}
     st.session_state.cat_videos = {}
     st.session_state.cat_feedback_done = []
@@ -3099,6 +3099,8 @@ def _init_state():
     st.session_state.cat_feedback_pos = {}
     st.session_state.cat_feedback_for = ""
     st.session_state.cat_feedback_next = None
+    # The category a "one more video first" window is open for, if any.
+    st.session_state.more_videos_for = ""
 
     # The session runs login → background → the system. A participant code
     # in the URL prefills the login field but does not skip it, because the
@@ -3241,23 +3243,38 @@ def _thanks_dialog():
 
     The supervisor asked for the confirmation to be something the
     participant cannot miss, and for the next step to be in it. Both
-    buttons close the window; closing it by hand leaves the same two
+    buttons close the window; closing it by hand leaves the same
     buttons on the page underneath.
+
+    Once the category has two videos and more categories are planned,
+    the second button is Switch to next category instead of Finish
+    session, and it takes the accent once the video on screen has its
+    three questions, because moving on is then the next step.
     """
     st.markdown(
         '<div class="thanks-body">Your ratings for this answer are saved.'
         '</div>',
         unsafe_allow_html=True,
     )
-    c1, c2 = st.columns([1.4, 1])
+    switch = _can_switch()
+    done = switch and _category_task_done()
+    c1, c2 = st.columns([1, 1] if switch else [1.4, 1])
     with c1:
-        if st.button("Ask the next question →", type="primary",
+        if st.button("Ask the next question →",
+                     type="secondary" if done else "primary",
                      width="stretch", key="thanks_next"):
             _clear_question_box()
             _request_scroll("ask")
             st.rerun()
     with c2:
-        if st.button("Finish session", width="stretch", key="thanks_finish"):
+        if switch:
+            if st.button("Switch to next category →",
+                         type="primary" if done else "secondary",
+                         width="stretch", key="thanks_switch"):
+                _switch_category()
+                st.rerun()
+        elif st.button("Finish session", width="stretch",
+                       key="thanks_finish"):
             _ask_to_finish()
             st.rerun()
     st.caption("Or close this window to look at the answer again.")
@@ -4095,9 +4112,11 @@ def _note_category_answer():
         return
     answers = st.session_state.setdefault("cat_answers", {})
     answers[cat] = answers.get(cat, 0) + 1
-    videos = st.session_state.setdefault("cat_videos", {})
-    videos.setdefault(cat, set()).add(
-        st.session_state.get("demo_video_name") or "")
+    # Answers per video, so the app knows when a category has its two
+    # videos and when the one on screen has its three questions.
+    videos = st.session_state.setdefault("cat_videos", {}).setdefault(cat, {})
+    name = st.session_state.get("demo_video_name") or ""
+    videos[name] = videos.get(name, 0) + 1
 
 
 def _awaiting_feedback(category: str) -> bool:
@@ -4192,6 +4211,92 @@ def _owed_before(target: str) -> str:
     return current if current in owed else owed[0]
 
 
+def _videos_in(category: str) -> dict:
+    """Answers per video in a category, for the videos asked about."""
+    return st.session_state.get("cat_videos", {}).get(category) or {}
+
+
+def _leaving_short(target: str) -> str:
+    """The category on screen, if moving to target would leave it a video short.
+
+    The task is two videos in each of three categories. A category with
+    answers from only one video is held until it has a second, as long as
+    fewer than three categories have their two; after that the
+    participant explores freely. Moving within the same category, or
+    leaving one with no answers, is never held. '' when the move is fine.
+    """
+    current = (st.session_state.get("demo_category") or ""
+               if st.session_state.get("demo_loaded") else "")
+    if not current or current == target:
+        return ""
+    if not 0 < len(_videos_in(current)) < MIN_VIDEOS_PER_CATEGORY:
+        return ""
+    complete = [c for c in st.session_state.get("cat_videos", {})
+                if len(_videos_in(c)) >= MIN_VIDEOS_PER_CATEGORY]
+    return current if len(complete) < STUDY_CATEGORIES_PER_PARTICIPANT else ""
+
+
+def _can_switch() -> bool:
+    """True once the category on screen has two videos, with more to come.
+
+    Then "Switch to next category" is offered beside the next question.
+    In the last planned category Finish session is the way on instead.
+    """
+    cat = st.session_state.get("demo_category") or ""
+    return (len(_videos_in(cat)) >= MIN_VIDEOS_PER_CATEGORY
+            and len(_categories_explored()) < STUDY_CATEGORIES_PER_PARTICIPANT)
+
+
+def _category_task_done() -> bool:
+    """Two videos in this category, and three questions about this one."""
+    cat = st.session_state.get("demo_category") or ""
+    videos = _videos_in(cat)
+    asked = videos.get(st.session_state.get("demo_video_name") or "", 0)
+    return (len(videos) >= MIN_VIDEOS_PER_CATEGORY
+            and asked >= QUESTIONS_PER_VIDEO)
+
+
+def _switch_category():
+    """Leave the category on screen for the library, to choose the next one.
+
+    Through _go_to_category, so the four category questions come first,
+    as for any other way of moving on.
+    """
+    _go_to_category("All")
+
+
+def _close_more_videos():
+    st.session_state.more_videos_for = ""
+
+
+@st.dialog("One more video first", on_dismiss=_close_more_videos)
+def _more_videos_dialog():
+    """Says a category needs a second video before moving on, and how.
+
+    Opened when a participant with answers from one video in a category
+    tries another category (_leaving_short). The button takes them back
+    to this category's videos; closing the window leaves them where they
+    were.
+    """
+    cat = st.session_state.get("more_videos_for") or ""
+    st.markdown(
+        f'<div class="thanks-body">Please explore <b>at least one more '
+        f'video</b> in <b>{html.escape(cat)}</b> before you switch. In each '
+        f'category you use two videos, and ask three questions about '
+        f'each.</div>',
+        unsafe_allow_html=True,
+    )
+    if st.button(f"Choose another {cat} video", type="primary",
+                 width="stretch", key="more_videos_go"):
+        _close_more_videos()
+        st.session_state.view = "library"
+        st.session_state.selected_category = cat
+        st.session_state.filter_request = cat
+        _request_scroll("top")
+        st.rerun()
+    st.caption("Or close this window to stay where you are.")
+
+
 def _go_to_category(category: str):
     """Show a category's videos, asking about the category being left first.
 
@@ -4200,7 +4305,16 @@ def _go_to_category(category: str):
     new category is opened. A participant who clicked a category to look
     around and was not asked until they opened a video thought the
     feature was missing.
+
+    A category with only one video is held first (_leaving_short). The
+    library filter, if that was the click, goes back to where it was.
     """
+    short = _leaving_short(category)
+    if short:
+        st.session_state.more_videos_for = short
+        st.session_state.filter_request = st.session_state.get(
+            "selected_category")
+        return
     owed = _owed_before(category)
     if owed:
         _open_category_feedback(owed, {"library": category})
@@ -4270,7 +4384,7 @@ def _restore_progress(progress: dict):
     feedback = progress["feedback"]
     order = sorted(feedback, key=lambda c: feedback[c][0])
     st.session_state.cat_answers = dict(progress["answers"])
-    st.session_state.cat_videos = {c: set(v) for c, v
+    st.session_state.cat_videos = {c: dict(v) for c, v
                                    in progress["videos"].items()}
     st.session_state.cat_feedback_done = order
     st.session_state.cat_feedback_pos = {c: feedback[c][0] for c in order}
@@ -4325,7 +4439,7 @@ def _category_feedback_dialog():
                 n_answers=st.session_state.get(
                     "cat_answers", {}).get(cat, 0),
                 n_videos=len(st.session_state.get(
-                    "cat_videos", {}).get(cat, set())),
+                    "cat_videos", {}).get(cat, {})),
                 answers=[(k, q, picked[k]) for k, q, _, _, _ in items],
             )
             if not ok:
@@ -5787,9 +5901,17 @@ def _render_answer_section():
         # Before saving there is one thing to do, so it is alone in the
         # middle. After saving there are two, centred as a group, with the
         # next question taking the accent because that is what follows.
+        #
+        # Once the category has two videos and more categories are
+        # planned, Switch to next category joins them, and takes the
+        # accent once this video has its three questions.
         st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
         pressed = False
-        if saved:
+        switch = saved and _can_switch()
+        done = switch and _category_task_done()
+        if switch:
+            _, b2, b4, b3, _ = st.columns([0.45, 1.35, 1.45, 1.0, 0.45])
+        elif saved:
             _, b2, b3, _ = st.columns([1, 1.35, 1.0, 1])
         else:
             _, b1, _ = st.columns([2, 1, 2])
@@ -5801,11 +5923,19 @@ def _render_answer_section():
                 )
         if saved:
             with b2:
-                if st.button("Ask the next question ↑", type="primary",
+                if st.button("Ask the next question ↑",
+                             type="secondary" if done else "primary",
                              width="stretch", key=f"next_q_{n}"):
                     _clear_question_box()
                     _request_scroll("ask")
                     st.rerun()
+            if switch:
+                with b4:
+                    if st.button("Switch to next category →",
+                                 type="primary" if done else "secondary",
+                                 width="stretch", key=f"switch_{n}"):
+                        _switch_category()
+                        st.rerun()
             with b3:
                 if st.button("Finish session", width="stretch",
                              key=f"finish_{n}",
@@ -5996,6 +6126,11 @@ def _category_css(cat_options: list) -> str:
 # table in the study script (Part C3). The app is not told which three,
 # so progress counts categories in the order they are used.
 STUDY_CATEGORIES_PER_PARTICIPANT = 3
+# In each of them, at least two videos and three questions about each
+# (the study plan, section 2.3). Switching category is offered once a
+# category has two videos, and held while it has only one.
+MIN_VIDEOS_PER_CATEGORY = 2
+QUESTIONS_PER_VIDEO = 3
 
 
 def _progress_html() -> str:
@@ -6150,7 +6285,7 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     if (selected_cat != "All"
             and selected_cat != st.session_state.selected_category
             and not st.session_state.get("cat_feedback_for")
-            and _owed_before(selected_cat)):
+            and (_owed_before(selected_cat) or _leaving_short(selected_cat))):
         _go_to_category(selected_cat)
         st.rerun()
     st.session_state.selected_category = selected_cat
@@ -6568,7 +6703,12 @@ def _load_demo_video(video_info: dict):
     # left, once, before the new video opens. Another video in the same
     # category goes straight through. Usually the question has already
     # been put when the category button was clicked; this catches a video
-    # opened from the "All" list instead.
+    # opened from the "All" list instead. A category with only one video
+    # is held first, as on a category button.
+    short = _leaving_short(video_info.get("category", ""))
+    if short:
+        st.session_state.more_videos_for = short
+        return
     owed = _owed_before(video_info.get("category", ""))
     if owed:
         _open_category_feedback(owed, {"video": video_info})
@@ -7269,6 +7409,8 @@ def main():
         _category_feedback_dialog()
     elif st.session_state.get("confirm_finish"):
         _finish_dialog()
+    elif st.session_state.get("more_videos_for"):
+        _more_videos_dialog()
     if st.session_state.pop("catfb_save_failed", False):
         st.warning("Your answers about the last category could not be fully "
                    "saved. Tell the facilitator before continuing.")

@@ -866,8 +866,8 @@ def participant_progress(participant_id: str) -> Optional[dict]:
     """How far a participant got before their session broke off.
 
     Read when the facilitator resumes a session with ``?pid=``, so the app
-    carries on from where it stopped instead of from zero: answers and
-    videos per category, the position and answer count each category's
+    carries on from where it stopped instead of from zero: answers per
+    category and per video, the position and answer count each category's
     feedback was given at, whether the background questions are done,
     and the age and gender given at sign in. None if the code is
     unknown. The time already spent comes from the event mirror
@@ -891,7 +891,8 @@ def participant_progress(participant_id: str) -> Optional[dict]:
             for cat, video in conn.execute(
                     "SELECT category, video" + answered, (participant_id,)):
                 answers[cat] = answers.get(cat, 0) + 1
-                videos.setdefault(cat, set()).add(video or "")
+                per_video = videos.setdefault(cat, {})
+                per_video[video or ""] = per_video.get(video or "", 0) + 1
             # The count at feedback time is the answers asked before it,
             # so a category asked in again afterwards is owed it again.
             feedback = {}
