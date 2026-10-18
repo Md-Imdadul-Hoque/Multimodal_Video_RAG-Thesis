@@ -3246,10 +3246,10 @@ def _thanks_dialog():
     buttons close the window; closing it by hand leaves the same
     buttons on the page underneath.
 
-    Once the category has two videos and more categories are planned,
-    the second button is Switch to next category instead of Finish
-    session, and it takes the accent once the video on screen has its
-    three questions, because moving on is then the next step.
+    Once the category has two videos with three questions each and more
+    categories are planned, the second button is Switch to next category
+    instead of Finish session, and it takes the accent, because moving
+    on is then the next step.
     """
     st.markdown(
         '<div class="thanks-body">Your ratings for this answer are saved.'
@@ -3257,19 +3257,17 @@ def _thanks_dialog():
         unsafe_allow_html=True,
     )
     switch = _can_switch()
-    done = switch and _category_task_done()
     c1, c2 = st.columns([1, 1] if switch else [1.4, 1])
     with c1:
         if st.button("Ask the next question →",
-                     type="secondary" if done else "primary",
+                     type="secondary" if switch else "primary",
                      width="stretch", key="thanks_next"):
             _clear_question_box()
             _request_scroll("ask")
             st.rerun()
     with c2:
         if switch:
-            if st.button("Switch to next category →",
-                         type="primary" if done else "secondary",
+            if st.button("Switch to next category →", type="primary",
                          width="stretch", key="thanks_switch"):
                 _switch_category()
                 st.rerun()
@@ -4237,23 +4235,18 @@ def _leaving_short(target: str) -> str:
 
 
 def _can_switch() -> bool:
-    """True once the category on screen has two videos, with more to come.
+    """True once the category on screen has its task done, with more to come.
 
-    Then "Switch to next category" is offered beside the next question.
-    In the last planned category Finish session is the way on instead.
+    The task is two videos with three questions about each, so "Switch
+    to next category" is offered from the third question about the
+    second video on, never after one question. In the last planned
+    category Finish session is the way on instead.
     """
     cat = st.session_state.get("demo_category") or ""
-    return (len(_videos_in(cat)) >= MIN_VIDEOS_PER_CATEGORY
+    full = [v for v, asked in _videos_in(cat).items()
+            if asked >= QUESTIONS_PER_VIDEO]
+    return (len(full) >= MIN_VIDEOS_PER_CATEGORY
             and len(_categories_explored()) < STUDY_CATEGORIES_PER_PARTICIPANT)
-
-
-def _category_task_done() -> bool:
-    """Two videos in this category, and three questions about this one."""
-    cat = st.session_state.get("demo_category") or ""
-    videos = _videos_in(cat)
-    asked = videos.get(st.session_state.get("demo_video_name") or "", 0)
-    return (len(videos) >= MIN_VIDEOS_PER_CATEGORY
-            and asked >= QUESTIONS_PER_VIDEO)
 
 
 def _switch_category():
@@ -5902,13 +5895,12 @@ def _render_answer_section():
         # middle. After saving there are two, centred as a group, with the
         # next question taking the accent because that is what follows.
         #
-        # Once the category has two videos and more categories are
-        # planned, Switch to next category joins them, and takes the
-        # accent once this video has its three questions.
+        # Once the category has two videos with three questions each and
+        # more categories are planned, Switch to next category joins
+        # them and takes the accent.
         st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
         pressed = False
         switch = saved and _can_switch()
-        done = switch and _category_task_done()
         if switch:
             _, b2, b4, b3, _ = st.columns([0.45, 1.35, 1.45, 1.0, 0.45])
         elif saved:
@@ -5924,7 +5916,7 @@ def _render_answer_section():
         if saved:
             with b2:
                 if st.button("Ask the next question ↑",
-                             type="secondary" if done else "primary",
+                             type="secondary" if switch else "primary",
                              width="stretch", key=f"next_q_{n}"):
                     _clear_question_box()
                     _request_scroll("ask")
@@ -5932,8 +5924,8 @@ def _render_answer_section():
             if switch:
                 with b4:
                     if st.button("Switch to next category →",
-                                 type="primary" if done else "secondary",
-                                 width="stretch", key=f"switch_{n}"):
+                                 type="primary", width="stretch",
+                                 key=f"switch_{n}"):
                         _switch_category()
                         st.rerun()
             with b3:
@@ -6128,7 +6120,8 @@ def _category_css(cat_options: list) -> str:
 STUDY_CATEGORIES_PER_PARTICIPANT = 3
 # In each of them, at least two videos and three questions about each
 # (the study plan, section 2.3). Switching category is offered once a
-# category has two videos, and held while it has only one.
+# category has two videos with three questions each, and held while it
+# has only one video.
 MIN_VIDEOS_PER_CATEGORY = 2
 QUESTIONS_PER_VIDEO = 3
 
