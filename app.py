@@ -205,6 +205,11 @@ def _emit_page_actions():
     # deterministic and needs no animation.
     want_scroll = "true" if target else "false"
     seek_js = "null" if seek is None else f"{float(seek):.2f}"
+    # Going to the question box stops whatever video is still playing,
+    # the main player included, so the next question starts in silence.
+    pause_js = ("doc.querySelectorAll('video').forEach(function (v) "
+                "{ if (!v.paused) { v.pause(); } });"
+                if target == "ask" else "")
     components.html(
         f"""
         <script>
@@ -213,6 +218,7 @@ def _emit_page_actions():
             const doc = window.parent.document;
             const wantScroll = {want_scroll};
             const seekTo = {seek_js};
+            {pause_js}
             let tries = 0;
             function go() {{
               tries += 1;
@@ -449,8 +455,8 @@ def _seek_player_to(start_sec: float, label: str,
     would.
     """
     st.session_state.play_label = label
-    # A moment starts slightly early so the sentence is not cut in half.
-    _request_play(max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC))
+    # From the start of the sentence that leads into the moment.
+    _request_play(_lead_in_start(float(start_sec)))
     # The player is above the answer, so move the view there to watch it.
     _request_scroll("player")
     study_logger.log_play_moment(
@@ -481,8 +487,8 @@ def _play_inline(frame_key: str, start_sec: float, frame_number=None):
     """
     st.session_state.inline_play = {
         "key": frame_key,
-        # A moment starts slightly early so the sentence is not cut in half.
-        "start": max(0.0, float(start_sec) - MOMENT_LEAD_IN_SEC),
+        # From the start of the sentence that leads into the moment.
+        "start": _lead_in_start(float(start_sec)),
     }
     _request_scroll("playing")
     study_logger.log_play_moment(
@@ -502,6 +508,44 @@ def _moment_start(meta: dict) -> float:
     if spans:
         return float(spans[0][0])
     return float(meta.get("timestamp_sec", 0.0))
+
+
+# Never reach further back than the speech window the indexer attaches to a
+# frame (AUDIO_WINDOW_SEC in rag/indexer.py). A sentence that began even
+# earlier belongs to the content before this one.
+MOMENT_MAX_LEAD_SEC = 8.0
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _speech_segments(folder: str) -> list:
+    """(start, end) of every spoken segment of a processed video, or []."""
+    try:
+        with open(os.path.join(folder, "transcription_segments.json"),
+                  encoding="utf-8") as fh:
+            segs = json.load(fh)
+        return [(float(s["start"]), float(s["end"])) for s in segs
+                if (s.get("text") or "").strip()]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def _lead_in_start(shown_at: float) -> float:
+    """Where playing a moment begins, given the second its content appears.
+
+    A fixed lead-in of 1.5 s still cut sentences in half. On a lecture slide
+    that appears at 2:16.8, the sentence introducing it starts at 2:12.4,
+    and playback from 2:15 opened with "...till now, to begin with". So it
+    now starts where the sentence being spoken at that second starts, never
+    more than MOMENT_MAX_LEAD_SEC early, and still MOMENT_LEAD_IN_SEC early
+    when nobody is speaking or the video has no transcript.
+    """
+    start = shown_at - MOMENT_LEAD_IN_SEC
+    folder = os.path.dirname(st.session_state.get("demo_video_file") or "")
+    for seg_start, seg_end in (_speech_segments(folder) if folder else []):
+        if seg_start <= shown_at < seg_end:
+            start = min(start, seg_start)
+            break
+    return max(0.0, shown_at - MOMENT_MAX_LEAD_SEC, start)
 
 
 # What a participant sees, which is deliberately not the thesis title.
@@ -3262,6 +3306,7 @@ def _thanks_dialog():
         if st.button("Ask the next question →",
                      type="secondary" if switch else "primary",
                      width="stretch", key="thanks_next"):
+            st.session_state.inline_play = None
             _clear_question_box()
             _request_scroll("ask")
             st.rerun()
@@ -5232,6 +5277,14 @@ def _install_enter_to_submit():
                   key: "Enter", code: "Enter", keyCode: 13, which: 13,
                   ctrlKey: true, bubbles: true, cancelable: true
                 }));
+                // The commit above only stores the text. Asking is the
+                // button's job, so Enter presses it, and a click outside
+                // the box, which also commits, no longer asks anything.
+                setTimeout(function () {
+                  const b = document.querySelector(
+                    '[class*="st-key-watch_ask_btn"] button');
+                  if (b) { b.click(); }
+                }, 60);
               };
               document.addEventListener(
                 "keydown", window.__mragEnterHandler, true);
@@ -5538,7 +5591,6 @@ def _render_ask_column():
         height=88,
         placeholder="Type a question and press Enter. Shift and Enter for a new line.",
         label_visibility="collapsed",
-        on_change=_question_submitted,
     )
     _install_enter_to_submit()
 
@@ -5918,6 +5970,9 @@ def _render_answer_section():
                 if st.button("Ask the next question ↑",
                              type="secondary" if switch else "primary",
                              width="stretch", key=f"next_q_{n}"):
+                    # A moment still playing in a frame card kept talking
+                    # over the next question. Back to the picture.
+                    st.session_state.inline_play = None
                     _clear_question_box()
                     _request_scroll("ask")
                     st.rerun()
