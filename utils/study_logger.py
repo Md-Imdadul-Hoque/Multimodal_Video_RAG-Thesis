@@ -415,6 +415,12 @@ def time_spent(participant: str) -> int:
                     event = json.loads(line)
                     if event.get("participant") != participant:
                         continue
+                    # A correction is written after the session, under its
+                    # session id, and is not part of any sitting. Counting
+                    # it stretched one participant's single sitting to
+                    # nine days.
+                    if "correction" in event:
+                        continue
                     t = datetime.fromisoformat(event["ts"])
                 except (ValueError, KeyError, TypeError):
                     continue
