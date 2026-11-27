@@ -1,0 +1,183 @@
+{
+  "robustness": [
+    {
+      "case": "JPEG at quality 10",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 1,
+      "colour": 0.0676
+    },
+    {
+      "case": "Half the size",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 1,
+      "colour": 0.9999
+    },
+    {
+      "case": "Brighter, less contrast",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 0,
+      "colour": 0.9482
+    },
+    {
+      "case": "Blurred",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 0,
+      "colour": 0.9986
+    },
+    {
+      "case": "Grainy",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 2,
+      "colour": 0.5501
+    },
+    {
+      "case": "Edges cut off by 5 %",
+      "phash": 20,
+      "ahash": 12,
+      "dhash": 12,
+      "colour": 0.9984
+    },
+    {
+      "case": "Moved 30 px to the right",
+      "phash": 12,
+      "ahash": 3,
+      "dhash": 13,
+      "colour": 1.0
+    },
+    {
+      "case": "Turned by 5 degrees",
+      "phash": 14,
+      "ahash": 4,
+      "dhash": 15,
+      "colour": 0.9993
+    },
+    {
+      "case": "Mirrored",
+      "phash": 32,
+      "ahash": 14,
+      "dhash": 34,
+      "colour": 1.0
+    },
+    {
+      "case": "One word changed",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 0,
+      "colour": 1.0
+    },
+    {
+      "case": "One bullet added",
+      "phash": 0,
+      "ahash": 0,
+      "dhash": 2,
+      "colour": 1.0
+    },
+    {
+      "case": "A hand in front",
+      "phash": 20,
+      "ahash": 2,
+      "dhash": 1,
+      "colour": 0.9954
+    }
+  ],
+  "slide_hash": "ca35254a35569ab7",
+  "ones_in_slide_hash": 32,
+  "median": -0.94,
+  "dc": 6578.2,
+  "mean_brightness_32": 205.57,
+  "crypto": [
+    {
+      "image": "The slide",
+      "sha256": "84d0639d00c69ce470dbdbc0231cbbb53c3c12b9fd8b2aa78a435bafe45e38d3",
+      "phash": "ca35254a35569ab7",
+      "phash_distance": 0
+    },
+    {
+      "image": "One pixel made one step brighter",
+      "sha256": "0b42630d38e9bdc7e755d384b32795ddebb0eafd1c99ffd69b9b751908df3e36",
+      "phash": "ca35254a35569ab7",
+      "phash_distance": 0
+    },
+    {
+      "image": "Saved as JPEG, quality 30",
+      "sha256": "f9446712b70565e9059b13b9c4ab1f2716d08280cc1bc2019c3ace24e380f480",
+      "phash": "ca35254a35569ab7",
+      "phash_distance": 0
+    }
+  ],
+  "xor": {
+    "One bullet added": 0,
+    "A hand in front": 20
+  },
+  "motion": [
+    {
+      "case": "Same slide, a hand in front",
+      "phash": 20,
+      "colour": 0.9954,
+      "text": "same",
+      "ahash": 2,
+      "dhash": 1
+    },
+    {
+      "case": "A different slide, same colours",
+      "phash": 20,
+      "colour": 0.9999,
+      "text": "changed",
+      "ahash": 3,
+      "dhash": 12
+    },
+    {
+      "case": "A different scene",
+      "phash": 32,
+      "colour": -0.0055,
+      "text": "none on screen",
+      "ahash": 44,
+      "dhash": 28
+    },
+    {
+      "case": "Same slide, hand at a second place",
+      "phash": 20,
+      "colour": 0.9908,
+      "text": "same",
+      "ahash": 4,
+      "dhash": 4
+    }
+  ],
+  "corpus": {
+    "videos": 105,
+    "frames": 43144,
+    "hashes_with_32_ones_pct": 99.9,
+    "nearest": {
+      "n": 43039,
+      "median": 16.0,
+      "odd_pct": 0.044,
+      "0-4": 13.3,
+      "5-10": 21.1,
+      "11-28": 65.3,
+      "29-64": 0.3,
+      "count_0-4": 5716
+    },
+    "random": {
+      "n": 200000,
+      "median": 32.0,
+      "mean": 31.46,
+      "odd_pct": 0.069,
+      "0-4": 0.0,
+      "5-10": 0.0,
+      "11-28": 27.1,
+      "29-64": 72.9,
+      "min": 0,
+      "count_0-4": 1,
+      "count_0-10": 1
+    },
+    "timing": {
+      "stored_hashes": 1723,
+      "ms_per_candidate": 0.473
+    }
+  }
+}

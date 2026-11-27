@@ -5,7 +5,9 @@ Mermaid, both from jsDelivr at pinned versions. Clicking a diagram opens it
 at full size. Run after editing the Markdown: python docs/build_pipeline_html.py
 
 For a PDF (A4, numbered pages), print the built page with Chrome. The time
-budget lets the two scripts load and Mermaid draw before the page is printed:
+budget lets the two scripts load and Mermaid draw before the page is printed.
+For another guide, change both file names (PERCEPTUAL_HASHING draws its
+pictures with docs/make_phash_figures.py first):
 
     "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --no-pdf-header-footer --virtual-time-budget=40000 --print-to-pdf="D:\RAG_openai_gemini\docs\SYSTEM_PIPELINE.pdf" "file:///D:/RAG_openai_gemini/docs/SYSTEM_PIPELINE.html"
 """
@@ -16,6 +18,7 @@ DOCS = pathlib.Path(__file__).resolve().parent
 PAGES = {
     "SYSTEM_PIPELINE.md": "How the System Works",
     "SYSTEM_PIPELINE_TECHNICAL.md": "Pipeline Technical Reference",
+    "PERCEPTUAL_HASHING.md": "How Perceptual Hashing Works",
 }
 
 TEMPLATE = r"""<!doctype html>
@@ -93,6 +96,9 @@ tr:last-child td { border-bottom: none; }
 #zoom .box { background: #fff; border-radius: 12px; padding: 18px; display: inline-block; min-width: 100%; }
 #zoom svg { max-width: none !important; }
 #status { font-size: 13px; color: var(--muted); margin: 0 0 16px; }
+/* Pictures drawn by a script (docs/images): white panels like the diagrams. */
+article img { display: block; max-width: 100%; height: auto; margin: 10px auto 18px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
 hr { border: none; border-top: 1px solid var(--line); margin: 32px 0; }
 /* Print and PDF: A4, numbered pages, light colours, every diagram and table
    shrunk to the page width instead of scrolling. */
@@ -119,6 +125,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 32px 0; }
      only the wide ones, which scroll on screen, are shrunk to the page. */
   .diagram svg { max-height: 185mm; height: auto !important; }
   .diagram.wide svg { width: 100% !important; max-width: 100% !important; }
+  article img { break-inside: avoid; max-height: 200mm; padding: 4px; }
   .table-wrap { overflow: visible; break-inside: auto; }
   th { position: static; }
   tr, pre, blockquote { break-inside: avoid; }

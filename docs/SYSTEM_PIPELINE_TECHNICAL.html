@@ -73,6 +73,9 @@ tr:last-child td { border-bottom: none; }
 #zoom .box { background: #fff; border-radius: 12px; padding: 18px; display: inline-block; min-width: 100%; }
 #zoom svg { max-width: none !important; }
 #status { font-size: 13px; color: var(--muted); margin: 0 0 16px; }
+/* Pictures drawn by a script (docs/images): white panels like the diagrams. */
+article img { display: block; max-width: 100%; height: auto; margin: 10px auto 18px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
 hr { border: none; border-top: 1px solid var(--line); margin: 32px 0; }
 /* Print and PDF: A4, numbered pages, light colours, every diagram and table
    shrunk to the page width instead of scrolling. */
@@ -99,6 +102,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 32px 0; }
      only the wide ones, which scroll on screen, are shrunk to the page. */
   .diagram svg { max-height: 185mm; height: auto !important; }
   .diagram.wide svg { width: 100% !important; max-width: 100% !important; }
+  article img { break-inside: avoid; max-height: 200mm; padding: 4px; }
   .table-wrap { overflow: visible; break-inside: auto; }
   th { position: static; }
   tr, pre, blockquote { break-inside: avoid; }

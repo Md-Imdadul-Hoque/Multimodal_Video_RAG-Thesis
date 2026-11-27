@@ -131,6 +131,8 @@ Before a candidate is saved, the system checks whether it already has the same c
 
 *In the code:* `processors/video_processor.py` (the repeat check) and `processors/frame_extractor.py` (fingerprints).
 
+> How the fingerprint is made, step by step, with pictures: see [How perceptual hashing works](PERCEPTUAL_HASHING.html).
+
 ### Step 3. Read the text on screen
 
 #### Figure 4. Text recognition
