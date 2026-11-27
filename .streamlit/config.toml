@@ -1,13 +1,16 @@
 [theme]
-# One blue family. These four feed Streamlit's own widget rendering, the
+# The portfolio palette. These feed Streamlit's own widget rendering, the
 # parts CSS cannot reach cleanly: checkbox ticks, radio dots, focus
-# rings, the spinner, and form submit buttons. They must stay in step
-# with the tokens at the top of app.py or the app shows two palettes at
-# once, which is exactly how the old teal survived a full restyle.
-primaryColor = "#2563EB"              # ACCENT
-backgroundColor = "#F4F7FB"           # PAGE_BG
+# rings, the spinner, form submit buttons and the edge of a bordered
+# container. They must stay in step with the tokens at the top of app.py
+# or the app shows two palettes at once, which is exactly how the old
+# teal survived a full restyle.
+primaryColor = "#0C2340"              # BRAND
+backgroundColor = "#EEF2F7"           # PAGE_BG
 secondaryBackgroundColor = "#FFFFFF"  # SURFACE
-textColor = "#0C2440"                 # INK
+textColor = "#0F1E33"                 # INK
+borderColor = "#E1E7EF"               # LINE
+linkColor = "#1D5BA6"                 # ACCENT
 font = "sans serif"
 
 [server]

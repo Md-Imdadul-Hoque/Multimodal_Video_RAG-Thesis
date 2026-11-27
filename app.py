@@ -1,16 +1,18 @@
 """
 app.py — Streamlit UI entry point for the Multimodal RAG Video Analyzer.
 
-Phase 7 redesign — Lab design (Direction B from the mockup round):
-  - Teal accent palette, stone neutrals (Hugging Face Spaces aesthetic)
-  - Three tabs: Watch & Ask | Upload new video | Settings
-  - Watch & Ask:
-      ① video catalog (category filter + 3-up card grid with thumbnails)
-      ② selected video pane: HTML5 player (45%) + ASK interface (55%)
-         Ask interface shows 4 prominent suggested-question buttons that
-         auto-fill the textarea below on click (single rerun, ~100ms).
-      ③ chat-style answer card with frame grid + thumbs feedback
-  - Sidebar is intentionally slim (status chips, loaded video, session counter)
+The look follows the author's portfolio (md-imdadul-hoque.github.io):
+navy masthead and footer, white cards on a cool grey ground, serif
+headings and answers, gold for where you are. The colours live in the
+tokens near the top of this file and in .streamlit/config.toml.
+
+  - Participants see one view at a time: sign in, background questions,
+    the library, the session with one video, then the closing pages.
+  - Library: category pills, one shelf per category, cards that open
+    their video.
+  - Session: the player and the questions side by side, the answer with
+    the frames it came from, and a card that asks for the ratings.
+  - Upload new video and Settings are tabs for the facilitator only.
 
 All backend function calls and session-state names are preserved.
 """
@@ -103,9 +105,17 @@ def _format_answer_html(text: str) -> str:
 
 
 def _fmt_ts(seconds: float) -> str:
-    """Format seconds as h:mm:ss for the Source-of-answer section."""
-    s = int(seconds)
-    return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+    """A position in the video as a player shows it: 1:06, or 1:02:05.
+
+    The hour is written only when there is one. Every video in the corpus
+    is shorter than half an hour, so "0:01:06" carried a digit that never
+    meant anything and made the time on a frame harder to read at a
+    glance than the 8:23 under the player it refers to.
+    """
+    s = max(0, int(seconds))
+    if s >= 3600:
+        return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+    return f"{s // 60}:{s % 60:02d}"
 
 
 # ── Automatic navigation between sections ────────────────────────
@@ -180,7 +190,10 @@ def _emit_page_actions():
         finder = (f"doc.querySelector('[class*=\"st-key-{playing_key}\"]')"
                   if playing_key else "null")
     elif target == "rate":
-        finder = "doc.querySelector('.rate-prompt')"
+        # The card's heading, so "Rate this answer" stays in view above the
+        # line that asks for the rating.
+        finder = ("(doc.querySelector('.rate-head') "
+                  "|| doc.querySelector('.rate-prompt'))")
     elif target == "top":
         # No element to find: the container itself goes to zero. Used
         # when the page changes stage, because Streamlit keeps the scroll
@@ -239,12 +252,18 @@ def _emit_page_actions():
                   // clamp and the band grows and shrinks with the
                   // window, and because the intake pages have no band
                   // at all.
-                  const place = function () {{
+                  const place = function (el) {{
+                    el = el || target;
+                    if (!el || !el.isConnected) {{ return; }}
                     const band = doc.querySelector('.lab-header');
                     const clear = (band ? band.getBoundingClientRect().height : 0) + 12;
-                    const t = target.getBoundingClientRect().top;
+                    const t = el.getBoundingClientRect().top;
                     const m = main.getBoundingClientRect().top;
-                    main.scrollTop += (t - m) - clear;
+                    // Whole pixels only, so placing again what is already
+                    // in place does nothing, even at a browser zoom that
+                    // makes the offsets fractional.
+                    const d = (t - m) - clear;
+                    if (Math.abs(d) >= 1) {{ main.scrollTop += d; }}
                   }};
                   if ({"false" if target == "playing" else "true"}) {{
                     place();
@@ -318,6 +337,45 @@ def _emit_page_actions():
                       main.scrollTop = Math.max(
                         start, Math.min(want, limit));
                     }}
+                  }}
+                  if ({"true" if target == "player" else "false"}) {{
+                    // Held in place until the video knows its size. On a
+                    // wide window the video page is hardly taller than the
+                    // window while the player is still a 150 pixel
+                    // placeholder, so the first placement is cut short by
+                    // the end of the page. When the real height arrives a
+                    // moment later, the browser puts back the scroll offset
+                    // the library had, and the player sat half under the
+                    // masthead (found at 80 % zoom on a 1865 pixel window,
+                    // 24 Nov 2026). So the player is placed again whenever
+                    // it has moved, until a second and a half after its
+                    // size is known, eight seconds at most. Anybody who
+                    // scrolls, clicks or types in that time has the page
+                    // to themselves at once.
+                    let handsOff = false;
+                    const kinds = ["wheel", "touchstart", "keydown", "pointerdown"];
+                    const off = function () {{ handsOff = true; }};
+                    kinds.forEach(function (k) {{
+                      doc.addEventListener(k, off, {{capture: true, passive: true}});
+                    }});
+                    const began = Date.now();
+                    let sizedAt = null;
+                    const hold = function () {{
+                      const el = {finder};
+                      if (el && el.readyState >= 1 && sizedAt === null) {{
+                        sizedAt = Date.now();
+                      }}
+                      if (handsOff || Date.now() - began > 8000
+                          || (sizedAt !== null && Date.now() - sizedAt > 1500)) {{
+                        kinds.forEach(function (k) {{
+                          doc.removeEventListener(k, off, {{capture: true}});
+                        }});
+                        return;
+                      }}
+                      place(el);
+                      setTimeout(hold, 50);
+                    }};
+                    setTimeout(hold, 50);
                   }}
                   if ({"true" if target in ("ask", "rate") else "false"}) {{
                     // A dialog that has just closed puts the page's scroll
@@ -569,70 +627,82 @@ st.set_page_config(
 # ═══════════════════════════════════════════════════════════════
 # Colour tokens (kept in one place so they're easy to tune)
 # ═══════════════════════════════════════════════════════════════
-# One blue family, top to bottom. The previous palette ran three
-# unrelated systems at once, a teal and indigo page wash, a blue grey
-# masthead band of its own, and eight category pastels spread
-# deliberately around the wheel, so nothing dominated and nothing read
-# as chosen. Everything below is the same hue at different lightness,
-# which leaves the video frames as the only saturated thing on screen.
+# The colours of the author's portfolio (md-imdadul-hoque.github.io), so
+# the study system and the page that presents it read as one piece of
+# work. Navy carries the structure: the masthead, the footer, the one
+# filled button on a screen and every option once it is chosen. Gold marks
+# where you are, the step, the category in progress and the time of a
+# moment. A cool grey ground with white cards keeps the video frames the
+# most colourful thing on screen.
 #
-# Names say what a colour is for rather than what it is, because the
-# last set was called TEAL and STONE and had stopped being either.
+# Names say what a colour is for rather than what it is. Every pair that
+# carries text was checked against WCAG: 4.5:1 for text, 3:1 for the edge
+# of something you are meant to find and click (1.4.11).
+#
+# .streamlit/config.toml feeds four of these to Streamlit's own widgets
+# (checkbox ticks, radio dots, the spinner, form buttons), so the two
+# files have to change together.
 
 # Surfaces, lightest to most recessed.
 SURFACE = "#FFFFFF"        # cards, panels, anything that holds content
-SURFACE_SOFT = "#F7FAFD"   # input fields at rest, quiet insets
-PAGE_BG = "#F4F7FB"        # the ground the cards sit on
-SURFACE_SUNK = "#E9F0F8"   # tab tracks and other recessed rails
+SURFACE_SOFT = "#F6F8FB"   # quiet insets: the privacy summary, zebra rows
+PAGE_BG = "#EEF2F7"        # the ground the cards sit on
+SURFACE_SUNK = "#E6EBF2"   # tab tracks, the avatar behind "You"
 
 # Hairlines.
-LINE = "#BFD2E8"           # decorative: card edges, dividers, separators
-# The edge of something you are meant to find and click. WCAG 1.4.11 asks
-# for 3:1 against what surrounds it, and the old hairline managed 1.4:1,
-# so an input field on a white card was a rectangle of very slightly
-# different white. This clears 3:1 on every surface in the palette:
-# 3.64 on white, 3.48 on the soft input fill, 3.39 on the page.
-#
-# Card edges are deliberately left out of that rule. A card is identified
-# by its fill and its shadow against the page, not by its border, and
-# taking every border to 3:1 would put a hard outline around everything
-# on the page for no gain in being able to use it.
-LINE_CONTROL = "#6389B4"   # inputs, selects, option pills, plain buttons
-LINE_STRONG = "#5B7FA9"    # hover and emphasis, a step past a resting edge
+LINE = "#E1E7EF"           # decorative: card edges, dividers, separators
+LINE_MID = "#CDD5E0"       # a divider that has to be seen: the rule under a
+                           # step heading, the cells of a joined scale
+# The edge of something you are meant to find and click. It clears 3:1 on
+# every surface it sits on: 3.42 on white, 3.21 on the soft inset, 3.04 on
+# the page. Card edges are deliberately left out of that rule. A card is
+# identified by its fill and its shadow against the page, not by its
+# border, and taking every border to 3:1 would put a hard outline around
+# everything for no gain in being able to use it.
+LINE_CONTROL = "#7F8C9E"   # inputs, selects, option pills, plain buttons
+LINE_STRONG = "#5F6B7D"    # hover and emphasis, a step past a resting edge
 
-# Text. Each of these clears 4.5:1 on SURFACE and on SURFACE_SOFT.
-INK = "#0C2440"            # headings and primary text
-INK_BODY = "#2C4B6E"       # body copy, labels
-# Captions sit on white, on the page, and on the sunk tab rail, and the
-# previous value cleared 4.5:1 on the first of those only. This clears it
-# on all three: 5.47 on white, 5.09 on the page, 4.76 on the rail.
-INK_MUTED = "#526B8C"      # captions, metadata, helper text, placeholders
+# Text. Each clears 4.5:1 on white, on the soft inset and on the page.
+INK = "#0F1E33"            # headings and primary text
+INK_BODY = "#2F3B4C"       # body copy
+INK_LABEL = "#44536A"      # small capitals over a group: eyebrows
+INK_MUTED = "#5C6779"      # captions, metadata, helper text, placeholders
+                           # (5.72 on white, 5.09 on the page)
 
-# Brand. The masthead and the sign in hero are the two dark bands, and
-# they are the same two colours so the participant sees one identity
-# from the login screen through to the study itself.
-BRAND = "#1E3A5F"
-BRAND_DEEP = "#12314F"
-ON_BRAND = "#FFFFFF"        # text on either dark band
-ON_BRAND_MUTED = "#AFC6DE"  # secondary text on either dark band
+# Brand. The masthead, the footer and the sign in hero are navy, the
+# portfolio's own colour, so a participant sees one identity from the
+# login screen to the thank you page.
+BRAND = "#0C2340"          # also the primary button and a chosen option
+BRAND_DEEP = "#0A1B34"     # the footer, a step darker than the masthead
+BRAND_HOVER = "#173A66"    # a primary button under the pointer
+ON_BRAND = "#FFFFFF"        # text on navy
+ON_BRAND_MUTED = "#C2CFE1"  # secondary text on navy (10:1)
 
-# Interactive. One accent, used for exactly one thing, the control the
-# participant is meant to touch next.
-ACCENT = "#2563EB"         # primary buttons, active tab, focus ring
-ACCENT_DARK = "#1D4ED8"    # hover and pressed
-ACCENT_LINE = "#B9D3F2"    # accent border at rest
-ACCENT_TINT = "#E7F0FC"    # accent fill behind text or an icon
+# Links and focus. Blue says "this goes somewhere": text links, the small
+# capitals that name a section, and the keyboard focus ring.
+ACCENT = "#1D5BA6"         # 6.8:1 on white
+ACCENT_DARK = "#174A8A"    # hover and pressed
+ACCENT_LINE = "#B7CCE6"    # accent border at rest
+ACCENT_TINT = "#EAF1FA"    # accent fill behind text or an icon
 
-# Status colours: the only departures from the blue family, named so the
-# departures are deliberate. Green was hardcoded in three places as two
-# slightly different values, and amber and red lived only in the sidebar
-# chips. Each has a text, a fill and an edge, like the accent does.
-SUCCESS = "#065F46"
-SUCCESS_TINT = "#E3F7EC"
-SUCCESS_LINE = "#A8DEC4"
-WARN = "#92400E"
-WARN_TINT = "#FEF3C7"
-WARN_LINE = "#FDE68A"
+# Gold: the step you are on, the category in progress, the time of a
+# moment. Only ever behind navy text (8.9:1), never as text on white.
+GOLD = "#F5B83D"
+GOLD_SOFT = "#FFF6E3"
+GOLD_INK = "#6B4A12"       # text on the soft gold (7.5:1)
+GOLD_LINE = "#F1D597"
+
+# Status colours. Each has a text, a fill and an edge, like the accent.
+# Success is the mint of "Found in the video" and of a finished step;
+# a warning uses the gold, so the amber reminder to rate belongs to the
+# same family as the refusal notice instead of being a fourth colour.
+SUCCESS = "#1F5A4B"
+SUCCESS_TINT = "#D7F1E7"
+SUCCESS_LINE = "#A9DCC7"
+GREEN = "#2F8F6B"          # a finished category in the progress bar
+WARN = GOLD_INK
+WARN_TINT = GOLD_SOFT
+WARN_LINE = GOLD_LINE
 ERROR = "#991B1B"
 ERROR_TINT = "#FEE2E2"
 ERROR_LINE = "#FECACA"
@@ -735,28 +805,22 @@ def _suggested_questions(category: str, curated: list) -> list:
 
 
 # ── Category identity ────────────────────────────────────────────
-# One colour per genre, used on the card badge, the library filter and
-# the jump bar so a category looks the same everywhere it appears.
+# Every category is the same white pill, told apart by one small dot of
+# its own colour, used on the library filter, the jump bar, the shelf
+# headings and the chip under the video, so a category looks the same
+# everywhere it appears.
+#
+# The pills used to be filled, one hue in eight lightnesses running light
+# to dark down the list. The later categories came out dark blue, which is
+# what a chosen option looks like, so a participant who had picked nothing
+# saw five categories that seemed selected and "All", the real choice,
+# looking like any other. Now only the chosen pill is filled (navy), and
+# the dot carries the identity without competing with it.
 #
 # Keyed on a substring rather than on the exact folder name, because the
 # corpus folders are named inconsistently. "Cooking Video" and
 # "howto_cooking" are the same genre, and an exact-match table silently
 # fell through to grey for half of them.
-#
-# One hue, eight lightnesses. Eight pastels spread around the wheel gave
-# every genre its own colour, which worked as a legend and failed as a
-# page, because the filter row then held more saturation than the video
-# thumbnails underneath it. The ladder runs light to dark in the order
-# the categories are listed, so the row reads as a deliberate sequence
-# rather than as random tints, and the icon does the identifying that
-# hue used to do.
-#
-# Keyed on a substring rather than on the exact folder name, because the
-# corpus folders are named inconsistently. "Cooking Video" and
-# "howto_cooking" are the same genre, and an exact-match table silently
-# fell through to grey for half of them.
-#
-# Every fg clears 4.5:1 on its own bg.
 def _icon(name: str, cls: str = "") -> str:
     """One Material Symbol as inline HTML.
 
@@ -771,36 +835,48 @@ def _icon(name: str, cls: str = "") -> str:
     return f'<span class="mi{extra}" aria-hidden="true">{name}</span>'
 
 
-# Seven genres, and the ladder runs broadly in the order of how much text
-# they put on screen. Lessons and lectures is far ahead of everything else,
+# Seven genres, listed broadly in the order of how much text they put on
+# screen. Lessons and lectures is far ahead of everything else,
 # printed slides and handwriting together. Sports is placed second on a
 # guess and has not been measured: its countdowns put a number, a name and
 # a club on screen for every item, but that should be checked once the
 # videos are indexed and the order moved if the guess was wrong.
+#
+# The dots are mid tones of seven different hues, each at least 3:1 on
+# white, the contrast WCAG asks of a graphic that carries meaning. The
+# chip itself is neutral (bg, fg, line), the same for every category.
+_CHIP = {"bg": SURFACE_SOFT, "fg": INK, "line": LINE_MID}
 CATEGORY_COLOURS = [
-    ("lecture",    {"bg": "#EDF3FA", "fg": "#12314F", "line": "#CFE0F2",
-                     "icon": "school", "label": "Lessons"}),
-    ("sports",     {"bg": "#E1ECF8", "fg": "#12314F", "line": "#C6DCF1",
-                     "icon": "sports_soccer", "label": "Sports"}),
-    ("product",    {"bg": "#C2D8EE", "fg": "#0C2440", "line": "#A4C3E4",
-                     "icon": "reviews", "label": "Product review"}),
-    ("talks",      {"bg": "#B2CDE9", "fg": "#0C2440", "line": "#93B9E1",
-                     "icon": "mic", "label": "Talks"}),
-    ("how-to",     {"bg": "#A1C2E3", "fg": "#0C2440", "line": "#82AFDA",
-                     "icon": "handyman", "label": "How-to"}),
+    ("lecture",    {**_CHIP, "dot": "#3B6FB6",
+                    "icon": "school", "label": "Lessons"}),
+    ("sports",     {**_CHIP, "dot": "#2F8F6B",
+                    "icon": "sports_soccer", "label": "Sports"}),
+    ("product",    {**_CHIP, "dot": "#C9862B",
+                    "icon": "reviews", "label": "Product review"}),
+    ("talks",      {**_CHIP, "dot": "#7A5CC2",
+                    "icon": "mic", "label": "Talks"}),
+    ("how-to",     {**_CHIP, "dot": "#D06A4E",
+                    "icon": "handyman", "label": "How-to"}),
     # News and documentary were merged into one category. The needle has
     # to be the whole merged name: "news" and "documentary" are each a
     # substring of it, so a shorter needle would match here by accident
     # from wherever it sat in this list.
     ("documentary and news",
-                   {"bg": "#90B7DE", "fg": "#0C2440", "line": "#71A4D5",
-                     "icon": "newspaper", "label": "Documentary"}),
-    ("vlog",       {"bg": "#80AED9", "fg": "#0C2440", "line": "#629ACF",
-                     "icon": "videocam", "label": "Vlog"}),
+                   {**_CHIP, "dot": "#4F7A99",
+                    "icon": "newspaper", "label": "Documentary"}),
+    ("vlog",       {**_CHIP, "dot": "#C0508A",
+                    "icon": "videocam", "label": "Vlog"}),
 ]
 
-CATEGORY_FALLBACK = {"bg": SURFACE_SOFT, "fg": INK_BODY,
-                      "line": LINE, "icon": "videocam", "label": "Video"}
+CATEGORY_FALLBACK = {**_CHIP, "dot": INK_MUTED, "icon": "videocam",
+                     "label": "Video"}
+
+
+def _cat_dot(name: str, size: int = 8) -> str:
+    """The category's dot as inline HTML, for chips and headings."""
+    return (f'<span class="cdot" aria-hidden="true" style="width:{size}px;'
+            f'height:{size}px;background:{category_style(name)["dot"]};">'
+            f'</span>')
 
 
 def category_style(name: str) -> dict:
@@ -836,188 +912,230 @@ def category_slug(name: str) -> str:
 
 
 
-# ═══════════════════════════════════════════════════════════════
-# Custom CSS — injected once at startup
-# ═══════════════════════════════════════════════════════════════
-def _build_css() -> str:
+def _css_tokens() -> str:
+    """The colour tokens as CSS custom properties.
+
+    The stylesheet below refers to colours only through these, so the
+    Python constants at the top of this file stay the one place a colour
+    is decided.
+    """
     return f"""
-<style>
-/* ═══ Design tokens ═════════════════════════════════════════ */
-/* Every size, radius and shadow below comes from one of these.
-   Before this existed the stylesheet carried eleven font sizes
-   including 12.5 against 13 and 15 against 15.5, pairs nobody can
-   tell apart, so the hierarchy read as noise rather than as levels. */
 :root {{
-    /* Type scale. Five steps. The two heroes size themselves with
-       clamp() so they can breathe with the window, and the three larger
-       fixed steps once declared for them were never referenced. */
+    --surface: {SURFACE};
+    --surface-soft: {SURFACE_SOFT};
+    --page: {PAGE_BG};
+    --sunk: {SURFACE_SUNK};
+    --line: {LINE};
+    --line-mid: {LINE_MID};
+    --line-control: {LINE_CONTROL};
+    --line-strong: {LINE_STRONG};
+    --ink: {INK};
+    --ink-body: {INK_BODY};
+    --ink-label: {INK_LABEL};
+    --ink-muted: {INK_MUTED};
+    --navy: {BRAND};
+    --navy-deep: {BRAND_DEEP};
+    --navy-hover: {BRAND_HOVER};
+    --on-navy: {ON_BRAND};
+    --on-navy-muted: {ON_BRAND_MUTED};
+    --accent: {ACCENT};
+    --accent-dark: {ACCENT_DARK};
+    --accent-line: {ACCENT_LINE};
+    --accent-tint: {ACCENT_TINT};
+    --gold: {GOLD};
+    --gold-soft: {GOLD_SOFT};
+    --gold-ink: {GOLD_INK};
+    --gold-line: {GOLD_LINE};
+    --success: {SUCCESS};
+    --success-tint: {SUCCESS_TINT};
+    --success-line: {SUCCESS_LINE};
+    --green: {GREEN};
+    --warn: {WARN};
+    --warn-tint: {WARN_TINT};
+    --warn-line: {WARN_LINE};
+    --error: {ERROR};
+    --error-tint: {ERROR_TINT};
+    --error-line: {ERROR_LINE};
+}}
+"""
+
+
+# ═══════════════════════════════════════════════════════════════
+# Custom CSS — injected once per run
+# ═══════════════════════════════════════════════════════════════
+# A plain string rather than an f-string, so a brace in the CSS is a brace.
+# Colours come from the custom properties above.
+_CSS = """
+/* ═══ Design tokens ═════════════════════════════════════════ */
+/* Every size, radius and shadow below comes from one of these. An
+   earlier stylesheet carried eleven font sizes including 12.5 against
+   13 and 15 against 15.5, pairs nobody can tell apart, so the hierarchy
+   read as noise rather than as levels. */
+:root {
     --fs-xs:   11px;   /* eyebrows, badges, letterspaced labels */
     --fs-sm:   13px;   /* captions, metadata, helper text */
     --fs-base: 15px;   /* body */
     --fs-md:   19px;   /* card titles, panel titles */
     --fs-lg:   24px;   /* section headings */
 
-    /* Three radii. Small for controls, medium for cards, pill for
-       chips. Twelve distinct values were declared before this. */
+    /* Radii. Small for chips on pictures, control for anything you
+       click, medium for panels, large for cards, pill for options. */
     --r-sm:   6px;
+    --r-ctl:  10px;
     --r-md:   12px;
+    --r-lg:   16px;
     --r-pill: 999px;
 
-    /* Three elevations. Resting, raised on hover, and floating for
-       the one card that sits above the page. */
-    /* Navy rather than the old warm near-black. A brown shadow under a
-       blue palette is the sort of thing nobody names but everybody
-       reads as slightly off. */
-    --e-1: 0 1px 2px rgba(12, 36, 64, .06);
-    --e-2: 0 6px 16px -6px rgba(12, 36, 64, .14);
-    --e-3: 0 18px 48px -28px rgba(12, 36, 64, .35);
+    /* Three elevations, in navy rather than black: resting, raised on
+       hover, and floating for the card that sits above the page. */
+    --e-1: 0 1px 2px rgba(12, 35, 64, .05), 0 2px 10px -3px rgba(12, 35, 64, .08);
+    --e-2: 0 1px 2px rgba(12, 35, 64, .06), 0 18px 36px -18px rgba(12, 35, 64, .34);
+    --e-3: 0 18px 48px -28px rgba(12, 35, 64, .35);
 
-    /* Motion. Three durations and one curve. Seven different numbers
-       were in use before, none chosen against another. Quick is for
-       hover and press, base for a state changing, slow for something
-       entering the page. */
+    /* Motion. Three durations and one curve. Quick is for hover and
+       press, base for a state changing, slow for something entering. */
     --dur-quick: 120ms;
     --dur-base:  200ms;
     --dur-slow:  320ms;
     --ease: cubic-bezier(.2, .7, .3, 1);
-}}
+
+    /* Two faces, both shipped with Streamlit, so nothing is fetched from
+       anywhere else (the privacy policy names every place a session
+       sends data to). Serif for what the page is about: headings and the
+       answer. Sans for everything you operate. */
+    --sans: "Source Sans", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --serif: "Source Serif", Georgia, "Times New Roman", serif;
+}
 
 /* ─── Typography ───────────────────────────────────────────── */
-html, body, [class*="css"] {{
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
-                 Roboto, "Helvetica Neue", Arial, sans-serif;
-}}
+html, body, [class*="css"] {
+    font-family: var(--sans);
+}
+/* Streamlit pulls every markdown block up by 16 pixels at its foot, to
+   cancel the margin under its last paragraph. Most blocks here are not
+   paragraphs but laid out HTML, so the pull made the next element ride
+   up over them (a card's link over its title, for one). Without it the
+   space between blocks is the stylesheet's alone. */
+[data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+[data-testid="stMarkdownContainer"] > :last-child {
+    margin-bottom: 0 !important;
+}
 
 /* ─── Hide developer chrome ────────────────────────────────── */
-#MainMenu {{visibility: hidden;}}
-footer {{visibility: hidden;}}
-header [data-testid="stToolbar"] {{visibility: hidden;}}
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}
+header [data-testid="stToolbar"] {visibility: hidden;}
 
 /* ═══ Page ground ═══════════════════════════════════════════ */
-/* A tinted ground so the white cards sit ON something. Against a flat
+/* A cool grey ground so the white cards sit ON something. Against a flat
    near-white the tiles had no edge to speak of and the page read as one
-   undifferentiated sheet. The wash is anchored top-left in teal and
-   bottom-right in indigo, the same pair the titles use, kept faint
-   enough that frame thumbnails still read truthfully against it. */
-.stApp {{
-    background: {PAGE_BG};
-}}
+   undifferentiated sheet. */
+.stApp {
+    background: var(--page);
+}
 /* Streamlit's own top bar sits above everything and paints itself
-   white, which showed as a hard white rectangle in the top right corner
-   against the tinted ground. Everything it contains is developer chrome
-   that a participant has no use for. */
+   white, which showed as a hard white rectangle in the top right corner.
+   Everything it contains is developer chrome a participant has no use
+   for. */
 [data-testid="stHeader"],
 [data-testid="stToolbar"],
 [data-testid="stToolbarActions"],
-[data-testid="stStatusWidget"] {{
+[data-testid="stStatusWidget"] {
     background: transparent !important;
     box-shadow: none !important;
-}}
-[data-testid="stDecoration"] {{display: none !important;}}
-[data-testid="stHeader"] {{height: 0 !important;}}
+}
+[data-testid="stDecoration"] {display: none !important;}
+[data-testid="stHeader"] {height: 0 !important;}
 
-/* Cards lift off that ground rather than blending into it. */
-[class*="st-key-vidcard_"],
-.lab-tabs, div[data-testid="stTabs"] {{
-    background: #FFFFFF;
-}}
-
-/* ─── Top padding tightening ───────────────────────────────── */
-/* Streamlit renamed this container, so the old selector had stopped
-   matching and the app was running on Streamlit's default 96px top
-   padding, which is what put a strip of page ground above a masthead
-   meant to sit at the top of the window. Both selectors are kept so the
-   rule survives either version. No max-width here on purpose: the
-   content column's width is a layout decision, not a palette one, and
-   it is left as Streamlit sizes it. */
+/* ─── Top padding ──────────────────────────────────────────── */
+/* Both selectors, because Streamlit renamed this container once and the
+   old one silently stopped matching. The masthead sits at the very top. */
 section.main > div.block-container,
-[data-testid="stMainBlockContainer"] {{
+[data-testid="stMainBlockContainer"] {
     padding-top: 0 !important;
     padding-bottom: 4rem;
-}}
+}
 
 /* ─── Masthead ─────────────────────────────────────────────── */
-/* Edge to edge, flush to the top, and dark. It read as a floating tile
-   before because it sat inside the 1180 pixel column with page ground
-   showing above and on both sides, carried rounded corners and a border
-   of its own, which is card grammar, and was tinted a fourth blue on a
-   page that already had three. A masthead is not a card. It is the top
-   of the page.
+/* Edge to edge, flush to the top, and navy, with the portfolio's mark
+   on the left and the session clock on the right. A masthead is not a
+   card: no radius, no border, no page ground showing around it.
 
    Full bleed without touching layout width, because 100vw counts the
    scrollbar on Windows and overflows by seventeen pixels. A shadow
    spread paints the band past the column edges and the clip keeps that
-   paint on its own row. */
-.lab-header {{
+   paint on its own row.
+
+   One fixed height, always. It once shrank after scrolling, and since
+   the band is inside the scrolling container, taking height out of it
+   took the same amount off the scroll position, which put the band back,
+   which scrolled again: it vibrated once per notch of the wheel.
+
+   88 pixels, with the name in 22 pixel type, since 24 Nov 2026 (72 and
+   18 before), at the author's request: the name read small for the
+   first thing on the page. The scripts that place the player or the
+   answer under the band measure it, so nothing else depends on this. */
+.lab-header {
     position: sticky;
     top: 0;
     z-index: 60;
-    background: {BRAND};
-    box-shadow: 0 0 0 100vmax {BRAND};
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    height: 88px;
+    margin-bottom: 12px;
+    background: var(--navy);
+    box-shadow: 0 0 0 100vmax var(--navy);
     clip-path: inset(0 -100vmax);
-    /* Slimmer than it was (about 145 pixels, now about 100): the mark
-       sits beside the name rather than above it. It stays one fixed
-       height, for the reason given further down. */
-    padding: 18px 0 16px;
-    margin-bottom: 16px;
-    text-align: center;
-}}
-/* The session clock: one small label, in the header band while the videos
-   are explored and floating in the top corner on the other pages. */
-.session-timer {{
-    display: inline-flex;
+}
+.lab-brand {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
-    border-radius: var(--r-pill);
-    font-size: var(--fs-sm);
-    line-height: 1;
-    cursor: default;
-}}
-.session-timer b {{font-weight: 700;}}
-/* At the right of the band, quiet on the brand colour. */
-.lab-header .session-timer {{
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    background: rgba(255, 255, 255, .12);
-    color: {ON_BRAND};
-}}
-/* Fixed in the top right corner, where Streamlit's own toolbar is hidden,
-   on the pages before and after the videos. */
-.session-clock-float {{
-    position: fixed;
-    top: 14px;
-    right: 20px;
-    z-index: 70;
-}}
-.session-clock-float .session-timer {{
-    background: #FFFFFF;
-    color: {INK};
-    border: 1px solid {LINE};
-    box-shadow: var(--e-1);
-}}
-/* On a narrow screen it would sit on the title, so it moves under it. */
-@media (max-width: 760px) {{
-    .lab-header .session-timer {{
-        position: static;
-        transform: none;
-        margin-top: 8px;
-    }}
-}}
-.lab-header .lab-titlerow {{
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 6px;
-}}
-/* Plain block, not a column flex. As a flex column the children shrink
-   to fit rather than filling the row, so the title wrapped one or two
-   words at a time and the masthead grew to 614 pixels. Centring is the
-   header's text-align, which needs no flex at all. */
-.lab-brand {{display: block;}}
-
+    gap: 18px;
+    min-width: 0;
+}
+/* The mark of the portfolio, the letters in serif with a gold full stop.
+   Used in the masthead, on the sign in hero, as the avatar of the answer
+   and in the footer, so it is the one thing that says "this system". */
+.lab-mark {
+    font: 700 23px/1 var(--serif);
+    color: var(--on-navy);
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+/* A little larger in the taller masthead, so it still leads the name
+   beside it. The sign in page and the footer keep 23. */
+.lab-header .lab-mark {font-size: 27px;}
+.lab-dot {color: var(--gold);}
+.lab-vbar {
+    flex: 0 0 1px;
+    width: 1px;
+    height: 42px;
+    background: rgba(255, 255, 255, .18);
+}
+/* Streamlit pads a heading inside markdown by about 1.25rem above and
+   1rem below, which would add 36px to a band meant to be one line. */
+.lab-header h1.lab-title {
+    margin: 0;
+    padding: 0 !important;
+    font: 600 22px/1.2 var(--serif);
+    letter-spacing: 0;
+    color: var(--on-navy);
+}
+.lab-header .lab-subtitle {
+    margin: 5px 0 0;
+    font: 400 13px/1.3 var(--sans);
+    color: var(--on-navy-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@media (max-width: 900px) {
+    .lab-header .lab-subtitle {display: none;}
+}
 /* Sticky only works within the element's own parent box, and Streamlit
    wraps every markdown block in four nested divs about ninety pixels
    tall, so the header stuck for ninety pixels then left with its
@@ -1026,119 +1144,53 @@ section.main > div.block-container,
 [data-testid="stElementContainer"]:has(.lab-header),
 [data-testid="stMarkdown"]:has(.lab-header),
 [data-testid="stMarkdown"]:has(.lab-header) > div,
-[data-testid="stMarkdownContainer"]:has(.lab-header) {{
+[data-testid="stMarkdownContainer"]:has(.lab-header) {
     display: contents;
-}}
+}
 
-.lab-header .lab-logo {{transition: transform var(--dur-base) var(--ease);}}
-.lab-header:hover .lab-logo {{transform: rotate(-4deg) scale(1.04);}}
-.lab-header .lab-logo {{
-    /* A wordmark, so it sizes to its letters instead of being locked to
-       a 38px square. Inline-flex rather than flex because the masthead
-       centres its children with text-align, which has nothing to centre
-       when the child is a full width block. */
+/* The session clock: one quiet chip at the right of the band, on every
+   page after sign in. Time so far while the session runs, the total on
+   the thank you page. */
+.session-timer {
     display: inline-flex;
-    height: 32px;
-    padding: 0 12px;
-    margin: 0;
-    border-radius: var(--r-sm);
-    background: {ACCENT};
-    color: {ON_BRAND};
     align-items: center;
-    justify-content: center;
-    font-size: var(--fs-sm);
-    font-weight: 800;
-    letter-spacing: .09em;
-}}
-.lab-header h1.lab-title {{
-    /* Streamlit pads h1 inside markdown by about 1.25rem top and 1rem
-       bottom, which added 36px of dead space to a masthead that should
-       be one line tall. */
-    padding: 0 !important;
-    font-size: clamp(24px, 2.5vw, 31px);
-    font-weight: 800;
-    letter-spacing: -.028em;
-    line-height: 1.1;
-    margin: 0;
-    color: {ON_BRAND};
-}}
-.lab-header .lab-subtitle {{
-    font-size: var(--fs-sm);
-    font-weight: 500;
-    color: {ON_BRAND_MUTED};
-    margin: 0;
-}}
-.lab-header .lab-byline {{
-    font-weight: 400;
-    opacity: .72;
-}}
-/* One height, always, and it is the height this band has always had.
-   
-   It briefly shrank once the page had scrolled, and it could not be made
-   to sit still. The band is inside the scrolling container, so taking 78
-   pixels out of it takes 78 pixels off the scroll position with it.
-   Measured, a scrollTop of 80 became 0 the moment the class went on,
-   which is below the threshold that puts the band back, which restores
-   the 78 pixels, which carries the scroll past the threshold again. It
-   vibrated once per notch of the wheel for as long as you scrolled, and
-   a camera pointed at the screen caught both states at once.
-   
-   Widening the two thresholds only moves where that happens, so the
-   changing height is gone rather than tuned. Nothing else about the
-   masthead changed: the mark sits above the name, at the size it was.
-   Reclaiming the space is worth a second look one day, but not by
-   resizing something the scroll position depends on. */
-.lab-header .lab-status-row {{
-    display: flex;
     gap: 8px;
-    flex-wrap: wrap;
-}}
-.lab-header-left {{
-    display: flex; align-items: center; gap: 12px;
-}}
-.lab-title {{
-    font-size: var(--fs-base); font-weight: 500; color: {INK};
-    letter-spacing: -0.01em; margin: 0;
-}}
-.lab-subtitle {{
-    font-size: var(--fs-xs); color: {INK_MUTED}; margin: 2px 0 0 0;
-}}
-.lab-status-row {{
-    display: flex; gap: 6px; align-items: center;
-}}
-.lab-chip {{
+    flex: 0 0 auto;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: var(--r-pill);
+    border: 1px solid rgba(255, 255, 255, .16);
+    background: rgba(255, 255, 255, .06);
+    font-size: 13.5px;
+    line-height: 1;
+    color: var(--on-navy-muted);
+    white-space: nowrap;
+    cursor: default;
+}
+.session-timer b {font-weight: 700; color: var(--on-navy);}
+.session-timer .mi {font-size: 17px; color: var(--gold);}
+
+/* Status chips, facilitator sidebar only. */
+.lab-chip {
     padding: 4px 10px;
     border-radius: var(--r-pill);
     font-size: var(--fs-xs);
     font-weight: 500;
-    background: {SURFACE_SOFT};
-    color: {INK_BODY};
-    border: 1px solid {LINE};
-}}
-.lab-chip.ok {{
-    background: {ACCENT_TINT};
-    color: {ACCENT};
-    border-color: {ACCENT_LINE};
-}}
-.lab-chip.warn {{
-    background: {WARN_TINT};
-    color: {WARN};
-    border-color: {WARN_LINE};
-}}
-.lab-chip.err {{
-    background: {ERROR_TINT};
-    color: {ERROR};
-    border-color: {ERROR_LINE};
-}}
+    background: var(--surface-soft);
+    color: var(--ink-body);
+    border: 1px solid var(--line);
+}
+.lab-chip.ok {background: var(--accent-tint); color: var(--accent); border-color: var(--accent-line);}
+.lab-chip.warn {background: var(--warn-tint); color: var(--warn); border-color: var(--warn-line);}
+.lab-chip.err {background: var(--error-tint); color: var(--error); border-color: var(--error-line);}
 
 /* ─── Icons ────────────────────────────────────────────────── */
-/* Emoji were the icons before: a book, a clapperboard, a frying pan.
-   They render in whatever face the operating system has, always in
-   full colour, at a size that ignores the text beside them, and they
-   were the one element on the page outside the palette. These are
-   ligatures in the icon face Streamlit already loads, so they take the
-   colour and roughly the size of the text they sit in. */
-.mi {{
+/* Ligatures in the icon face Streamlit already loads, so they take the
+   colour and roughly the size of the text they sit in. Emoji were used
+   once; they render in whatever face the operating system has, always
+   in full colour, and were the one thing on the page outside the
+   palette. */
+.mi {
     font-family: "Material Symbols Rounded";
     font-weight: normal;
     font-style: normal;
@@ -1153,1418 +1205,2081 @@ section.main > div.block-container,
     font-feature-settings: "liga";
     -webkit-font-smoothing: antialiased;
     font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
-}}
+}
+/* A category's dot, drawn inline in chips and headings. */
+.cdot {
+    display: inline-block;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+/* Small capitals that name a part of a card: Suggested questions, Where
+   this came from, The answer. */
+.eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 12px/1 var(--sans);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-label);
+}
+.eyebrow .mi {font-size: 17px; color: var(--accent);}
+/* A neutral chip: the category under the video and in the window that
+   asks about a category. */
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--r-pill);
+    background: var(--surface-soft);
+    border: 1px solid var(--line-mid);
+    font: 600 13px/1 var(--sans);
+    color: var(--ink);
+    white-space: nowrap;
+}
+/* Words for a screen reader that the eye gets from the layout, such as
+   "Step" before the gold number of a step. */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 
-/* ─── Step labels ──────────────────────────────────────────── */
-.step-label {{
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: {INK};
-    margin: 22px 0 10px 0;
-    padding-bottom: 6px;
-    border-bottom: 1px solid {LINE};
+/* ─── Section heading inside a page ────────────────────────── */
+/* "Answer" above the answer card, in the serif of the headings. */
+.step-label {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    letter-spacing: 0.01em;
-}}
-.step-label .step-meta {{
-    font-size: var(--fs-xs);
-    color: {INK_MUTED};
-    font-weight: 400;
-    letter-spacing: 0;
-}}
+    margin: 26px 0 4px;
+    font: 600 22px/1.25 var(--serif);
+    color: var(--ink);
+}
+.step-label .step-meta {
+    font: 400 var(--fs-sm) var(--sans);
+    color: var(--ink-muted);
+}
 
-/* ─── Native Streamlit tabs → segmented control look ────────── */
-.stTabs [data-baseweb="tab-list"] {{
-    background: {SURFACE_SUNK};
+/* ─── Native Streamlit tabs (facilitator only) ─────────────── */
+.stTabs [data-baseweb="tab-list"] {
+    background: var(--sunk);
     padding: 3px;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
     gap: 2px;
     border-bottom: none !important;
-}}
-.stTabs [data-baseweb="tab"] {{
+}
+.stTabs [data-baseweb="tab"] {
     height: 32px !important;
     padding: 0 14px !important;
     background: transparent !important;
-    border-radius: var(--r-sm) !important;
-    color: {INK_MUTED} !important;
+    border-radius: 8px !important;
+    color: var(--ink-muted) !important;
     font-size: var(--fs-sm) !important;
     font-weight: 500 !important;
-}}
-.stTabs [data-baseweb="tab"][aria-selected="true"] {{
-    /* The accent's one job on this page is to say where you are and
-       what to press next, so the selected tab carries it rather than
-       being another white rectangle on a white rail. */
-    background: {ACCENT} !important;
-    color: {ON_BRAND} !important;
+}
+.stTabs [data-baseweb="tab"][aria-selected="true"] {
+    background: var(--navy) !important;
+    color: var(--on-navy) !important;
     box-shadow: none;
-}}
-.stTabs [data-baseweb="tab-highlight"] {{display: none !important;}}
-.stTabs [data-baseweb="tab-border"] {{display: none !important;}}
+}
+.stTabs [data-baseweb="tab-highlight"] {display: none !important;}
+.stTabs [data-baseweb="tab-border"] {display: none !important;}
 
-/* ─── Radio (used as category filter pills) ────────────────── */
-div[role="radiogroup"] {{
-    gap: 6px !important;
+/* ─── Options as pills ─────────────────────────────────────── */
+/* Every single choice radio is a row of white pills, and the chosen one
+   turns navy. The radio dot itself is hidden: the filled pill is the
+   dot. */
+div[role="radiogroup"] {
+    gap: 8px !important;
     /* Streamlit lays a horizontal radio out in a row and lets it overflow.
        Five options like "A few times a month" run past the card at 1280px,
-       so the row wraps the way the multi-select pills already do. On a
-       vertical radio the container is a column and this changes nothing. */
+       so the row wraps. On a vertical radio this changes nothing. */
     flex-wrap: wrap !important;
-}}
-div[role="radiogroup"] label {{
-    background: #FFFFFF !important;
-    border: 1px solid {LINE_CONTROL} !important;
-    border-radius: var(--r-pill) !important;
-    padding: 4px 12px !important;
+}
+div[role="radiogroup"] label {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
     margin: 0 !important;
-    font-size: var(--fs-sm) !important;
-    color: {INK_BODY} !important;
+    padding: 0 15px !important;
+    background: var(--surface) !important;
+    border: 1px solid var(--line-control) !important;
+    border-radius: var(--r-pill) !important;
+    font-size: 14.5px !important;
+    font-weight: 500;
+    color: var(--ink-body) !important;
     cursor: pointer !important;
     transition: background var(--dur-quick) var(--ease),
                 border-color var(--dur-quick) var(--ease),
-                color var(--dur-quick) var(--ease),
-                transform var(--dur-quick) var(--ease);
-}}
-div[role="radiogroup"] label:has(input:checked) {{
-    background: {ACCENT} !important;
-    color: #FFFFFF !important;
-    border-color: {ACCENT} !important;
-}}
-div[role="radiogroup"] label > div:first-child {{
-    display: none !important;  /* hide the radio dot itself */
-}}
+                color var(--dur-quick) var(--ease);
+}
+/* The text sits two wrappers deep, and BaseWeb colours and pads the
+   inner one itself, so both are reset to follow the pill. */
+div[role="radiogroup"] label > div:last-child {
+    padding: 0 !important;
+    color: inherit !important;
+}
+div[role="radiogroup"] label p {
+    font-size: inherit !important;
+    font-weight: inherit;
+    color: inherit !important;
+    line-height: 1.25;
+}
+div[role="radiogroup"] label:hover {
+    background: var(--surface-soft) !important;
+    border-color: var(--line-strong) !important;
+}
+div[role="radiogroup"] label:has(input:checked) {
+    background: var(--navy) !important;
+    border-color: var(--navy) !important;
+    color: var(--on-navy) !important;
+    font-weight: 600;
+}
+div[role="radiogroup"] label > div:first-child {
+    display: none !important;  /* the radio dot */
+}
 
-/* ─── Library ──────────────────────────────────────────────── */
-/* One row per category in the All view: the name and count on the left,
-   See all on the right, the first cards underneath. */
-[class*="st-key-shelf_"] {{
-    justify-content: space-between;
-    margin: 14px 0 2px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid {LINE};
-}}
-.shelf-title {{
+/* The multiple choice questions use st.pills, which should look exactly
+   like the single choice rows next to them. */
+[data-testid="stButtonGroup"] [data-testid^="stBaseButton-pills"] {
+    min-height: 36px;
+    padding: 0 15px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line-control);
+    background: var(--surface);
+    color: var(--ink-body);
+    font-size: 14.5px;
+    font-weight: 500;
+}
+[data-testid="stButtonGroup"] [data-testid^="stBaseButton-pills"]:hover {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+    color: var(--ink-body);
+}
+[data-testid="stButtonGroup"] [data-testid="stBaseButton-pillsActive"] {
+    background: var(--navy);
+    border-color: var(--navy);
+    color: var(--on-navy);
+    font-weight: 600;
+}
+[data-testid="stButtonGroup"] [data-testid^="stBaseButton-pills"] p {
+    font-size: inherit;
+    font-weight: inherit;
+    color: inherit;
+}
+
+/* Questions above their options: the size of body text, in ink. */
+[data-testid="stForm"] [data-testid="stWidgetLabel"] p,
+div[role="dialog"] [data-testid="stWidgetLabel"] p {
     font-size: 16px;
-    font-weight: 700;
-    color: {INK};
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.4;
+}
+/* Streamlit draws captions at 60 per cent of the text colour, about
+   3.4:1 on white; a hint is something to read, so it gets the muted ink. */
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {
+    color: var(--ink-muted) !important;
+    opacity: 1 !important;
+}
+
+/* ═══ Library ═══════════════════════════════════════════════ */
+/* The step heading of the library carries the title search between the
+   step and the progress, so the row of category pills underneath has
+   the whole width to itself and stays on one line. */
+.st-key-libhead {
+    flex-wrap: nowrap !important;
+    gap: 28px !important;
+    padding-bottom: 22px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--line-mid);
+}
+.st-key-libhead > [data-testid="stElementContainer"]:first-child {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0;
+}
+.st-key-libhead > [data-testid="stElementContainer"] {
+    flex-shrink: 0;
+}
+@media (max-width: 1100px) {
+    .st-key-libhead {flex-wrap: wrap !important;}
+}
+.st-key-library_tools {
+    align-items: flex-start;
+    margin: 6px 0 2px;
+}
+/* The category filter: white pills with a dot each (_category_css), the
+   chosen one navy. */
+.st-key-cat_filter div[role="radiogroup"] {
+    justify-content: flex-start;
+    gap: 8px !important;
+}
+.st-key-cat_filter div[role="radiogroup"] > label {
+    padding: 0 13px !important;
+    font-size: 13.5px !important;
+}
+.st-key-cat_filter div[role="radiogroup"] > label::before {
+    content: "";
+    display: none;
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dot, transparent);
+}
+.st-key-cat_filter div[role="radiogroup"] > label:has(input:checked)::before {
+    box-shadow: 0 0 0 2px var(--on-navy);
+}
+
+/* One row per category in the All view: the name with its dot and the
+   count on the left, See all on the right, the first cards underneath. */
+[class*="st-key-shelf_"] {
+    justify-content: space-between;
+    margin: 24px 0 2px;
+}
+.shelf-title {
     display: flex;
     align-items: center;
-    gap: 6px;
-}}
-.shelf-count {{
-    font-size: var(--fs-sm);
-    font-weight: 500;
-    color: {INK_MUTED};
-    margin-left: 4px;
-}}
-.st-key-library_tools {{
-    align-items: flex-start;
-    margin-bottom: 4px;
-}}
-.st-key-finish_bar {{
-    background: {SUCCESS_TINT};
-    border: 1px solid {SUCCESS_LINE};
+    gap: 10px;
+    font: 600 21px/1.3 var(--serif);
+    color: var(--ink);
+}
+.shelf-count {
+    font: 400 14px/1 var(--sans);
+    color: var(--ink-muted);
+    margin-left: 2px;
+}
+/* See all, Back to it, Read the privacy policy and every other step
+   that only moves you somewhere is a text link, not a button, so the
+   one filled button on a screen stays the thing to do next. */
+[class*="st-key-seeall_"] button,
+.st-key-back_to_library button,
+.st-key-privacy_link button,
+.st-key-back_to_session button {
+    min-height: 0 !important;
+    padding: 4px 2px !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--accent) !important;
+    font-weight: 600 !important;
+}
+[class*="st-key-seeall_"] button p,
+.st-key-back_to_library button p,
+.st-key-privacy_link button p,
+.st-key-back_to_session button p {
+    font-size: 14.5px !important;
+    font-weight: 600 !important;
+    color: inherit !important;
+}
+[class*="st-key-seeall_"] button:hover,
+.st-key-back_to_library button:hover,
+.st-key-privacy_link button:hover,
+.st-key-back_to_session button:hover {
+    color: var(--accent-dark) !important;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.st-key-finish_bar {
+    background: var(--success-tint);
+    border: 1px solid var(--success-line);
     border-radius: var(--r-md);
-    padding: 10px 14px;
+    padding: 12px 16px;
     margin: 4px 0 12px;
     justify-content: space-between;
-}}
-.finish-text {{
+}
+.finish-text {
     font-size: var(--fs-base);
-    color: {INK};
+    color: var(--ink);
     flex: 1 1 320px;
-}}
-.finish-text .mi {{
-    color: {SUCCESS};
+}
+.finish-text .mi {
+    color: var(--success);
     vertical-align: -4px;
     margin-right: 4px;
-}}
-.st-key-resume_bar {{
-    background: {ACCENT_TINT};
-    border: 1px solid {ACCENT_LINE};
+}
+.st-key-resume_bar {
+    background: var(--accent-tint);
+    border: 1px solid var(--accent-line);
     border-radius: var(--r-md);
-    padding: 8px 12px;
+    padding: 8px 14px;
     margin: 4px 0 10px;
     justify-content: space-between;
-}}
-.resume-text {{
-    font-size: var(--fs-sm);
-    color: {INK};
-}}
-.library-note {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
+}
+.resume-text {
+    font-size: 14px;
+    color: var(--ink);
+}
+.resume-text .mi {color: var(--accent);}
+.library-note {
+    font-size: 14px;
+    color: var(--ink-muted);
     margin: 8px 0 6px;
-}}
-/* Cards: title clamped to two lines so a row lines up, and a smaller
-   button than the page's main actions, since there are many of them. */
-.card-title {{
-    font-size: 13px;
-    font-weight: 600;
-    color: {INK};
-    line-height: 1.3;
-    margin-top: 6px;
-    /* Streamlit pulls a markdown block up by 16px at its foot; without
-       this the next line overlapped the title's second line. */
-    margin-bottom: 16px;
-    min-height: 2.6em;
+}
+
+/* ═══ Video cards ═══════════════════════════════════════════ */
+/* The picture runs to the card's edges, the title sits under it, and
+   the whole card is the way into the video. The Open video link at the
+   foot is a real button, so it can be reached by keyboard and is logged
+   like any click, and an invisible layer drawn from it covers the card,
+   so a click anywhere on the card is a click on the link. Four filled
+   blue buttons a row used to be the loudest thing on the page, louder
+   than the videos they opened. */
+[class*="st-key-vidcard_"] {
+    position: relative;
+    gap: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: 14px !important;
+    box-shadow: var(--e-1);
+    transition: box-shadow var(--dur-base) var(--ease),
+                transform var(--dur-base) var(--ease),
+                border-color var(--dur-base) var(--ease);
+}
+[class*="st-key-vidcard_"]:hover {
+    box-shadow: var(--e-2);
+    transform: translateY(-2px);
+    border-color: var(--accent-line) !important;
+}
+[class*="st-key-vidcard_"]:has(button:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+/* Thumbnails are frames pulled straight from the videos, so they arrive
+   in whatever shape the source was shot in: three aspect ratios across
+   the corpus and card heights that varied by 73 pixels down a row. One
+   ratio, cropped to fill, is what makes the grid read as a grid. */
+[class*="st-key-vidcard_"] [data-testid="stImage"] {
+    overflow: hidden;
+}
+[class*="st-key-vidcard_"] [data-testid="stImage"] img {
+    display: block;
+    width: 100% !important;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 0 !important;
+    border-radius: 0 !important;
+    transition: transform var(--dur-slow) var(--ease);
+}
+/* The still drifts a little inside its frame on hover, the cheapest way
+   to say "this opens a video" without a play button that plays nothing. */
+[class*="st-key-vidcard_"]:hover [data-testid="stImage"] img {
+    transform: scale(1.045);
+}
+[class*="st-key-vidcard_"] [data-testid="stElementToolbar"] {
+    display: none !important;
+}
+/* The running time sits on the thumbnail, the way every video player
+   puts it. st.image has no slot for an overlay, so the markdown that
+   carries the chip takes no height and the chip is placed against the
+   card. */
+.card-duration {
+    position: absolute;
+    right: 8px;
+    z-index: 2;
+    transform: translateY(-31px);
+    padding: 5px 7px;
+    border-radius: var(--r-sm);
+    background: rgba(10, 27, 52, .86);
+    color: var(--on-navy);
+    font: 600 12px/1 var(--sans);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+[class*="st-key-vidcard_"] [data-testid="stMarkdown"]:has(.card-duration) {
+    height: 0;
+    overflow: visible;
+}
+[class*="st-key-vidcard_"] [data-testid="stElementContainer"]:has(.card-duration) {
+    position: static;
+}
+/* Two lines at most, with the full title on hover, so a long name does
+   not make its card taller than the rest of the row. */
+.card-title {
+    margin: 14px 16px 0;
+    font: 600 15px/1.4 var(--sans);
+    color: var(--ink);
+    min-height: 2.8em;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-}}
-.card-meta {{
+}
+.card-meta {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 6px;
-    margin-top: 6px;
-}}
-.card-badge {{
-    border: 1px solid;
-    padding: 1px 8px;
-    border-radius: var(--r-pill);
-    font-size: var(--fs-xs);
+    margin: 12px 16px 0;
+}
+.card-status {
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-}}
-.card-status {{
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-}}
-[class*="st-key-vidcard_"] {{
-    gap: 6px !important;
-}}
-[class*="st-key-facts_"] {{
+}
+[class*="st-key-facts_"] {
+    position: relative;
+    z-index: 2;
     justify-content: space-between;
-    margin-top: -4px;
-}}
-[class*="st-key-vidcard_"] .stButton > button {{
-    min-height: 34px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-}}
+    padding: 4px 16px 0;
+}
+/* Open video, and Back to this video on the card of the loaded video. */
+[class*="st-key-vidcard_"] [class*="st-key-open_"],
+[class*="st-key-vidcard_"] [class*="st-key-back_"],
+[class*="st-key-sibcard_"] [class*="st-key-sib_"] {
+    position: static !important;
+}
+[class*="st-key-vidcard_"] [class*="st-key-open_"],
+[class*="st-key-vidcard_"] [class*="st-key-back_"] {
+    padding: 10px 16px 16px;
+}
+[class*="st-key-vidcard_"] [class*="st-key-open_"] .stButton,
+[class*="st-key-vidcard_"] [class*="st-key-back_"] .stButton,
+[class*="st-key-sibcard_"] [class*="st-key-sib_"] .stButton {
+    position: static !important;
+}
+[class*="st-key-vidcard_"] [class*="st-key-open_"] button,
+[class*="st-key-vidcard_"] [class*="st-key-back_"] button,
+[class*="st-key-sibcard_"] [class*="st-key-sib_"] button {
+    position: static !important;
+    width: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    color: var(--accent) !important;
+    justify-content: flex-start !important;
+}
+[class*="st-key-vidcard_"] [class*="st-key-open_"] button p,
+[class*="st-key-vidcard_"] [class*="st-key-back_"] button p,
+[class*="st-key-sibcard_"] [class*="st-key-sib_"] button p {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: inherit !important;
+}
+/* The layer that makes the whole card the link. */
+[class*="st-key-vidcard_"] [class*="st-key-open_"] button::after,
+[class*="st-key-vidcard_"] [class*="st-key-back_"] button::after,
+[class*="st-key-sibcard_"] [class*="st-key-sib_"] button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+}
+[class*="st-key-vidcard_"]:hover [class*="st-key-open_"] button,
+[class*="st-key-vidcard_"]:hover [class*="st-key-back_"] button,
+[class*="st-key-sibcard_"]:hover [class*="st-key-sib_"] button {
+    color: var(--accent-dark) !important;
+}
+[class*="st-key-vidcard_"] button:focus-visible,
+[class*="st-key-sibcard_"] button:focus-visible {
+    outline: none !important;
+}
+/* Pressed: a small ring turns beside the link while the video loads,
+   which takes a few seconds, so nobody presses it twice. */
+[class*="st-key-vidcard_"] button.mrag-busy p::after,
+[class*="st-key-sibcard_"] button.mrag-busy p::after {
+    content: "";
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-left: 8px;
+    border: 2px solid var(--accent-line);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    vertical-align: -2px;
+    animation: spin .7s linear infinite;
+}
 
 /* ─── Buttons ──────────────────────────────────────────────── */
-/* Secondary (default) buttons styled as cards */
-.stButton > button[kind="secondary"] {{
-    background: #FFFFFF;
-    color: {INK};
-    border: 1px solid {LINE_CONTROL};
-    border-radius: var(--r-sm);
-    padding: 8px 14px;
-    min-height: 40px;
-    font-size: var(--fs-sm);
-    font-weight: 500;
+/* Plain buttons: white, a grey edge that clears 3:1, navy text. */
+.stButton button[kind="secondary"],
+.stFormSubmitButton button[kind="secondaryFormSubmit"] {
+    background: var(--surface);
+    color: var(--navy);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-ctl);
+    padding: 8px 16px;
+    min-height: 42px;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+    justify-content: center;
+    line-height: 1.4;
     transition: background var(--dur-quick) var(--ease),
                 border-color var(--dur-quick) var(--ease),
                 color var(--dur-quick) var(--ease),
                 box-shadow var(--dur-quick) var(--ease),
                 transform var(--dur-quick) var(--ease);
-    text-align: center;
-    justify-content: center;
-    line-height: 1.4;
-}}
-/* List-like buttons stay left aligned. A suggested question and a
-   sibling video are entries in a list, and a list is read down its left
-   edge. Every other secondary button is an action and centres its label,
-   which "Finish session" and "Clear" were not doing before.
-
-   The label has to be caught on Streamlit's own wrapper, not on the
-   button. Streamlit puts every button label in a div of its own that is
-   "display: flex; justify-content: center; width: 100%", so the label is
-   a flex item centred inside a full width box, and text-align on the
-   button never reaches it. Any label narrower than its button has always
-   sat in the middle regardless of what the button asked for. It shows on
-   a wide screen, where a question 377px wide sat in a 596px button with
-   110px of nothing on either side. */
-[class*="st-key-sug_btn_"] .stButton > button,
-[class*="st-key-sib_"] .stButton > button {{
+}
+.stButton button[kind="secondary"]:hover,
+.stFormSubmitButton button[kind="secondaryFormSubmit"]:hover {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+    color: var(--navy);
+}
+.stButton button[kind="secondary"]:focus:not(:active) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-line);
+}
+/* List-like buttons stay left aligned. A suggested question is an entry
+   in a list, and a list is read down its left edge. The label has to be
+   caught on Streamlit's own wrapper, which is a full width flex box that
+   centres it, so text-align on the button never reaches it. */
+[class*="st-key-sug_btn_"] .stButton button {
     text-align: left;
     justify-content: flex-start;
     font-weight: 400;
-}}
-[class*="st-key-sug_btn_"] .stButton > button > div,
-[class*="st-key-sib_"] .stButton > button > div {{
+}
+[class*="st-key-sug_btn_"] .stButton button > div {
     justify-content: flex-start;
-}}
-.stButton > button[kind="secondary"]:hover {{
-    background: {ACCENT_TINT};
-    border-color: {ACCENT_LINE};
-    color: {INK};
-}}
-.stButton > button[kind="secondary"]:focus:not(:active) {{
-    border-color: {ACCENT};
-    box-shadow: 0 0 0 2px {ACCENT_LINE};
-}}
-
-.stButton > button[kind="secondary"]:active {{
-    transform: translateY(1px) scale(.985);
-}}
-
-/* Primary buttons (Get answer, Process, etc.) — solid teal CTA */
-.stButton > button[kind="primary"] {{
-    background: {ACCENT};
-    color: #FFFFFF;
+}
+/* The one filled button on a screen, in navy: Get answer, Submit
+   ratings, Continue, Start, Finish. */
+.stButton button[kind="primary"],
+.stFormSubmitButton button[kind="primaryFormSubmit"] {
+    background: var(--navy);
+    color: var(--on-navy);
     border: none;
-    border-radius: var(--r-sm);
-    padding: 9px 16px;
-    min-height: 40px;
-    font-size: var(--fs-sm);
+    border-radius: var(--r-ctl);
+    padding: 10px 20px;
+    min-height: 44px;
+    font-size: 15px;
     font-weight: 600;
+    box-shadow: 0 1px 2px rgba(12, 35, 64, .25);
     transition: background var(--dur-quick) var(--ease),
                 box-shadow var(--dur-quick) var(--ease),
                 transform var(--dur-quick) var(--ease);
-}}
-.stButton > button[kind="primary"]:hover {{
-    background: {ACCENT_DARK};
-    box-shadow: 0 1px 3px rgba(37, 99, 235, .25);
-}}
-.stButton > button[kind="primary"]:active {{
+}
+.stButton button[kind="primary"]:hover,
+.stFormSubmitButton button[kind="primaryFormSubmit"]:hover {
+    background: var(--navy-hover);
+    color: var(--on-navy);
+    box-shadow: 0 6px 16px -6px rgba(12, 35, 64, .45);
+}
+.stButton button[kind="primary"]:disabled,
+.stFormSubmitButton button[kind="primaryFormSubmit"]:disabled {
+    background: #DDE3EB !important;
+    color: #5F6B7D !important;
+    box-shadow: none !important;
+}
+.stButton button p,
+.stFormSubmitButton button p {
+    font-size: inherit;
+    font-weight: inherit;
+}
+/* Buttons acknowledge the press. Without it a click that starts a
+   thirty second answer feels like nothing happened. */
+.stButton button:active,
+.stFormSubmitButton button:active {
     transform: translateY(1px) scale(.985);
-}}
-.stButton > button[kind="primary"]:disabled {{
-    background: {LINE};
-    color: {INK_MUTED};
-    box-shadow: none;
-}}
-
-/* ─── Moment-playback buttons (evidence → video segment) ────── */
-/* Streamlit exposes each keyed widget as .st-key-<key>, so the
-   playback actions can be styled distinctly from generic buttons. */
-[class*="st-key-play_"] .stButton > button,
-[class*="st-key-srcplay_"] .stButton > button,
-div[class*="st-key-play_"] button,
-div[class*="st-key-srcplay_"] button {{
-    background: {ACCENT_TINT} !important;
-    color: {ACCENT} !important;
-    border: 1px solid {ACCENT} !important;
-    font-weight: 500 !important;
-    text-align: center !important;
-    justify-content: center !important;
-}}
-[class*="st-key-play_"] .stButton > button:hover,
-[class*="st-key-srcplay_"] .stButton > button:hover,
-div[class*="st-key-play_"] button:hover,
-div[class*="st-key-srcplay_"] button:hover {{
-    background: {ACCENT} !important;
-    color: #FFFFFF !important;
-    border-color: {ACCENT} !important;
-}}
+}
 
 /* ─── A pressed button looks pressed ───────────────────────── */
 /* .mrag-busy is added on pointerdown by _install_click_feedback and
    travels with the element until Streamlit replaces it, which is the
    length of the work the click started. Loading a video takes seconds
    and answering takes longer, and with no change at all in that window a
-   participant reasonably presses the button again.
-
-   Deliberately not a spinner. A colour change is read without being
-   looked at, and the status panel underneath already narrates what is
-   happening once the view has moved to it. */
-.stButton > button.mrag-busy,
-.stFormSubmitButton > button.mrag-busy {{
+   participant reasonably presses the button again. */
+.stButton button.mrag-busy,
+.stFormSubmitButton button.mrag-busy {
     transform: translateY(1px);
     transition: none;
-}}
-/* The blue call to action goes darker, so it still reads as the active
-   thing rather than as a disabled one. */
-.stButton > button[kind="primary"].mrag-busy {{
-    background: {ACCENT_DARK} !important;
-    box-shadow: inset 0 2px 6px rgba(12, 36, 64, .32) !important;
-}}
-/* And a small ring turning beside the label, because darker alone was
-   read as "disabled" by one participant, and because the answer takes
-   long enough for a person to wonder whether anything is happening. */
-.stButton > button[kind="primary"].mrag-busy::after {{
+}
+/* The navy button goes to a lighter slate, so it reads as working rather
+   than as disabled, with a small ring turning beside the label: darker
+   alone was read as "disabled" by one participant. */
+.stButton button[kind="primary"].mrag-busy {
+    background: #3B4F6B !important;
+    color: #E6ECF4 !important;
+    box-shadow: none !important;
+}
+.stButton button[kind="primary"].mrag-busy::after {
     content: "";
     display: inline-block;
-    width: 12px; height: 12px;
+    width: 13px;
+    height: 13px;
     margin-left: 10px;
-    border: 2px solid rgba(255, 255, 255, .4);
+    border: 2px solid rgba(255, 255, 255, .3);
     border-top-color: #FFFFFF;
+    border-right-color: #FFFFFF;
     border-radius: 50%;
     vertical-align: -2px;
     animation: spin .7s linear infinite;
-}}
-@keyframes spin {{to {{transform: rotate(360deg);}}}}
-/* Everything else, the video cards included, fills with the accent tint
-   and takes the accent border, which is a clear change from white. */
-.stButton > button[kind="secondary"].mrag-busy {{
-    background: {ACCENT_TINT} !important;
-    border-color: {ACCENT} !important;
-    color: {ACCENT} !important;
-}}
-/* Outlining the whole card as well was tried and removed. The :has()
-   selector matches, the rule carries !important, and Chrome still does
-   not repaint the card's border from a class added to a button inside
-   it. Load this video is a primary button, so it darkens like the rest,
-   which is the part that was actually needed. */
+}
+@keyframes spin {to {transform: rotate(360deg);}}
+/* Get answer says what it is doing while the answer is made. */
+.st-key-watch_ask_btn button.mrag-busy [data-testid="stMarkdownContainer"] {
+    display: none;
+}
+.st-key-watch_ask_btn button.mrag-busy > div::before {
+    content: "Answering";
+}
+.stButton button[kind="secondary"].mrag-busy {
+    background: var(--accent-tint) !important;
+    border-color: var(--accent) !important;
+    color: var(--accent-dark) !important;
+}
 
 /* The browser's way of telling Python the question box was touched. It
    is a real button and it is never seen. */
-[class*="st-key-rate_nag_trigger"] {{display: none !important;}}
-
-/* ─── The line that asks for a rating ──────────────────────── */
-/* Weight and the accent blue, with no fill behind it. It is an
-   instruction rather than a caption, and at caption grey it was read as
-   another label, so it is lifted by colour alone. A filled pill here
-   read as a button and invited a click that does nothing. */
-.rate-prompt {{
-    display: block;
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: {ACCENT};
-    margin-bottom: 10px;
-}}
-/* Once saved it stops instructing and starts confirming, so it drops to
-   the same green the rest of the app uses for a completed thing. */
-.rate-prompt.done {{
-    color: {SUCCESS};
-}}
-/* Shown only after somebody has tried to ask the next question without
-   rating this one. It is the same line in the same place, so nothing
-   moves, and a ring opens and fades once to catch the eye of a person
-   who has just been scrolled here from somewhere else. */
-.rate-prompt.nag {{
-    color: {WARN};
-    background: {WARN_TINT};
-    border: 1px solid {WARN_LINE};
-    border-radius: var(--r-sm);
-    padding: 7px 12px;
-    animation: nagRing 900ms var(--ease) 1;
-}}
-@keyframes nagRing {{
-    from {{box-shadow: 0 0 0 0 {WARN_LINE};}}
-    to   {{box-shadow: 0 0 0 14px rgba(253, 230, 138, 0);}}
-}}
-
-/* Streamlit puts a 16 pixel gap between every block, and a frame card
-   has two of them: picture to badges to button. The badges are a zero
-   height overlay, so that is 32 pixels of nothing between the frame and
-   the one control it offers, on a card that was already taller than the
-   screen had room for. */
-[class*="st-key-evframe_"] {{
-    gap: 6px;
-}}
-
-/* A retrieved frame is clickable across the whole picture, so it says so
-   on hover rather than only the button underneath looking live. */
-[class*="st-key-evframe_"] [data-testid="stImage"] {{
-    cursor: pointer;
-    transition: opacity var(--dur-quick) var(--ease);
-}}
-[class*="st-key-evframe_"] [data-testid="stImage"]:hover {{
-    opacity: .88;
-}}
-
-/* ─── The four rating questions, one row ──────────────── */
-/* Scoped to the widget keys rather than to the form, because there is no
-   form any more: the scales save themselves.
-
-   The questions are different lengths and wrap at different points, so
-   every label is pinned to the tallest. Without it the option rows step
-   down like a staircase instead of sitting on one line. The anchor
-   captions underneath are free to wrap, being below the pills. */
-[class*="st-key-rate_"] [data-testid="stWidgetLabel"] {{
-    min-height: 3.4em;
-    display: flex;
-    align-items: flex-end;
-}}
-[class*="st-key-rate_"] [data-testid="stWidgetLabel"] p {{
-    line-height: 1.35;
-}}
-[class*="st-key-rate_"] div[role="radiogroup"] {{
-    margin-top: 4px;
-    gap: 5px;
-    /* !important because the general pill rule wraps every radio row
-       with !important, which is what dropped "5" onto a line of its own
-       under 1 to 4 on a laptop with the sidebar open. */
-    flex-wrap: nowrap !important;
-}}
-/* Four questions in a quarter of the width each, so the pills lose the
-   padding they could afford at a third. Without nowrap above and the
-   tighter padding here, five numbers break onto a second line on a
-   laptop and the row stops being a row. */
-[class*="st-key-rate_"] div[role="radiogroup"] label {{
-    padding-left: 9px !important;
-    padding-right: 9px !important;
-    min-width: 0;
-    flex: 0 0 auto;
-}}
-/* Once submitted the scales are locked, and Streamlit greys a disabled
-   option's text, which left the chosen number faint on its blue fill.
-   The choice is what the participant needs to read, so it stays white. */
-[class*="st-key-rate_"] div[role="radiogroup"] label:has(input:checked) p {{
-    color: #FFFFFF !important;
-}}
-/* Below about a laptop width the longest question takes a third line
-   while the others take two, which drops one set of options half a line
-   below the rest. Pinning to three lines there costs nothing, because
-   the space is used; pinning to three lines everywhere would leave a
-   band of white above every label on the monitor the study runs on. */
-@media (max-width: 1450px) {{
-    [class*="st-key-rate_"] [data-testid="stWidgetLabel"] {{
-        min-height: 4.7em;
-    }}
-}}
+[class*="st-key-rate_nag_trigger"] {display: none !important;}
 
 /* ─── The question box ─────────────────────────────────────── */
-/* The one control on the page a participant is actually asked to use,
-   and it was the same height as a settings field. Given room it reads as
-   an invitation to write a sentence rather than a slot to fill in, which
-   is what the study needs, because how people phrase a question
-   unprompted is part of what RQ3 asks.
-
-   Keyed on the widget rather than on stTextArea, so nothing else on the
-   page changes height. The key carries a nonce that Clear increments, so
-   the match is on the prefix. */
-[class*="st-key-watch_query_input"] textarea {{
-    min-height: 88px;
-    padding: 14px !important;
+/* The one control on the page a participant is actually asked to use.
+   Given room it reads as an invitation to write a sentence rather than
+   a slot to fill in, which matters because how people phrase a question
+   unprompted is part of what RQ3 asks. Keyed on the widget, so nothing
+   else changes height; the key carries a counter that Clear increments,
+   so the match is on the prefix. */
+[class*="st-key-watch_query_input"] textarea {
+    min-height: 100px;
+    padding: 12px 14px !important;
     font-size: var(--fs-base) !important;
-    line-height: 1.5;
+    line-height: 1.45;
+    color: var(--ink);
     resize: vertical;
-}}
-/* Streamlit gives the box a white border on a white fill, which passed
-   while it was small and sat under its own label. Taller, an edgeless
-   white rectangle on a near-white card reads as blank space with a
-   placeholder floating in it. */
+}
 [class*="st-key-watch_query_input"] [data-baseweb="textarea"],
-[class*="st-key-watch_query_input"] [data-baseweb="base-input"] {{
-    background: {SURFACE} !important;
-    border: 1px solid {LINE_CONTROL} !important;
-    border-radius: var(--r-sm) !important;
+[class*="st-key-watch_query_input"] [data-baseweb="base-input"] {
+    background: var(--surface) !important;
+    border: 1px solid var(--line-control) !important;
+    border-radius: var(--r-md) !important;
     transition: border-color var(--dur-quick) var(--ease),
                 box-shadow var(--dur-quick) var(--ease);
-}}
-[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:hover {{
-    border-color: {LINE_STRONG} !important;
-}}
-[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:focus-within {{
-    border-color: {ACCENT} !important;
-    box-shadow: 0 0 0 3px {ACCENT_TINT} !important;
-}}
+}
+[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:hover {
+    border-color: var(--line-strong) !important;
+}
+[class*="st-key-watch_query_input"] [data-baseweb="textarea"]:focus-within {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px var(--accent-tint) !important;
+}
 /* Streamlit's own hint under a text area says Ctrl+Enter, which is still
    true but is not the instruction this box gives. The placeholder names
    both keys, so a second, different answer underneath only competes. */
-[class*="st-key-watch_query_input"] [data-testid="InputInstructions"] {{
+[class*="st-key-watch_query_input"] [data-testid="InputInstructions"] {
     display: none !important;
-}}
+}
 
 /* ─── Dropdowns are dropdowns, not text fields ─────────────── */
-/* Streamlit builds every selectbox on a BaseWeb combobox, which means a
-   real text input sits inside it so the list can be filtered by typing.
-   The input is two pixels wide, so nothing about it reads as a field
-   except the one thing that does: a full height blinking caret parked
-   against the placeholder. On a login form that is asking a participant
-   to type something, next to a label that offers a list.
-
-   The caret goes and the input stays. Clicking still opens the list, the
-   arrow still says what the control is, and someone navigating by
-   keyboard can still type to filter, which is worth keeping. Only the
-   thing that lied about the control being typable is removed. */
+/* Streamlit builds every selectbox on a BaseWeb combobox, which puts a
+   real, two pixel wide text input inside it so the list can be filtered
+   by typing. Its blinking caret, parked against the placeholder, asked a
+   participant to type into a control that offers a list. The caret and
+   its focus ring go; the input stays, so the keyboard can still filter.
+   Focus is still shown, on the field itself, through :focus-within. */
 [data-testid="stSelectbox"] [data-baseweb="select"] input,
-[data-testid="stMultiSelect"] [data-baseweb="select"] input {{
+[data-testid="stMultiSelect"] [data-baseweb="select"] input {
     caret-color: transparent !important;
-    /* And no focus ring on it either. The input is two pixels wide, so a
-       two pixel outline around it draws a short vertical bar in exactly
-       the place a caret would be, which is the last thing that still
-       looked like a cursor after the caret itself was hidden. Focus is
-       still shown, on the field the participant can actually see: the
-       parent gets the accent border through :focus-within. */
     outline: none !important;
-}}
-/* The placeholder sits beside a caret-sized gap, so it reads as
-   deliberate rather than as text that has been pushed aside. */
-[data-testid="stSelectbox"] [data-baseweb="select"] [aria-hidden="true"] {{
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] [aria-hidden="true"] {
     user-select: none;
-}}
+}
 
 /* ─── Every other field, and placeholders ──────────────────── */
-/* The question box and the sign in card carry their own rules. This
-   catches the rest: the closing questionnaire's two open answers, the
-   age field, the dropdowns. Without it a field was a white rectangle on
-   a white card with a 1.4:1 edge. */
-[data-testid="stTextInput"] [data-baseweb="base-input"],
-[data-testid="stNumberInput"] [data-baseweb="base-input"],
+/* The closing questionnaire's open answers, the age field, the
+   dropdowns, the title search. Without an edge that clears 3:1 a field
+   is a white rectangle on a white card. */
+[data-testid="stTextInput"] [data-baseweb="input"],
+[data-testid="stNumberInputContainer"],
 [data-testid="stTextArea"] [data-baseweb="textarea"],
-[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child {{
-    border: 1px solid {LINE_CONTROL} !important;
-    border-radius: var(--r-sm) !important;
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child {
+    background: var(--surface) !important;
+    border: 1px solid var(--line-control) !important;
+    border-radius: var(--r-ctl) !important;
     transition: border-color var(--dur-quick) var(--ease),
                 box-shadow var(--dur-quick) var(--ease);
-}}
-[data-testid="stTextInput"] [data-baseweb="base-input"]:hover,
-[data-testid="stNumberInput"] [data-baseweb="base-input"]:hover,
+}
+[data-testid="stTextInput"] [data-baseweb="input"]:hover,
+[data-testid="stNumberInputContainer"]:hover,
 [data-testid="stTextArea"] [data-baseweb="textarea"]:hover,
-[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child:hover {{
-    border-color: {LINE_STRONG} !important;
-}}
-/* A placeholder is an instruction, so it has to be readable. The token
-   meant for it was declared and never referenced, which left these
-   falling through to Streamlit's own grey at about 2.6:1. */
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child:hover {
+    border-color: var(--line-strong) !important;
+}
+[data-testid="stTextInput"] [data-baseweb="input"]:focus-within,
+[data-testid="stNumberInputContainer"]:focus-within,
+[data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within,
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child:focus-within {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px var(--accent-tint) !important;
+}
+/* The parts inside a field draw nothing of their own: the number field's
+   text part and its steppers sit inside the one edge above. */
+[data-testid="stTextInput"] [data-baseweb="base-input"],
+[data-testid="stNumberInputContainer"] [data-baseweb="input"],
+[data-testid="stNumberInputContainer"] [data-baseweb="base-input"],
+[data-testid="stTextArea"] [data-baseweb="base-input"] {
+    background: transparent !important;
+    border: 0 !important;
+}
+[data-testid="stTextInputIcon"] {color: var(--ink-muted);}
+/* A placeholder is an instruction, so it has to be readable: Streamlit's
+   own grey is about 2.6:1. */
 input::placeholder,
-textarea::placeholder {{
-    color: {INK_MUTED} !important;
+textarea::placeholder {
+    color: var(--ink-muted) !important;
     opacity: 1 !important;
-}}
+}
 
-/* ─── Containers (borders look softer) ─────────────────────── */
-[data-testid="stVerticalBlockBorderWrapper"] {{
-    border-color: {LINE} !important;
+/* ─── Expanders ────────────────────────────────────────────── */
+/* Source of answer, the facilitator's tools, and the panel that narrates
+   an answer being made. */
+[data-testid="stExpander"] details {
+    background: var(--surface);
+    border: 1px solid var(--line-mid) !important;
     border-radius: var(--r-md) !important;
-}}
+}
+[data-testid="stExpander"] summary {
+    min-height: 50px;
+    padding-left: 18px;
+    padding-right: 18px;
+}
+[data-testid="stExpander"] summary p {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+}
+[data-testid="stExpander"] summary [data-testid="stIconMaterial"] {
+    color: var(--ink-muted);
+}
+[data-testid="stExpander"] summary p [role="img"] {
+    color: var(--accent);
+    margin-right: 2px;
+}
+/* The status panel while an answer is made sits on the soft inset, so
+   it reads as a passing state rather than as part of the answer. */
+[data-testid="stExpander"]:has(.stages) details {
+    background: var(--surface-soft);
+}
 
-/* ─── Answer card ──────────────────────────────────────────── */
-.answer-bubble {{
-    display: flex; gap: 10px; align-items: flex-start;
-}}
-.answer-avatar {{
-    /* The mark reads MRAG, so it is a wordmark rather than a circle with
-       one letter in it. Both marks in this exchange are pinned to the same
-       width, because the question and the answer sit in a column each and
-       a wider mark on one of them would step their text out of line. */
-    width: 46px; height: 24px;
-    background: {ACCENT_TINT};
-    border-radius: var(--r-pill);
-    display: flex; align-items: center; justify-content: center;
-    color: {ACCENT};
-    font-weight: 700;
-    font-size: var(--fs-xs);
-    letter-spacing: .07em;
-    flex-shrink: 0;
-    margin-top: 2px;
-}}
-.answer-content {{ flex: 1; }}
-.answer-meta-row {{
-    display: flex; gap: 8px; align-items: center;
-    margin-bottom: 6px;
-}}
-.answer-label {{
-    font-size: var(--fs-xs); color: {INK_MUTED};
-}}
-.answer-tag {{
-    background: {SURFACE_SUNK};
-    color: {INK_BODY};
-    padding: 1px 7px;
-    border-radius: var(--r-sm);
-    font-size: var(--fs-xs);
-}}
-.answer-text {{
-    font-size: var(--fs-base);
-    color: {INK};
-    line-height: 1.6;
-}}
-.user-bubble {{
-    display: flex; gap: 10px; align-items: flex-start;
-    margin-bottom: 14px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid {LINE};
-}}
-.user-avatar {{
-    /* Same width as the model's mark opposite it, see .answer-avatar. */
-    width: 46px; height: 24px;
-    background: {SURFACE_SUNK};
-    border-radius: var(--r-pill);
-    display: flex; align-items: center; justify-content: center;
-    font-size: var(--fs-sm);
-    flex-shrink: 0;
-    margin-top: 2px;
-}}
-.user-content {{ flex: 1; }}
-.user-text {{
-    font-size: var(--fs-sm);
-    color: {INK};
-}}
-
-/* ─── Frame caption pill ───────────────────────────────────── */
-.frame-caption {{
-    display: inline-block;
-    background: {ACCENT_TINT};
-    color: {ACCENT};
-    padding: 2px 8px;
-    border-radius: var(--r-sm);
-    font-size: var(--fs-xs);
-    font-weight: 500;
-    margin-top: 6px;
-    margin-bottom: 4px;
-    letter-spacing: 0.01em;
-}}
-
-/* ─── Retrieved frames + video player surfaces ─────────────── */
-/* The evidence frames are the core output of the system, so they get
-   a defined surface rather than sitting bare on the page. */
-[data-testid="stImage"] img {{
-    border-radius: var(--r-sm);
-    border: 1px solid {LINE};
-    transition: box-shadow var(--dur-quick) var(--ease),
-                border-color var(--dur-quick) var(--ease);
-}}
-[data-testid="stImage"] img:hover {{
-    border-color: {ACCENT_LINE};
-    box-shadow: var(--e-2);
-}}
-[data-testid="stVideo"] video {{
+/* ═══ Watch and ask ═════════════════════════════════════════ */
+/* The session card: the player on the left, the questions on the right. */
+.st-key-sessioncard {
+    padding: 24px !important;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-lg) !important;
+    box-shadow: var(--e-1);
+}
+[data-testid="stVideo"] video {
     border-radius: var(--r-md);
     background: #000000;
-}}
-
-/* ─── Suggested question hint ──────────────────────────────── */
-.suggest-hint {{
-    display: flex; align-items: center; gap: 6px;
-    margin-bottom: 4px;
-}}
-.suggest-hint-icon {{
-    font-size: var(--fs-base);
-}}
-.suggest-hint-label {{
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    color: {INK_BODY};
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}}
-.suggest-hint-desc {{
-    font-size: var(--fs-xs);
-    color: {INK_MUTED};
-    line-height: 1.45;
-    margin: 0 0 8px 0;
-}}
-
-/* ─── The video's name, under the video ────────────────────── */
-.video-title-block {{
-    margin: 14px 0 0;
-}}
-h3.video-title {{
-    /* The name first and the genre under it. The genre is a label on the
-       name, so it reads as one when it follows, and led as a badge it was
-       announcing itself ahead of the thing it describes.
-
-       Sized to the video it sits under rather than to the chips below it.
-       At 19px against a player some 780 pixels wide it read as a caption
-       on the metadata rather than as the title of what you are watching.
-       This is the same step as the section heading above, which is the
-       only other thing on the page competing to name where you are.
-
-       Streamlit pads headings inside markdown, so the padding is zeroed
-       or a gap opens between the video and its own title. */
+}
+/* The video's name directly under the video, then its category and what
+   the index holds, on one line. */
+.video-title-block {margin: 16px 0 0;}
+h3.video-title {
+    margin: 0 !important;
     padding: 0 !important;
-    margin: 0 0 7px !important;
-    font-size: var(--fs-lg);
-    font-weight: 700;
-    letter-spacing: -.02em;
-    line-height: 1.25;
-    color: {INK};
-}}
-.video-title-cat {{
-    display: inline-block;
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    padding: 3px 10px;
-    border-radius: var(--r-pill);
-    border: 1px solid transparent;
-}}
-
-/* ─── Video metadata chips strip ───────────────────────────── */
-.video-meta-strip {{
-    display: flex; gap: 6px; flex-wrap: wrap;
-    margin-top: 8px;
-}}
-.video-meta-chip {{
-    background: {SURFACE_SUNK};
-    color: {INK_BODY};
-    padding: 3px 9px;
-    border-radius: var(--r-sm);
-    font-size: var(--fs-xs);
-}}
-
-/* ─── Sidebar look ─────────────────────────────────────────── */
-section[data-testid="stSidebar"] {{
-    background: #FFFFFF;
-    border-right: 1px solid {LINE};
-}}
-section[data-testid="stSidebar"] hr {{
-    margin: 0.6rem 0;
-}}
-section[data-testid="stSidebar"] .lab-chip {{
-    margin: 3px 0;
+    font: 600 23px/1.3 var(--serif);
+    letter-spacing: 0;
+    color: var(--ink);
+}
+.video-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 10px;
+    font-size: 13.5px;
+    color: var(--ink-muted);
+}
+/* Playing a moment from the source list names it under the player. */
+.frame-caption {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-}}
-
-/* ═══ Video cards ═══════════════════════════════════════════ */
-/* The running time sits on the thumbnail. Streamlit gives st.image no
-   slot for an overlay, so the card is positioned and the chip is placed
-   against it, with the markdown that carries it collapsed to zero height
-   so it does not push the badge row down. */
-.card-duration {{
-    position: absolute;
-    right: 10px;
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: #FFFFFF;
-    background: rgba(20, 18, 17, .78);
+    gap: 6px;
+    margin-top: 6px;
+    padding: 4px 10px;
     border-radius: var(--r-pill);
-    padding: 3px 9px;
-    transform: translateY(-34px);
-    pointer-events: none;
-    z-index: 2;
-}}
-[class*="st-key-vidcard_"] [data-testid="stMarkdown"]:has(.card-duration) {{
-    height: 0;
-    overflow: visible;
-}}
-[class*="st-key-vidcard_"] [data-testid="stElementContainer"]:has(.card-duration) {{
-    position: static;
-}}
-[class*="st-key-vidcard_"] {{position: relative;}}
-
-/* Thumbnails are frames pulled straight from the videos, so they
-   arrive in whatever shape the source was shot in. Measured across
-   the fifteen cards that meant three aspect ratios, 1.77, 1.89 and
-   1.33, heights of 174, 185 and 246 pixels, and card heights that
-   varied by 73 pixels down a row. Forcing one ratio and cropping to
-   fill is what makes the grid read as a grid. */
-[class*="st-key-vidcard_"] [data-testid="stImage"] img {{
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    width: 100%;
-    border-radius: var(--r-sm);
-    display: block;
-}}
-
-/* The card itself. It is a target, so it should behave like one. */
-[class*="st-key-vidcard_"] {{
-    border-radius: var(--r-md) !important;
-    box-shadow: 0 1px 2px rgba(12,36,64,.05), 0 8px 20px -14px rgba(12,36,64,.30);
-    transition: box-shadow var(--dur-base) var(--ease),
-                transform var(--dur-base) var(--ease),
-                border-color var(--dur-base) var(--ease);
-}}
-[class*="st-key-vidcard_"]:hover {{
-    box-shadow: var(--e-2);
-    transform: translateY(-2px);
-    border-color: {ACCENT_LINE} !important;
-}}
-
-/* ═══ Evidence strip ════════════════════════════════════════ */
-.evidence-head {{
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin: 18px 0 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid {LINE};
-}}
-.evidence-title {{
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .13em;
-    text-transform: uppercase;
-    color: {ACCENT};
-}}
-.evidence-count {{
+    background: var(--gold-soft);
+    border: 1px solid var(--gold-line);
+    color: var(--gold-ink);
     font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    margin-left: auto;
-}}
-
-/* Each frame is a keyed container so the rank and timestamp can sit
-   on the picture. st.image offers no slot for an overlay. */
-[class*="st-key-evframe_"] {{position: relative;}}
-[class*="st-key-evframe_"] {{
-    max-width: 520px;
-    margin: 0 auto;
-}}
-[class*="st-key-evframe_"] [data-testid="stImage"] img {{
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    width: 100%;
-    border-radius: var(--r-sm);
-    display: block;
-    border: 1px solid {LINE};
-}}
-.frame-rank, .frame-stamp {{
-    position: absolute;
-    top: 8px;
-    font-size: var(--fs-xs);
     font-weight: 600;
-    line-height: 1;
-    color: #FFFFFF;
-    background: rgba(20, 18, 17, .74);
-    border-radius: var(--r-pill);
-    pointer-events: none;
-}}
-.frame-rank {{
-    left: 8px;
-    width: 20px; height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}}
-.frame-stamp {{
-    right: 8px;
-    padding: 4px 9px;
-    font-variant-numeric: tabular-nums;
-}}
-/* The markdown that carries them takes no vertical space of its own,
-   so the button sits directly under the picture. Its element container
-   is also forced static: Streamlit sets that to position relative, which
-   makes it the containing block and drops both badges below the image
-   instead of onto it. */
-[class*="st-key-evframe_"] [data-testid="stMarkdown"]:has(.frame-rank) {{
-    height: 0;
-    overflow: visible;
-}}
-[class*="st-key-evframe_"] [data-testid="stElementContainer"]:has(.frame-rank) {{
-    position: static;
-}}
-[class*="st-key-evframe_"] .stButton > button {{
-    margin-top: 8px;
-    font-size: var(--fs-sm) !important;
-    text-align: center;
-}}
+}
 
-.answer-list {{
-    margin: 6px 0 10px;
-    padding-left: 22px;
-}}
-.answer-list li {{
-    margin: 3px 0;
-    line-height: 1.6;
-}}
-.answer-list li::marker {{color: {ACCENT};}}
-
-/* ═══ Abstention ════════════════════════════════════════════ */
-.abstain {{
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    margin: 16px 0 4px;
-    padding: 16px 18px;
-    background: {SURFACE_SOFT};
-    border: 1px dashed {LINE_STRONG};
+/* Suggested questions and the question box. */
+.suggest-hint {margin-bottom: 2px;}
+.suggest-hint-desc {
+    font-size: 14px;
+    color: var(--ink-muted);
+    line-height: 1.45;
+    margin: 6px 0 4px;
+}
+.suggest-hint.second {margin-top: 14px;}
+/* A suggestion is a row with a small search mark in front and an arrow
+   at the end, so it reads as "ask this" and not as a heading. */
+[class*="st-key-sug_btn_"] .stButton button {
+    min-height: 50px;
+    padding: 9px 14px 9px 10px;
     border-radius: var(--r-md);
-}}
-.abstain-mark {{
-    flex: 0 0 32px;
-    width: 32px; height: 32px;
-    border-radius: 50%;
-    background: #FFFFFF;
-    border: 1px solid {LINE};
-    display: flex;
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1.35;
+}
+[class*="st-key-sug_btn_"] .stButton button > div {
+    width: 100%;
+    gap: 12px;
+}
+[class*="st-key-sug_btn_"] .stButton button [data-testid="stIconMaterial"] {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-size: 17px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: var(--fs-md);
-    color: {INK_MUTED};
-}}
-.abstain > div:last-child {{flex: 1 1 auto; min-width: 0;}}
-.abstain-title {{
-    font-size: var(--fs-base);
-    font-weight: 600;
-    color: {INK};
-    margin-bottom: 3px;
-}}
-.abstain-body {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    line-height: 1.55;
-    max-width: 62ch;
-}}
+}
+[class*="st-key-sug_btn_"] .stButton button > div::after {
+    content: "arrow_forward";
+    margin-left: auto;
+    padding-left: 10px;
+    font-family: "Material Symbols Rounded";
+    font-size: 17px;
+    color: var(--ink-muted);
+    font-feature-settings: "liga";
+}
+[class*="st-key-sug_btn_"] .stButton button:hover > div::after {
+    color: var(--accent);
+}
 
-/* ═══ Arrival and focus ═════════════════════════════════════ */
-/* An answer takes twenty to forty seconds, so when it lands it should
-   look like it landed rather than blink into place. The frames rise in
-   staggered by column, which also reads as their ranking order. */
-@keyframes riseIn {{
-    from {{opacity: 0; transform: translateY(8px);}}
-    to   {{opacity: 1; transform: none;}}
-}}
-[class*="st-key-evframe_"] {{animation: riseIn var(--dur-slow) var(--ease) both;}}
-[data-testid="stColumn"]:nth-child(2) [class*="st-key-evframe_"] {{animation-delay: 70ms;}}
-[data-testid="stColumn"]:nth-child(3) [class*="st-key-evframe_"] {{animation-delay: 140ms;}}
-.answer-bubble, .abstain {{animation: riseIn var(--dur-slow) var(--ease) both;}}
-
-/* Progress panel while the answer is being worked out. */
-.stages {{display: flex; flex-direction: column; gap: 7px; margin: 2px 0;}}
-.stage {{
+/* ─── While the answer is being made ───────────────────────── */
+/* The two steps, the one in progress turning, the one done ticked with
+   its time. A spinner alone says only "wait". */
+.stages {display: flex; flex-direction: column; gap: 9px; margin: 2px 0;}
+.stage {
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-}}
-.stage.now {{color: {INK}; font-weight: 600;}}
-.stage.done {{color: {SUCCESS};}}
-.stage .mi {{font-size: 18px; width: 18px;}}
-.stage-spin, .stage-dot {{
+    font-size: 14px;
+    color: var(--ink-muted);
+}
+.stage.now {color: var(--ink); font-weight: 600;}
+.stage.done {color: var(--success);}
+.stage .mi {font-size: 18px; width: 18px;}
+.stage-spin, .stage-dot {
     width: 16px;
     height: 16px;
     flex: 0 0 16px;
     margin: 0 1px;
     border-radius: 50%;
-    border: 2px solid {LINE_CONTROL};
-}}
-.stage-spin {{
-    border-color: {ACCENT_LINE};
-    border-top-color: {ACCENT};
+    border: 1.5px solid var(--line-control);
+}
+.stage-spin {
+    border: 2px solid var(--accent-line);
+    border-top-color: var(--accent);
+    border-right-color: var(--accent);
     animation: stageSpin .8s linear infinite;
-}}
-@keyframes stageSpin {{to {{transform: rotate(360deg);}}}}
-.stage-time {{
+}
+@keyframes stageSpin {to {transform: rotate(360deg);}}
+.stage-time {
     margin-left: 4px;
     font-variant-numeric: tabular-nums;
-    color: {INK_MUTED};
-}}
-
-/* Session progress beside the step heading. */
-.progress-line {{
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 5px;
-}}
-.progress-bar {{display: flex; gap: 4px;}}
-.progress-bar .seg {{
-    width: 38px;
-    height: 7px;
-    border-radius: 4px;
-    background: {LINE};
-}}
-.progress-bar .seg.done {{background: {SUCCESS};}}
-.progress-bar .seg.now {{background: {ACCENT};}}
-.progress-bar .seg.used {{background: {ACCENT_LINE};}}
-.progress-text {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    white-space: nowrap;
-}}
-.progress-text b {{color: {INK}; font-weight: 600;}}
-.section-head.slim {{align-items: center; flex-wrap: nowrap;}}
-/* The guide sentence gives way to the progress line rather than pushing
-   it off the right edge, as it did at 1440 with the sidebar open. */
-.section-head.slim .section-lead {{flex: 1 1 auto; min-width: 0;}}
-.section-head.slim .section-guide {{white-space: normal;}}
-.section-head .progress-line {{flex: 0 0 auto;}}
-[data-testid="stStatusWidget"], div[data-testid="stExpander"]:has([data-testid="stStatusWidget"]) {{
-    border-radius: var(--r-md) !important;
-}}
-
-/* Keyboard focus. The study may put someone in front of this who tabs
-   rather than clicks, and Streamlit's default ring is easy to lose. */
-button:focus-visible,
-[role="radiogroup"] label:focus-within,
-input:focus-visible,
-summary:focus-visible {{
-    outline: 2px solid {ACCENT} !important;
-    outline-offset: 2px !important;
-}}
-
-
-/* One switch for all of it. Three separate blocks covered some of the
-   motion and missed the hover, press and logo transitions; a person who
-   has asked their operating system for less movement gets none of it,
-   and every state change still happens, in a millisecond. */
-@media (prefers-reduced-motion: reduce) {{
-    *, *::before, *::after {{
-        animation-duration: 1ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 1ms !important;
-    }}
-}}
-
-/* ═══ While the answer is being made ═══════════════════════ */
+    color: var(--ink-muted);
+}
 /* The shape of what is coming, where it will appear, with a slow sheen
    across it. A spinner says "wait"; this says what to wait for and where
-   to look, which is the moment participants most often scrolled off to
-   find something else. */
-.skel {{margin: 10px 0 4px;}}
-.skel-bubble {{
-    display: flex; gap: 10px; align-items: flex-start;
-    background: #FFFFFF;
-    border: 1px solid {LINE};
+   to look, which is the moment participants most often scrolled away. */
+.skel {margin: 10px 0 4px;}
+.skel-bubble {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    background: var(--surface);
+    border: 1px solid var(--line);
     border-radius: var(--r-md);
-    padding: 14px 16px;
-}}
-.skel-avatar {{width: 46px; height: 24px; border-radius: var(--r-pill); flex: 0 0 46px;}}
-.skel-lines {{flex: 1 1 auto; display: flex; flex-direction: column; gap: 9px; padding-top: 5px;}}
-.skel-lines i {{display: block; height: 11px; border-radius: 4px;}}
-.skel-frames {{display: flex; gap: 12px; margin-top: 12px;}}
-.skel-frames > div {{flex: 1 1 0; aspect-ratio: 16 / 9; border-radius: var(--r-sm);}}
-.skel-avatar, .skel-lines i, .skel-frames > div {{
-    background: linear-gradient(90deg, {SURFACE_SUNK} 0%, {SURFACE_SOFT} 45%,
-                                {SURFACE_SUNK} 90%);
+    padding: 16px;
+}
+.skel-avatar {width: 40px; height: 40px; border-radius: 50%; flex: 0 0 40px;}
+.skel-lines {flex: 1 1 auto; display: flex; flex-direction: column; gap: 11px; padding-top: 6px;}
+.skel-lines i {display: block; height: 11px; border-radius: 6px;}
+.skel-frames {display: flex; gap: 10px; margin-top: 14px;}
+.skel-frames > div {flex: 1 1 0; aspect-ratio: 16 / 9; border-radius: 8px;}
+.skel-avatar, .skel-lines i, .skel-frames > div {
+    background: linear-gradient(90deg, var(--sunk) 0%, var(--surface-soft) 45%,
+                                var(--sunk) 90%);
     background-size: 220% 100%;
     animation: sheen 1.4s var(--ease) infinite;
-}}
-@keyframes sheen {{
-    from {{background-position: 120% 0;}}
-    to   {{background-position: -120% 0;}}
-}}
+}
+@keyframes sheen {
+    from {background-position: 120% 0;}
+    to   {background-position: -120% 0;}
+}
 
-/* ═══ Depth and response ════════════════════════════════════ */
-/* The thumbnail grows a little inside its own frame on hover. The card
-   is a link to a video, and a still that drifts is the cheapest way to
-   say so without adding a play button that does not play anything. */
-[class*="st-key-vidcard_"] [data-testid="stImage"] {{
-    overflow: hidden;
-    border-radius: var(--r-sm);
-}}
-[class*="st-key-vidcard_"] [data-testid="stImage"] img {{
-    transition: transform var(--dur-slow) var(--ease);
-}}
-[class*="st-key-vidcard_"]:hover [data-testid="stImage"] img {{
-    transform: scale(1.045);
-}}
-
-/* Buttons acknowledge the press. Without it a click that starts a
-   thirty second answer feels like nothing happened. */
-.stButton > button, .stFormSubmitButton > button {{
-    transition: transform var(--dur-quick) var(--ease),
-                box-shadow var(--dur-quick) var(--ease),
-                border-color var(--dur-quick) var(--ease),
-                background var(--dur-quick) var(--ease);
-}}
-.stButton > button:active, .stFormSubmitButton > button:active {{
-    transform: translateY(1px) scale(.985);
-}}
-.stButton > button[kind="primary"], .stFormSubmitButton > button {{
-    box-shadow: 0 1px 2px rgba(37, 99, 235, .22);
-}}
-.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover {{
-    box-shadow: 0 6px 16px -6px rgba(37, 99, 235, .45);
-}}
-
-/* ═══ Footer ════════════════════════════════════════════════ */
-.lab-footer {{
-    margin: 56px 0 0;
-    padding-top: 30px;
-    border-top: 1px solid {LINE};
-    color: {INK_MUTED};
-    font-size: var(--fs-sm);
-}}
-.lab-footer-grid {{
+/* ═══ The answer ════════════════════════════════════════════ */
+/* A card of its own: the question, the answer, and the moments it came
+   from. The ratings follow in a second card, because they are a task
+   for the participant and not part of what the system said. */
+.st-key-answercard {
+    padding: 6px 28px 28px !important;
+    gap: 0 !important;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-lg) !important;
+    box-shadow: var(--e-1);
+}
+/* One turn each: a round mark, a small capital name, the words. */
+.user-bubble,
+.answer-bubble {
     display: grid;
-    grid-template-columns: 1.6fr 1fr 1fr;
-    gap: 34px;
-}}
-@media (max-width: 760px) {{
-    .lab-footer-grid {{grid-template-columns: 1fr; gap: 22px;}}
-}}
-.lab-footer-title {{
-    font-size: var(--fs-base);
-    font-weight: 700;
-    letter-spacing: -.015em;
-    margin-bottom: 6px;
-    color: {INK};
-}}
-.lab-footer p {{margin: 0; max-width: 44ch; line-height: 1.6;}}
-.lab-footer-head {{
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .13em;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 16px;
+    padding: 20px 0;
+}
+.user-bubble {border-bottom: 1px solid var(--line);}
+.user-avatar,
+.answer-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.user-avatar {background: var(--sunk); color: var(--ink-muted);}
+.user-avatar .mi {font-size: 20px;}
+/* The answer's mark is the portfolio mark in small, an M with the gold
+   full stop. */
+.answer-avatar {
+    background: var(--navy);
+    color: var(--on-navy);
+    font: 700 16px/1 var(--serif);
+}
+.answer-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 24px;
+    font: 700 12px/1 var(--sans);
+    letter-spacing: .1em;
     text-transform: uppercase;
-    color: {INK_BODY};
-    margin-bottom: 8px;
-}}
-.lab-footer ul {{list-style: none; margin: 0; padding: 0;}}
-.lab-footer li {{margin: 4px 0; line-height: 1.5;}}
-.lab-footer li b {{color: {INK}; font-weight: 600;}}
-.lab-footer-rule {{
+    color: var(--ink-muted);
+}
+.user-text {
+    margin-top: 2px;
+    font: 500 17px/1.5 var(--sans);
+    color: var(--ink);
+}
+/* Said when the answer comes with frames, in the mint of a finished
+   step, because the frames are the evidence the answer stands on. */
+.found-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 10px 0 8px;
+    border-radius: var(--r-pill);
+    background: var(--success-tint);
+    color: var(--success);
+    font: 600 12.5px/1 var(--sans);
+    letter-spacing: 0;
+    text-transform: none;
+}
+.found-chip .mi {font-size: 15px;}
+/* The answer in the serif, at reading size: it is what the participant
+   came for, and it should read like a paragraph, not like a label. */
+.answer-text {
+    margin-top: 8px;
+    max-width: 880px;
+    font: 400 18.5px/1.62 var(--serif);
+    color: #1B2A3D;
+}
+.answer-text strong {font-weight: 650; color: var(--ink);}
+.answer-meta-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 6px 0 2px;
+    font-size: var(--fs-sm);
+    color: var(--ink-muted);
+}
+.answer-tag {
+    background: var(--sunk);
+    color: var(--ink-body);
+    padding: 1px 7px;
+    border-radius: var(--r-sm);
+    font-size: var(--fs-xs);
+}
+.answer-list {
+    margin: 6px 0 10px;
+    padding-left: 24px;
+}
+.answer-list li {
+    margin: 4px 0;
+    line-height: 1.6;
+}
+.answer-list li::marker {color: var(--accent);}
+
+/* ─── Where this came from ─────────────────────────────────── */
+.evidence-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    margin-top: 26px;
-    padding: 14px 0 30px;
-    border-top: 1px solid {LINE};
-    font-size: var(--fs-xs);
+    gap: 10px;
+    margin: 4px 0 14px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+.evidence-count {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+}
+/* Each frame is a keyed container so the rank and the time can sit on
+   the picture; st.image offers no slot for an overlay. */
+[class*="st-key-evframe_"] {
+    position: relative;
+    gap: 10px;
+}
+[class*="st-key-evframe_"] [data-testid="stImage"] img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 0 !important;
+    border-radius: var(--r-md) !important;
+    box-shadow: 0 0 0 1px rgba(12, 35, 64, .08);
+    transition: box-shadow var(--dur-quick) var(--ease), opacity var(--dur-quick) var(--ease);
+}
+/* A frame is clickable across the whole picture (it plays the moment),
+   so it says so on hover rather than only the button under it. */
+[class*="st-key-evframe_"] [data-testid="stImage"] {
+    cursor: pointer;
+}
+[class*="st-key-evframe_"] [data-testid="stImage"]:hover img {
     opacity: .9;
-}}
-.lab-footer-mark {{
-    height: 24px;
+    box-shadow: 0 0 0 2px var(--accent-line), var(--e-2);
+}
+[class*="st-key-evframe_"] [data-testid="stElementToolbar"] {
+    display: none !important;
+}
+[class*="st-key-evframe_"] [data-testid="stVideo"] video {
+    aspect-ratio: 16 / 9;
+}
+.frame-rank, .frame-stamp {
+    position: absolute;
+    top: 10px;
+    z-index: 2;
+    pointer-events: none;
+}
+/* The rank in a navy circle, the time on a gold tag: the time is what a
+   participant uses to find the moment, so it is the one bright thing on
+   the picture. */
+.frame-rank {
+    left: 10px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--navy);
+    color: var(--on-navy);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, .9);
+    font: 700 13px/26px var(--sans);
+    text-align: center;
+}
+.frame-stamp {
+    right: 10px;
+    height: 26px;
     padding: 0 9px;
-    flex: 0 0 auto;
-    letter-spacing: .09em;
-    border-radius: var(--r-sm);
-    background: {BRAND};
-    color: {ON_BRAND};
+    border-radius: 7px;
+    background: var(--gold);
+    color: var(--navy);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+    font: 700 13.5px/26px var(--sans);
+    font-variant-numeric: tabular-nums;
+}
+/* The markdown that carries them takes no height, so the button sits
+   directly under the picture, and its container is static: Streamlit
+   makes it the containing block otherwise and the badges fall below the
+   image instead of onto it. */
+[class*="st-key-evframe_"] [data-testid="stMarkdown"]:has(.frame-rank) {
+    height: 0;
+    overflow: visible;
+}
+[class*="st-key-evframe_"] [data-testid="stElementContainer"]:has(.frame-rank) {
+    position: static;
+}
+/* Play from 1:06: a white button with a gold play mark. */
+[class*="st-key-play_"] .stButton button,
+[class*="st-key-srcplay_"] .stButton button {
+    min-height: 40px;
+    background: var(--surface) !important;
+    color: var(--navy) !important;
+    border: 1px solid var(--line-control) !important;
+    border-radius: var(--r-ctl) !important;
+    font-weight: 600 !important;
+    justify-content: center !important;
+}
+[class*="st-key-play_"] .stButton button:hover,
+[class*="st-key-srcplay_"] .stButton button:hover {
+    background: var(--gold-soft) !important;
+    border-color: var(--gold) !important;
+}
+[class*="st-key-play_"] .stButton button p,
+[class*="st-key-srcplay_"] .stButton button p {
+    font-size: 14px !important;
+    font-weight: 600 !important;
     display: inline-flex;
     align-items: center;
+    gap: 8px;
+}
+[class*="st-key-play_"] .stButton button p [role="img"],
+[class*="st-key-srcplay_"] .stButton button p [role="img"] {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: var(--navy);
+    font-size: 15px !important;
+    line-height: 20px !important;
+    text-align: center;
+    vertical-align: middle !important;
+}
+
+/* ═══ Abstention ════════════════════════════════════════════ */
+/* Designed rather than left as a default info box, in the warm gold of
+   a notice. A participant judging a refusal is one of the things the
+   study measures, and a refusal that looks like an error gets judged as
+   an error. */
+.abstain {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    margin: 4px 0 0;
+    padding: 18px 20px;
+    border-radius: var(--r-md);
+    background: var(--gold-soft);
+    border: 1px solid var(--gold-line);
+    border-left: 4px solid var(--gold);
+}
+.abstain-mark {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #FDEBC8;
+    color: var(--gold-ink);
+    display: flex;
+    align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: var(--fs-xs);
-    opacity: .9;
-}}
+    font-size: 20px;
+}
+.abstain > div:last-child {flex: 1 1 auto; min-width: 0;}
+.abstain-title {
+    margin-bottom: 3px;
+    font: 600 16.5px/1.35 var(--sans);
+    color: var(--gold-ink);
+}
+.abstain-body {
+    max-width: 760px;
+    font-size: 15px;
+    line-height: 1.55;
+    color: #5A4628;
+}
+
+/* ═══ Rate this answer ══════════════════════════════════════ */
+[class*="st-key-ratecard_"] {
+    margin-top: 6px;
+    padding: 24px 28px 24px !important;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-lg) !important;
+    box-shadow: var(--e-1);
+}
+.rate-head {margin-bottom: 4px;}
+/* h3 in the selector: Streamlit styles headings inside markdown with a
+   class and the tag, which outranks a class alone. */
+h3.rate-title {
+    margin: 0 !important;
+    padding: 0 !important;
+    font: 600 21px/1.3 var(--serif);
+    color: var(--ink);
+}
+/* The line that asks for the rating: an instruction, so it is set apart
+   in the accent's tint, with no edge, so it does not read as a button. */
+.rate-prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 10px;
+    padding: 9px 14px;
+    border-radius: var(--r-ctl);
+    background: var(--accent-tint);
+    color: var(--accent-dark);
+    font: 600 14px/1.4 var(--sans);
+}
+.rate-prompt .mi {font-size: 18px;}
+/* Once saved it stops instructing and starts confirming, in the mint of
+   a finished step. */
+.rate-prompt.done {
+    background: var(--success-tint);
+    color: var(--success);
+}
+/* Shown only after somebody tried to ask the next question without
+   rating this one. Same line, same place, so nothing moves, and a ring
+   opens and fades once to catch the eye of a person who has just been
+   scrolled here from somewhere else. */
+.rate-prompt.nag {
+    background: var(--warn-tint);
+    color: var(--warn);
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+    animation: nagRing 900ms var(--ease) 1;
+}
+@keyframes nagRing {
+    from {box-shadow: inset 0 0 0 1px var(--warn-line), 0 0 0 0 rgba(245, 184, 61, .55);}
+    to   {box-shadow: inset 0 0 0 1px var(--warn-line), 0 0 0 14px rgba(245, 184, 61, 0);}
+}
+/* All the questions in one row, with the frames divided off from the
+   answer by a thin rule and a small capital over each group. */
+[class*="st-key-raterow_"] {margin-top: 20px;}
+.rate-group {
+    min-height: 14px;
+    margin: 0 0 12px;
+    font: 700 12px/1.2 var(--sans);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-label);
+}
+[class*="st-key-raterow_"] [data-testid="stColumn"]:nth-child(4) {
+    border-left: 1px solid var(--line);
+    padding-left: 20px;
+}
+/* The questions are different lengths and wrap at different points, so
+   every label is pinned to the tallest. Without it the scales step down
+   like a staircase instead of sitting on one line. */
+[class*="st-key-rate_"] [data-testid="stWidgetLabel"] {
+    min-height: 3.1em;
+    display: flex;
+    align-items: flex-end;
+}
+[class*="st-key-rate_"] [data-testid="stWidgetLabel"] p {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--ink);
+}
+/* A scale is one joined control, its points cells of a single box, so it
+   reads as one scale and not as five separate buttons. Never wrapped:
+   a scale broken over two lines is no longer a scale. */
+[class*="st-key-rate_"] div[role="radiogroup"],
+[class*="st-key-likert_"] div[role="radiogroup"] {
+    display: inline-flex !important;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+    width: max-content !important;
+    max-width: 100%;
+    margin-top: 2px;
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-ctl);
+    overflow: hidden;
+    background: var(--surface);
+}
+[class*="st-key-rate_"] div[role="radiogroup"] > label,
+[class*="st-key-likert_"] div[role="radiogroup"] > label {
+    min-width: 44px;
+    height: 38px;
+    min-height: 0;
+    padding: 0 12px !important;
+    justify-content: center;
+    border: 0 !important;
+    border-radius: 0 !important;
+    font-size: 14.5px !important;
+}
+[class*="st-key-likert_"] div[role="radiogroup"] > label {
+    min-width: 62px;
+}
+/* The three five point scales fill their column, up to a comfortable
+   width, so the fifth point is never cut off where five questions share
+   a row on a laptop. The two named scales keep their words' width. */
+[class*="st-key-rate_correctness_"] div[role="radiogroup"],
+[class*="st-key-rate_trust_"] div[role="radiogroup"],
+[class*="st-key-rate_helpfulness_"] div[role="radiogroup"] {
+    width: 100% !important;
+    max-width: 232px;
+}
+[class*="st-key-rate_correctness_"] div[role="radiogroup"] > label,
+[class*="st-key-rate_trust_"] div[role="radiogroup"] > label,
+[class*="st-key-rate_helpfulness_"] div[role="radiogroup"] > label {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 !important;
+}
+[class*="st-key-rate_"] div[role="radiogroup"] > label + label,
+[class*="st-key-likert_"] div[role="radiogroup"] > label + label {
+    border-left: 1px solid var(--line-mid) !important;
+}
+[class*="st-key-rate_"] div[role="radiogroup"] > label:hover,
+[class*="st-key-likert_"] div[role="radiogroup"] > label:hover {
+    background: var(--accent-tint) !important;
+}
+[class*="st-key-rate_"] div[role="radiogroup"] > label:has(input:checked),
+[class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked) {
+    background: var(--navy) !important;
+}
+/* Once submitted the scales are locked, and Streamlit greys a disabled
+   option's text, which left the chosen value faint on its navy fill. The
+   choice is what the participant needs to read, so it stays white. */
+[class*="st-key-rate_"] div[role="radiogroup"] label:has(input:checked) p {
+    color: var(--on-navy) !important;
+}
+[class*="st-key-rate_"] [data-testid="stCaptionContainer"] {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+/* The foot of the card: what is still needed on the left, the button
+   on the right. */
+[class*="st-key-ratefoot_"] {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+}
+.rate-foot-note {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+}
+/* Streamlit puts a 16 pixel gap between every block, and a frame card
+   has two of them. The badges are a zero height overlay, so that was 32
+   pixels of nothing between the frame and its one button. */
+[class*="st-key-evframe_"] .stButton button {
+    width: 100%;
+}
+
+/* ═══ Arrival ═══════════════════════════════════════════════ */
+/* An answer takes twenty to forty seconds, so when it lands it should
+   look like it landed rather than blink into place. The frames rise in
+   staggered by column, which also reads as their ranking order. */
+@keyframes riseIn {
+    from {opacity: 0; transform: translateY(8px);}
+    to   {opacity: 1; transform: none;}
+}
+[class*="st-key-evframe_"] {animation: riseIn var(--dur-slow) var(--ease) both;}
+[data-testid="stColumn"]:nth-child(2) [class*="st-key-evframe_"] {animation-delay: 70ms;}
+[data-testid="stColumn"]:nth-child(3) [class*="st-key-evframe_"] {animation-delay: 140ms;}
+.answer-bubble, .abstain {animation: riseIn var(--dur-slow) var(--ease) both;}
+
+/* ─── Step heading and progress ────────────────────────────── */
+/* A working header, not a second hero: the step number in gold, the
+   step's name in the serif, one sentence saying what to do, and the
+   progress through the session on the right. */
+.section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 22px;
+    margin: 0 0 8px;
+    border-bottom: 1px solid var(--line-mid);
+}
+.section-lead {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    min-width: 0;
+}
+.section-step {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: var(--navy);
+    font: 700 15px/32px var(--sans);
+    text-align: center;
+}
+.section-lead h2 {
+    margin: 0 !important;
+    padding: 0 !important;
+    font: 600 26px/1.2 var(--serif);
+    letter-spacing: -.005em;
+    color: var(--ink);
+}
+/* One sentence saying what to do next. A step label names where you
+   are; it does not tell somebody who has never seen the system what is
+   expected of them. */
+.section-guide {
+    margin: 4px 0 0;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--ink-muted);
+}
+.progress-line {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+.progress-bar {display: flex; gap: 6px;}
+/* A segment per planned category: gold for the one in use, green once
+   its questions are answered. */
+.progress-bar .seg {
+    width: 34px;
+    height: 6px;
+    border-radius: 3px;
+    background: #D3DAE4;
+}
+.progress-bar .seg.done {background: var(--green);}
+.progress-bar .seg.now {background: var(--gold);}
+.progress-bar .seg.used {background: var(--gold-line);}
+.progress-text {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+}
+.progress-text b {color: var(--ink); font-weight: 600;}
+@media (max-width: 820px) {
+    .section-head {flex-wrap: wrap;}
+    .progress-line {align-items: flex-start;}
+}
+
+/* The session view's top: back to the library, then the categories, on
+   one row that scrolls sideways on a narrow window rather than growing
+   a second line. */
+.st-key-catbar {
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 2px 0 6px;
+    margin-bottom: 14px;
+    align-items: center;
+}
+.st-key-back_to_library {
+    position: relative;
+    margin-right: 10px;
+}
+.st-key-back_to_library::after {
+    content: "";
+    position: absolute;
+    right: -10px;
+    top: 50%;
+    width: 1px;
+    height: 24px;
+    margin-top: -12px;
+    background: var(--line-mid);
+}
+[class*="st-key-jumpcat_"] button {
+    min-height: 36px !important;
+    padding: 0 13px !important;
+    border-radius: var(--r-pill) !important;
+    border: 1px solid var(--line-control) !important;
+    background: var(--surface) !important;
+    color: var(--ink-body) !important;
+    gap: 7px;
+    white-space: nowrap;
+}
+[class*="st-key-jumpcat_"] button p {
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    white-space: nowrap;
+    color: inherit !important;
+}
+[class*="st-key-jumpcat_"] button:hover {
+    background: var(--surface-soft) !important;
+    border-color: var(--line-strong) !important;
+}
+[class*="st-key-jumpcat_"] button::before {
+    content: "";
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dot, var(--ink-muted));
+}
+
+/* ─── More in this category ────────────────────────────────── */
+.more-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 30px 0 2px;
+    font: 600 18px/1.3 var(--serif);
+    color: var(--ink);
+}
+[class*="st-key-sibcard_"] {
+    position: relative;
+    padding: 10px !important;
+    gap: 14px !important;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-md) !important;
+    box-shadow: var(--e-1);
+    transition: box-shadow var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease);
+}
+[class*="st-key-sibcard_"]:hover {
+    box-shadow: var(--e-2);
+    border-color: var(--accent-line) !important;
+}
+[class*="st-key-sibcard_"]:has(button:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.sib-thumb {
+    position: relative;
+    width: 128px;
+    aspect-ratio: 16 / 9;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #000000;
+}
+.sib-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.sib-thumb .card-duration {
+    right: 5px;
+    bottom: 5px;
+    transform: none;
+    padding: 3px 5px;
+    font-size: 11px;
+}
+[class*="st-key-sibtext_"] {gap: 4px !important; min-width: 0;}
+.sib-title {
+    font: 600 14.5px/1.35 var(--sans);
+    color: var(--ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ═══ Footer ════════════════════════════════════════════════ */
+/* The page ends on navy, as the portfolio's pages do, and carries the
+   honest framing: a research prototype being evaluated, not a product. */
+.lab-footer {
+    margin: 44px 0 0;
+    padding: 40px 0 24px;
+    background: var(--navy-deep);
+    box-shadow: 0 0 0 100vmax var(--navy-deep);
+    clip-path: inset(0 -100vmax);
+    color: var(--on-navy-muted);
+    font-size: 14px;
+}
+[data-testid="stMainBlockContainer"]:has(.lab-footer) {
+    padding-bottom: 0 !important;
+}
+.lab-footer-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr;
+    gap: 40px;
+}
+@media (max-width: 760px) {
+    .lab-footer-grid {grid-template-columns: 1fr; gap: 22px;}
+}
+.lab-footer-title {
+    margin-top: 14px;
+    font: 600 18px/1.3 var(--serif);
+    color: var(--on-navy);
+}
+.lab-footer p {margin: 6px 0 0; max-width: 360px; line-height: 1.55;}
+.lab-footer-head {
+    margin-bottom: 12px;
+    font: 700 11.5px/1 var(--sans);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--gold);
+}
+.lab-footer ul {list-style: none; margin: 0; padding: 0;}
+.lab-footer li {margin: 0 0 8px; line-height: 1.5;}
+.lab-footer li b {color: var(--on-navy); font-weight: 600;}
+.lab-footer-rule {
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, .12);
+    font-size: 13px;
+    color: #9AAAC0;
+}
 
 /* ─── Avoid Streamlit's empty whitespace blocks ────────────── */
-.element-container:empty {{display: none;}}
+.element-container:empty {display: none;}
+/* A block that only carries a stylesheet or a page script has no height,
+   but Streamlit still puts its 16 pixel gap around it, which showed as a
+   strip of page ground above the masthead. Taken out of the flow, they
+   leave no gap. Not display: none, so the scripts in the frames still
+   run. */
+[data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > style:first-child),
+[data-testid="stElementContainer"]:has(> iframe[data-testid="stIFrame"][srcdoc*="<script"]) {
+    position: absolute !important;
+    width: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
 
-/* ═══ Sign in, one tile ═════════════════════════════════════ */
-/* Brand on top, form underneath, in a single container. A split panel
-   had to keep both halves the same height, and Streamlit's wrappers
-   swallow a stubborn fourteen pixels between a column and the div
-   inside it, so the two sides never quite met however the height was
-   applied. One container cannot disagree with itself. */
-.st-key-signincard {{
-    background: #FFFFFF;
-    border: 1px solid {LINE};
-    border-radius: var(--r-md);
-    box-shadow: var(--e-3);
+/* ═══ Sign in ═══════════════════════════════════════════════ */
+/* A navy hero across the whole window, with the sign in card overlapping
+   its lower edge. The page has no side padding of its own, so the hero
+   can run to the edges; the card is centred by its columns. */
+[data-testid="stMainBlockContainer"]:has(.signin-hero) {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+.signin-hero {
+    position: relative;
     overflow: hidden;
-    margin-top: 24px;
-}}
-
-/* The hero bleeds to the card edges, so the card carries no padding of
-   its own and each band pads itself. */
-.signin-hero {{
-    /* The same flat navy as the masthead, so a participant who signs
-       in and lands on the study sees one identity rather than two. */
-    background: {BRAND};
-    padding: 30px 34px 26px;
-}}
-.signin-hero .signin-eyebrow {{
-    font-size: var(--fs-xs);
-    font-weight: 700;
+    background: linear-gradient(160deg, #0A1B34 0%, #0F2A50 58%, #0C2340 100%);
+    color: var(--on-navy);
+}
+/* A soft gold light in the top corner. */
+.signin-hero::after {
+    content: "";
+    position: absolute;
+    right: -160px;
+    top: -160px;
+    width: 520px;
+    height: 520px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(245, 184, 61, .10), rgba(245, 184, 61, 0) 65%);
+    pointer-events: none;
+}
+.signin-hero-inner {
+    position: relative;
+    z-index: 1;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 26px 48px 116px;
+}
+.signin-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 56px;
+    align-items: center;
+    margin-top: 40px;
+}
+@media (max-width: 1000px) {
+    .signin-hero-grid {grid-template-columns: 1fr;}
+    .signin-preview {display: none;}
+}
+.signin-eyebrow {
+    font: 700 12.5px/1.2 var(--sans);
     letter-spacing: .16em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, .68);
-}}
-.signin-hero h1.signin-title {{
-    font-size: clamp(28px, 3vw, 38px);
-    font-weight: 800;
-    line-height: 1.06;
-    letter-spacing: -.025em;
-    margin: 10px 0 8px;
-    color: #FFFFFF;
-}}
-.signin-hero p.signin-sub {{
-    color: rgba(255, 255, 255, .82);
-    font-size: var(--fs-base);
-    line-height: 1.55;
-    max-width: 58ch;
+    color: var(--gold);
+}
+.signin-hero h1.signin-title {
+    margin: 14px 0 0;
+    padding: 0 !important;
+    font: 600 clamp(38px, 4.4vw, 56px)/1.04 var(--serif);
+    letter-spacing: -.015em;
+    color: var(--on-navy);
+}
+.signin-rule {
+    display: block;
+    width: 56px;
+    height: 3px;
+    margin: 22px 0 18px;
+    border-radius: 2px;
+    background: var(--gold);
+}
+.signin-hero p.signin-sub {
+    max-width: 520px;
     margin: 0;
-}}
-.signin-chips {{
+    font-size: 18.5px;
+    line-height: 1.55;
+    color: var(--on-navy-muted);
+}
+.signin-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 18px;
-}}
-/* Direct children only. The tick inside each chip is a span as well,
-   and without the child combinator it took the chip's own padding and
-   border and drew as a second, smaller pill inside the circle. */
-.signin-chips > span {{
+    gap: 10px;
+    margin-top: 26px;
+}
+/* Direct children only: the tick inside each chip is a span as well. */
+.signin-chips > span {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    font-size: var(--fs-sm);
-    color: rgba(255, 255, 255, .90);
-    background: rgba(255, 255, 255, .12);
-    border: 1px solid rgba(255, 255, 255, .22);
+    gap: 9px;
+    height: 36px;
+    padding: 0 15px 0 10px;
     border-radius: var(--r-pill);
-    padding: 5px 12px 5px 8px;
-}}
-.signin-chips i {{
-    font-style: normal;
-    width: 16px; height: 16px;
+    border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .06);
+    font: 500 14.5px/1 var(--sans);
+    color: var(--on-navy);
+}
+.signin-chips i {
+    width: 19px;
+    height: 19px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, .22);
+    background: var(--gold);
+    color: var(--navy);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 10px;
-}}
-
-.signin-formhead {{padding: 22px 34px 0;}}
-.st-key-signincard .st-key-signinform {{
-    border: none !important;
-    background: transparent !important;
-    padding: 10px 34px 24px !important;
-}}
-.st-key-signincard [data-testid="stExpander"] {{margin: 0 34px 22px;}}
-
-/* Fields read as places to type rather than as gaps in the card. */
-/* :not([role="combobox"]) matters more than it looks. A Streamlit
-   selectbox contains a real text input, four pixels wide, sitting on top
-   of the placeholder so the list can be filtered by typing. Styling it
-   as a field painted a four pixel white box with its own border across
-   the first letter, which is what turned "Select" into "$elect" in both
-   dropdowns. The visible part of a selectbox is the div below, not the
-   input, so the input is left alone. */
-.st-key-signincard input:not([role="combobox"]),
-.st-key-signincard [data-baseweb="select"] > div:first-child {{
-    background: {SURFACE_SOFT} !important;
-    border: 1px solid {LINE_CONTROL} !important;
-    border-radius: var(--r-sm) !important;
-    transition: border-color var(--dur-quick) var(--ease),
-                box-shadow var(--dur-quick) var(--ease),
-                background var(--dur-quick) var(--ease);
-}}
-.st-key-signincard input:not([role="combobox"]):hover,
-.st-key-signincard [data-baseweb="select"] > div:first-child:hover {{
-    border-color: {LINE_STRONG} !important;
-}}
-.st-key-signincard input:not([role="combobox"]):focus,
-.st-key-signincard [data-baseweb="select"] > div:first-child:focus-within {{
-    background: #FFFFFF !important;
-    border-color: {ACCENT} !important;
-    box-shadow: 0 0 0 3px {ACCENT_TINT} !important;
-}}
-.st-key-signincard label p {{
-    font-size: var(--fs-sm) !important;
-    font-weight: 600 !important;
-    color: {INK_BODY} !important;
-}}
-/* Consent is a decision, not another detail, so it sits apart. */
-.st-key-signincard [data-testid="stCheckbox"] {{
-    background: {SURFACE_SOFT};
-    border: 1px solid {LINE};
-    border-radius: var(--r-sm);
-    padding: 11px 13px;
-    margin-top: 4px;
-}}
-.st-key-signincard .st-key-signin_continue button {{
-    border-radius: var(--r-sm) !important;
-    font-weight: 600 !important;
-    font-size: var(--fs-base) !important;
-    padding: 11px 0 !important;
+    font-style: normal;
+}
+.signin-chips i .mi {font-size: 14px; font-weight: 700;}
+/* What the system does, shown rather than told: a question, the frame it
+   was answered from, and where to play it. Not a control. */
+.signin-preview {
+    padding: 14px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .6);
+    color: var(--ink-body);
+}
+.pv-q {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 2px 12px;
+    font: 500 14px/1.35 var(--sans);
+    color: var(--ink);
+}
+.pv-q .user-avatar {width: 28px; height: 28px; flex: 0 0 28px;}
+.pv-q .user-avatar .mi {font-size: 16px;}
+.pv-frame {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    aspect-ratio: 16 / 9;
+    background: #000000;
+}
+.pv-frame img {display: block; width: 100%; height: 100%; object-fit: cover;}
+.pv-frame .frame-rank {width: 24px; height: 24px; line-height: 24px; font-size: 12px;}
+.pv-frame .frame-stamp {height: 24px; line-height: 24px; font-size: 12.5px;}
+.pv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     margin-top: 12px;
-}}
+}
+.pv-play {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 13.5px/1 var(--sans);
+    color: var(--navy);
+}
+.pv-tri {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: var(--navy);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.pv-tri .mi {font-size: 15px;}
 
-.signin-form {{padding: 34px 32px 26px;}}
-.signin-form-title {{
-    font-size: var(--fs-lg);
-    font-weight: 700;
-    color: {INK};
-    letter-spacing: -.015em;
-    margin: 0 0 4px;
-}}
-.signin-form-note {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    margin: 0 0 4px;
-}}
-
-/* ═══ Privacy block on sign in ══════════════════════════════ */
-/* The same soft tile as the consent box under it, so the two read as
-   one thing: here is what is collected, here is where you agree. */
-.privacy-box {{
-    background: {SURFACE_SOFT};
-    border: 1px solid {LINE};
-    border-radius: var(--r-sm);
-    padding: 12px 14px 6px;
-    margin-top: 10px;
-}}
-.privacy-title {{
-    font-size: var(--fs-sm);
-    font-weight: 700;
-    color: {INK};
-    margin-bottom: 6px;
-}}
-.privacy-box ul {{margin: 0; padding-left: 18px;}}
-.privacy-box li {{
-    font-size: var(--fs-sm);
-    color: {INK_BODY};
-    line-height: 1.5;
-    margin-bottom: 5px;
-}}
-/* The policy opens from a link, not a button: a third button on the
-   card would compete with Continue. */
-.st-key-signincard .st-key-privacy_link button {{
-    padding: 2px 0 !important;
-    min-height: 0 !important;
-    font-size: var(--fs-sm) !important;
-    font-weight: 600 !important;
-    color: {ACCENT} !important;
-    background: transparent !important;
-    border: 0 !important;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}}
-.st-key-signincard .st-key-privacy_link {{margin: 2px 0 4px;}}
-
-/* ═══ Closing questionnaire and goodbye ═════════════════════ */
-.closing-legend {{
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: {ACCENT};
-    margin: 6px 0 10px;
-}}
-/* The closing page is read by someone tired at the end of a session, so
-   its text is set at body size and up rather than as small captions. */
-.closing-part {{
-    font-size: 18px;
-    font-weight: 700;
-    color: {INK};
-    margin: 8px 0 4px;
-}}
-.closing-instr {{
-    font-size: var(--fs-base);
-    color: {INK_BODY};
-    margin: 0 0 18px;
-}}
-/* A block of word pairs, held to a width at which the seven circles sit
-   close together. On a wide screen they had spread about 85 pixels
-   apart, and a row no longer read as one scale. */
-[class*="st-key-ueqblock_"] {{
-    max-width: 640px;
-}}
-/* Sub-heading for the two blocks of word pairs in part 2: a small accent
-   label with a rule under it, so the switch between blocks is seen. */
-.closing-sub {{
-    font-size: var(--fs-sm);
-    font-weight: 700;
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    color: {ACCENT};
-    border-bottom: 1px solid {LINE};
-    padding-bottom: 4px;
-    margin: 4px 0 8px;
-}}
-.closing-q {{
-    font-size: 16px;
-    font-weight: 600;
-    color: {INK};
-    line-height: 1.4;
-    margin: 6px 0 2px;
-}}
-.closing-hint {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
+/* The card that overlaps the hero. */
+[data-testid="stHorizontalBlock"]:has(.st-key-signincard) {
+    position: relative;
+    z-index: 2;
+    margin-top: -76px;
+}
+.st-key-signincard {
+    max-width: 900px;
+    margin: 0 auto 52px;
+    padding: 34px 40px 22px !important;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--e-2);
+}
+.signin-form-title {
     margin: 0 0 6px;
-}}
-/* An agreement row is five points on a line. The line fills from the
-   first point to the chosen one, so a row reads as a position on a
-   scale rather than five separate buttons, and the chosen point swells
-   for a beat so the click is seen to land. Fill widths are arithmetic
-   on the fixed point width and gap, which is why both are pinned. */
+    font: 600 29px/1.2 var(--serif);
+    color: var(--ink);
+}
+.signin-form-note {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.5;
+    color: var(--ink-muted);
+}
+.st-key-signincard .st-key-signinform {
+    gap: 14px;
+    margin-top: 8px;
+}
+.st-key-signincard label p {
+    font-size: 14.5px !important;
+    font-weight: 600 !important;
+    color: var(--ink) !important;
+}
+.st-key-signincard [data-baseweb="select"] > div:first-child,
+.st-key-signincard [data-testid="stNumberInputContainer"] {
+    min-height: 46px;
+}
+.st-key-signincard [data-testid="stCheckbox"],
+.st-key-signincard [data-testid="stElementContainer"]:has([data-testid="stCheckbox"]) {
+    width: 100% !important;
+}
+/* What is collected, stated before the box that agrees to it. */
+.privacy-box {
+    margin-top: 10px;
+    padding: 18px 22px 12px;
+    border-radius: var(--r-md);
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+}
+.privacy-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 10px;
+    font: 600 15.5px/1.3 var(--sans);
+    color: var(--ink);
+}
+.privacy-title .mi {color: var(--accent); font-size: 20px;}
+.privacy-box ul {list-style: none; margin: 0; padding: 0;}
+.privacy-box li {
+    position: relative;
+    margin: 0 0 7px;
+    padding-left: 16px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink-body);
+}
+.privacy-box li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 8px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.st-key-signincard .st-key-privacy_link {margin: -4px 0 0;}
+/* Consent is a decision, not another detail, so it sits apart. */
+.st-key-signincard [data-testid="stCheckbox"] {
+    padding: 14px 16px;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    border: 1px solid var(--line-mid);
+}
+.st-key-signincard [data-testid="stCheckbox"] label p {
+    font-weight: 500 !important;
+}
+.st-key-signincard .st-key-signin_continue button {
+    min-height: 48px;
+    font-size: 16px !important;
+}
+/* The facilitator's corner at the foot of the card, quiet. */
+.st-key-signincard [data-testid="stExpander"] details {
+    border: 0 !important;
+    border-top: 1px solid var(--line) !important;
+    border-radius: 0 !important;
+    background: transparent;
+}
+.st-key-signincard [data-testid="stExpander"] summary {
+    padding-left: 0;
+    min-height: 44px;
+}
+.st-key-signincard [data-testid="stExpander"] summary p {
+    font-size: 14px;
+    color: var(--ink-muted);
+}
+
+/* ═══ Questionnaire pages ═══════════════════════════════════ */
+/* Background questions, the closing questionnaire and the last page: a
+   centred heading, then the questions on white cards. */
+.intake-head {
+    max-width: 640px;
+    margin: 30px auto 24px;
+    text-align: center;
+}
+.intake-step {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 12px;
+    border-radius: var(--r-pill);
+    background: var(--gold-soft);
+    border: 1px solid var(--gold-line);
+    color: var(--gold-ink);
+    font: 700 11.5px/1 var(--sans);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+.intake-head h2 {
+    margin: 14px 0 0 !important;
+    padding: 0 !important;
+    font: 600 clamp(30px, 3vw, 38px)/1.15 var(--serif);
+    letter-spacing: -.01em;
+    color: var(--ink);
+}
+.intake-head p {
+    max-width: 580px;
+    margin: 10px auto 0;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--ink-muted);
+}
+/* A form is a card; on the closing page each part is a card of its own
+   inside a form that draws nothing itself. */
+[data-testid="stForm"],
+[class*="st-key-qcard_"] {
+    padding: 26px 32px 30px !important;
+    background: var(--surface);
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r-lg) !important;
+    box-shadow: var(--e-1);
+}
+[data-testid="stForm"]:has([class*="st-key-qcard_"]),
+div[role="dialog"] [data-testid="stForm"] {
+    padding: 0 !important;
+    background: transparent;
+    border: 0 !important;
+    box-shadow: none;
+}
+[class*="st-key-qcard_"] + [class*="st-key-qcard_"],
+[data-testid="stLayoutWrapper"]:has([class*="st-key-qcard_"]) + [data-testid="stLayoutWrapper"] {
+    margin-top: 8px;
+}
+/* One question per block, divided by a hairline. */
+[class*="st-key-qblock_"] {gap: 10px !important;}
+[class*="st-key-qblock_"] + [class*="st-key-qblock_"],
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-qblock_"]) + [data-testid="stLayoutWrapper"]:has(> [class*="st-key-qblock_"]) {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+}
+[class*="st-key-qblock_"] [data-testid="stCaptionContainer"] {
+    font-size: 13.5px;
+}
+/* An open question carries its own label, so "(optional)" can be set
+   quieter than the question. The widget keeps the full label, hidden,
+   for a screen reader, and the database keeps it as asked. */
+.q-label {
+    font: 600 15px/1.4 var(--sans);
+    color: var(--ink);
+}
+.q-optional {font-weight: 400; color: var(--ink-muted);}
+/* The heading of a part: a gold number, then "Part 1 of 3" in small
+   capitals over the part's name. */
+.closing-part {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.part-num {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: var(--navy);
+    font: 700 16px/36px var(--sans);
+    text-align: center;
+}
+.part-kicker {
+    font: 700 11.5px/1.2 var(--sans);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+}
+h3.part-title {
+    margin: 2px 0 0 !important;
+    padding: 0 !important;
+    font: 600 22px/1.2 var(--serif);
+    color: var(--ink);
+}
+/* The instruction of a part, on the soft inset so it is read first. */
+.closing-instr {
+    margin: 14px 0 6px;
+    padding: 12px 14px;
+    border-radius: var(--r-ctl);
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--ink-body);
+}
+.closing-instr b {color: var(--ink);}
+.closing-sub {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0 4px;
+    font: 700 12px/1 var(--sans);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+.closing-sub::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+}
+.closing-q {
+    margin: 6px 0 2px;
+    font: 600 16px/1.4 var(--sans);
+    color: var(--ink);
+}
+.closing-q.sep {
+    margin-top: 10px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+.closing-hint {
+    margin: 0 0 6px;
+    font-size: 14px;
+    color: var(--ink-muted);
+}
+.closing-hint b {color: var(--ink);}
+
 /* UEQ-S: seven equal circles between two opposite words. No numbers are
-   shown, because a number on each point turns a semantic differential into
-   a rating scale. The number stays in the markup, clipped out of sight, so
-   a screen reader still reads it. One line always: the seven points are
-   the scale, and a wrapped row would split it. */
-[class*="st-key-ueq_"] div[role="radiogroup"] {{
+   shown, because a number on each point turns a semantic differential
+   into a rating scale. The number stays in the markup, clipped out of
+   sight, so a screen reader still reads it. One line always: the seven
+   points are the scale, and a wrapped row would split it. */
+[class*="st-key-ueqblock_"] {gap: 2px !important;}
+[class*="st-key-ueqblock_"] [data-testid="stHorizontalBlock"] {
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: var(--r-ctl);
+}
+/* Every other row on the soft inset, so the eye can follow a pair from
+   word to word. Each row sits in a wrapper of its own, so the count is
+   taken on the wrappers. */
+[class*="st-key-ueqblock_"] > [data-testid="stLayoutWrapper"]:nth-child(odd) > [data-testid="stHorizontalBlock"] {
+    background: var(--surface-soft);
+}
+[class*="st-key-ueq_"] div[role="radiogroup"] {
     flex-wrap: nowrap !important;
     width: 100% !important;
     justify-content: space-between;
     gap: 6px !important;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label {{
+}
+[class*="st-key-ueq_"] div[role="radiogroup"] label {
     position: relative;
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
     padding: 0 !important;
+    border: 1.5px solid var(--line-control) !important;
     border-radius: 50% !important;
     justify-content: center;
-}}
-[class*="st-key-ueq_"] div[role="radiogroup"] label > div:last-child {{
+}
+[class*="st-key-ueq_"] div[role="radiogroup"] label:has(input:checked) {
+    box-shadow: inset 0 0 0 4px var(--surface);
+}
+[class*="st-key-ueq_"] div[role="radiogroup"] label > div:last-child {
     position: absolute !important;
     width: 1px !important;
     height: 1px !important;
@@ -2572,19 +3287,27 @@ summary:focus-visible {{
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
     white-space: nowrap;
-}}
+}
+.ueq-pole {
+    font-size: 15px;
+    color: var(--ink-body);
+    line-height: 1.25;
+}
+.ueq-left {text-align: right;}
+.ueq-right {text-align: left;}
+
 /* NASA-TLX as a line to click: the official 21 points, 0 to 100 in steps
    of 5, drawn as one line with a small tick at each point and nothing
    chosen. A click places a round marker on the nearest point and fills
    the line up to it; another click moves it. Underneath it is the same
    radio as before, each option an equal slice of the line, so the stored
-   value and the required check do not change. The middle tick is taller,
-   as the paper form marks its midpoint, and the value stays in the markup
-   for screen readers. Each slice draws its own piece of the line, grey or
-   filled, so the two can never sit at different heights; the first and
-   last slices draw only their inner half, so the line runs from the first
-   point to the last. */
-[class*="st-key-tlx_"] div[role="radiogroup"] {{
+   value and the required check do not change. The middle tick is taller
+   and navy, as the paper form marks its midpoint, and the value stays in
+   the markup for screen readers. Each slice draws its own piece of the
+   line, grey or filled, so the two can never sit at different heights;
+   the first and last slices draw only their inner half, so the line runs
+   from the first point to the last. */
+[class*="st-key-tlx_"] div[role="radiogroup"] {
     position: relative;
     flex-wrap: nowrap !important;
     gap: 0 !important;
@@ -2595,28 +3318,29 @@ summary:focus-visible {{
        up or down swipe still scrolls the page on a touch screen. */
     touch-action: pan-y;
     user-select: none;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label {{
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label {
     position: relative;
     flex: 1 1 0;
     min-width: 0;
     height: 38px;
+    min-height: 0;
     padding: 0 !important;
     border: none !important;
     border-radius: 0 !important;
-    background: linear-gradient({LINE}, {LINE}) center / 100% 4px
+    background: linear-gradient(var(--line-control), var(--line-control)) center / 100% 2px
                 no-repeat !important;
     justify-content: center;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child {{
-    background: linear-gradient({LINE}, {LINE}) right center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child {
+    background: linear-gradient(var(--line-control), var(--line-control)) right center / 50% 2px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child {{
-    background: linear-gradient({LINE}, {LINE}) left center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child {
+    background: linear-gradient(var(--line-control), var(--line-control)) left center / 50% 2px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label::before {{
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label::before {
     content: "";
     position: absolute;
     left: 50%;
@@ -2625,48 +3349,54 @@ summary:focus-visible {{
     height: 12px;
     margin: -6px 0 0 -1px;
     border-radius: 1px;
-    background: {LINE_CONTROL};
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:nth-child(11)::before {{
-    height: 20px;
-    margin-top: -10px;
-}}
+    background: var(--line-control);
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child::before,
+[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child::before {
+    height: 18px;
+    margin-top: -9px;
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:nth-child(11)::before {
+    height: 22px;
+    margin-top: -11px;
+    background: var(--navy);
+}
 /* The line fills from the start to the choice: whole slices before it,
    half of the first slice and half of the chosen one. */
-[class*="st-key-tlx_"] div[role="radiogroup"] label:has(~ label input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) center / 100% 4px
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(~ label input:checked) {
+    background: linear-gradient(var(--navy), var(--navy)) center / 100% 4px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(~ label input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) right center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(~ label input:checked) {
+    background: linear-gradient(var(--navy), var(--navy)) right center / 50% 4px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked) {
+    background: linear-gradient(var(--navy), var(--navy)) left center / 50% 4px
                 no-repeat,
-                linear-gradient({LINE}, {LINE}) right center / 50% 4px
+                linear-gradient(var(--line-control), var(--line-control)) right center / 50% 2px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(input:checked) {{
-    background: linear-gradient({LINE}, {LINE}) right center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:first-child:has(input:checked) {
+    background: linear-gradient(var(--line-control), var(--line-control)) right center / 50% 2px
                 no-repeat !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child:has(input:checked) {{
-    background: linear-gradient({ACCENT}, {ACCENT}) left center / 50% 4px
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:last-child:has(input:checked) {
+    background: linear-gradient(var(--navy), var(--navy)) left center / 50% 4px
                 no-repeat !important;
-}}
+}
 /* A click focuses the point, and the general keyboard ring would draw a
    box round one slice of the line. The ring goes on the marker instead,
    and only for the keyboard. */
-[class*="st-key-tlx_"] div[role="radiogroup"] label:focus-within {{
+[class*="st-key-tlx_"] div[role="radiogroup"] label:focus-within {
     outline: none !important;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:focus-visible)::after {{
-    box-shadow: 0 0 0 1px {ACCENT}, 0 0 0 4px {ACCENT_LINE};
-}}
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:focus-visible)::after {
+    box-shadow: 0 0 0 1px var(--navy), 0 0 0 4px var(--accent-line);
+}
 /* The marker, hidden until its point is chosen. Before anything is
    chosen, a pale one shows where a click would land. */
-[class*="st-key-tlx_"] div[role="radiogroup"] label::after {{
+[class*="st-key-tlx_"] div[role="radiogroup"] label::after {
     content: "";
     position: absolute;
     left: 50%;
@@ -2676,21 +3406,24 @@ summary:focus-visible {{
     height: 22px;
     margin: -11px 0 0 -11px;
     border-radius: 50%;
-    background: {ACCENT};
-    border: 3px solid #FFFFFF;
-    box-shadow: 0 0 0 1px {ACCENT};
+    background: var(--navy);
+    border: 3px solid var(--surface);
+    box-shadow: 0 0 0 1px var(--navy);
     transform: scale(0);
     transition: transform var(--dur-quick) var(--ease);
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked)::after {{
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:has(input:checked)::after {
     transform: scale(1);
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label:hover:not(:has(input:checked))::after {{
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:hover:not(:has(input:checked))::after {
     transform: scale(.7);
-    background: {ACCENT_LINE};
+    background: var(--accent-line);
     box-shadow: none;
-}}
-[class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child {{
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label:hover {
+    background-color: transparent !important;
+}
+[class*="st-key-tlx_"] div[role="radiogroup"] label > div:last-child {
     position: absolute !important;
     width: 1px !important;
     height: 1px !important;
@@ -2698,302 +3431,165 @@ summary:focus-visible {{
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
     white-space: nowrap;
-}}
-.tlx-ends {{
+}
+.tlx-ends {
     display: flex;
     justify-content: space-between;
     width: 100%;
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    margin: -10px 0 20px;
-}}
-.ueq-pole {{
-    font-size: var(--fs-base);
-    color: {INK_BODY};
-    line-height: 1.25;
-}}
-.ueq-left {{ text-align: right; }}
-.ueq-right {{ text-align: left; }}
-[class*="st-key-likert_"] div[role="radiogroup"] {{
-    position: relative;
-    z-index: 0;
-    gap: 14px !important;
-    padding: 4px 0;
-    flex-wrap: nowrap !important;  /* the fill widths below assume one line */
-    /* As wide as its five points and no wider. Left to fill the widget,
-       the row took the width of its question, and the track drawn across
-       it ran on past the fifth point to a different length on every row. */
-    width: max-content !important;
-}}
-[class*="st-key-likert_"] div[role="radiogroup"]::before {{
-    content: "";
-    position: absolute;
-    left: 20px; right: 20px; top: 50%;
-    height: 2px;
-    background: {LINE};
-    transform: translateY(-50%);
-    z-index: -2;
-}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label {{
-    position: relative;
-    min-width: 40px !important;
-    width: 40px;
-    justify-content: center;
-    padding: 4px 0 !important;
-}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked) {{
-    animation: likertPick var(--dur-base) var(--ease);
-}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:has(input:checked)::before {{
-    content: "";
-    position: absolute;
-    right: 50%; top: 50%;
-    height: 3px;
-    background: {ACCENT};
-    transform: translateY(-50%);
-    transform-origin: right center;
-    z-index: -1;
-    animation: likertFill var(--dur-slow) var(--ease) both;
-}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(2):has(input:checked)::before {{width: 54px;}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(3):has(input:checked)::before {{width: 108px;}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(4):has(input:checked)::before {{width: 162px;}}
-[class*="st-key-likert_"] div[role="radiogroup"] > label:nth-child(5):has(input:checked)::before {{width: 216px;}}
-/* The four answer ratings take the same swell as the questionnaire
-   rows, so a click is seen to land the same way in both places. */
-[class*="st-key-rate_"] div[role="radiogroup"] label:has(input:checked) {{
-    animation: likertPick var(--dur-base) var(--ease);
-}}
-@keyframes likertFill {{
-    from {{transform: translateY(-50%) scaleX(0);}}
-    to   {{transform: translateY(-50%) scaleX(1);}}
-}}
-@keyframes likertPick {{
-    0%   {{transform: scale(1);}}
-    50%  {{transform: scale(1.14);}}
-    100% {{transform: scale(1);}}
-}}
-.likert-ends {{
+    margin: -10px 0 4px;
+    font-size: 13px;
+    color: var(--ink-muted);
+}
+/* The two ends of an agreement scale, under it and as wide as it. */
+.likert-ends {
     display: flex;
     justify-content: space-between;
-    max-width: 256px;
-    font-size: var(--fs-xs);
-    color: {INK_MUTED};
-    margin: 0 0 8px;
-}}
-.thanks-body {{
-    font-size: var(--fs-base);
-    color: {INK_BODY};
+    width: 316px;
+    max-width: 100%;
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+}
+.thanks-body {
     margin: 0 0 14px;
-}}
-/* The category a feedback window is about, named above its questions in
-   the same pill the intake steps use. */
-.catfb-chip {{
+    font-size: var(--fs-base);
+    line-height: 1.55;
+    color: var(--ink-body);
+}
+
+/* ─── The window after a category ──────────────────────────── */
+.catfb-chip {margin-bottom: 12px;}
+/* The line that says what the window is for, set apart from the
+   questions under it so it is read first rather than skimmed past. */
+.catfb-lead {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 0 0 6px;
+    padding: 12px 14px;
+    border-radius: var(--r-ctl);
+    background: var(--accent-tint);
+    border-left: 3px solid var(--accent);
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: #1F3B63;
+}
+.catfb-lead .mi {color: var(--accent); font-size: 18px; margin-top: 1px;}
+.catfb-lead b {color: #0F2A50; font-weight: 700;}
+
+/* ─── Dialogs ──────────────────────────────────────────────── */
+/* White, rounded, lifted well off the dimmed page. Streamlit paints a
+   dialog in the page colour, which on this palette is a grey card. */
+div[role="dialog"] {
+    background: var(--surface) !important;
+    border-radius: 18px !important;
+    box-shadow: 0 34px 80px -24px rgba(0, 0, 0, .55) !important;
+}
+/* The title is the dialog's first block, set inline by Streamlit. */
+div[role="dialog"] > div:first-child,
+div[role="dialog"] > div:first-child p {
+    font-family: var(--serif) !important;
+    font-size: 26px !important;
+    font-weight: 600 !important;
+    line-height: 1.25 !important;
+    color: var(--ink) !important;
+}
+
+/* ─── Thank you ────────────────────────────────────────────── */
+.done-card {
+    margin: 56px 0 22px;
+    padding: 46px 48px 42px;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--e-2);
+}
+.done-mark {
+    width: 62px;
+    height: 62px;
+    margin: 0 auto;
+    border-radius: 50%;
+    background: var(--success-tint);
+    color: var(--success);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.done-mark .mi {font-size: 32px; font-weight: 700;}
+.done-card h2 {
+    margin: 18px 0 0 !important;
+    padding: 0 !important;
+    font: 600 36px/1.2 var(--serif);
+    color: var(--ink);
+}
+.done-card p {
+    max-width: 450px;
+    margin: 10px auto 0;
+    font-size: 16.5px;
+    line-height: 1.55;
+    color: var(--ink-muted);
+}
+/* The button that resets the app for the next person belongs to the
+   facilitator, so it sits in a dashed strip of its own under the card
+   rather than as the big button of the participant's last page. */
+.st-key-facilstrip {
+    padding: 12px 12px 12px 18px;
+    border: 1px dashed var(--line-control);
+    border-radius: var(--r-md);
+    justify-content: space-between;
+}
+.facil-text {font-size: 13.5px; color: var(--ink-muted);}
+
+/* ─── Sidebar (facilitator) ────────────────────────────────── */
+section[data-testid="stSidebar"] {
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+}
+section[data-testid="stSidebar"] hr {margin: 0.6rem 0;}
+section[data-testid="stSidebar"] h3 {
+    font-family: var(--serif);
+    font-weight: 600;
+    color: var(--ink);
+}
+section[data-testid="stSidebar"] .lab-chip {
+    margin: 3px 0;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .1em;
-    text-transform: uppercase;
-    color: {ACCENT};
-    background: {ACCENT_TINT};
-    border-radius: var(--r-pill);
-    padding: 5px 12px;
-    margin-bottom: 10px;
-}}
-/* The line that says what the window is for, set apart from the questions
-   under it so it is read first rather than skimmed past. */
-.catfb-lead {{
-    font-size: calc(var(--fs-base) + 1px);
-    font-weight: 600;
-    line-height: 1.5;
-    color: {INK};
-    background: {ACCENT_TINT};
-    border-left: 4px solid {ACCENT};
-    border-radius: 6px;
-    padding: 10px 14px;
-    margin: 0 0 16px;
-}}
-.catfb-lead b {{
-    color: {ACCENT_DARK};
-    font-weight: 800;
-}}
-.done-card {{
-    text-align: center;
-    background: #FFFFFF;
-    border: 1px solid {LINE};
-    border-radius: var(--r-md);
-    box-shadow: var(--e-3);
-    padding: 40px 34px 30px;
-    margin: 40px 0 16px;
-}}
-.done-mark {{
-    width: 52px; height: 52px;
-    margin: 0 auto 14px;
-    border-radius: 50%;
-    background: {SUCCESS_TINT};
-    color: {SUCCESS};
-    font-size: 24px;
-    font-weight: 800;
-    display: flex; align-items: center; justify-content: center;
-}}
-.done-card h2 {{
-    font-size: clamp(24px, 3vw, 30px);
-    font-weight: 800;
-    letter-spacing: -.025em;
-    color: {INK};
-    margin: 0 0 8px;
-}}
-.done-card p {{
-    color: {INK_MUTED};
-    font-size: var(--fs-base);
-    line-height: 1.55;
-    max-width: 46ch;
-    margin: 0 auto;
-}}
+    gap: 5px;
+}
 
-/* ═══ Centred page heading ══════════════════════════════════ */
-/* ═══ Intake heading ════════════════════════════════════════ */
-/* Used by the background questions, the one intake step that is not
-   inside the sign in tile. */
-.intake-head {{
-    text-align: center;
-    max-width: 620px;
-    margin: 26px auto 20px;
-}}
-.intake-step {{
-    display: inline-block;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .14em;
-    text-transform: uppercase;
-    color: {ACCENT};
-    background: {ACCENT_TINT};
-    border-radius: var(--r-pill);
-    padding: 5px 13px;
-    margin-bottom: 12px;
-}}
-.intake-head h2 {{
-    font-size: clamp(24px, 3vw, 32px);
-    font-weight: 800;
-    letter-spacing: -.025em;
-    color: {INK};
-    margin: 0 0 8px;
-}}
-.intake-head p {{
-    color: {INK_MUTED};
-    font-size: var(--fs-base);
-    line-height: 1.55;
-    margin: 0 auto;
-    max-width: 52ch;
-}}
+/* Keyboard focus. The study may put someone in front of this who tabs
+   rather than clicks, and Streamlit's default ring is easy to lose. */
+button:focus-visible,
+[role="radiogroup"] label:has(input:focus-visible),
+input:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 2px !important;
+}
+/* Inside a joined scale the ring is drawn inside the cell, or the box
+   around the scale would clip it. */
+[class*="st-key-rate_"] [role="radiogroup"] label:has(input:focus-visible),
+[class*="st-key-likert_"] [role="radiogroup"] label:has(input:focus-visible) {
+    outline-offset: -3px !important;
+}
 
-/* ═══ Section header ════════════════════════════════════════ */
-/* A working header, not a second hero. The page had two centred H1s
-   stacked with the same sentence under each, so the title of the app
-   and the title of the step were competing for the same job. The app
-   is named once, at the top. Everything below is a step, and a step
-   announces itself quietly on one line. */
-.section-head {{
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-    padding-bottom: 12px;
-    margin: 4px 0 16px;
-    border-bottom: 1px solid {LINE};
-}}
-.section-lead {{display: flex; align-items: flex-start; gap: 12px;}}
-.section-lead .section-step {{margin-top: 3px;}}
-.section-step {{
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    letter-spacing: .13em;
-    text-transform: uppercase;
-    color: {ACCENT};
-    background: {ACCENT_TINT};
-    border-radius: var(--r-pill);
-    padding: 4px 11px;
-    white-space: nowrap;
-}}
-.section-head h2 {{
-    font-size: var(--fs-lg);
-    font-weight: 700;
-    letter-spacing: -.018em;
-    color: {INK};
-    margin: 0;
-}}
-.section-meta {{
-    font-size: var(--fs-sm);
-    color: {INK_MUTED};
-    white-space: nowrap;
-}}
-/* One or two sentences saying what to do next. A step label names where
-   you are; it does not tell a participant who has never seen the system
-   what is expected of them. */
-.section-guide {{
-    font-size: var(--fs-sm);
-    line-height: 1.45;
-    color: {INK_MUTED};
-    margin: 4px 0 0;
-    white-space: nowrap;
-}}
-@media (max-width: 820px) {{
-    .section-guide {{white-space: normal;}}
-}}
-
-/* The session view's top, kept short so the video and the question box
-   fit on one screen. The category buttons stay on one row: smaller, and
-   if a narrow window cannot hold all eight, the row scrolls sideways
-   rather than growing a second line. The step heading is one line. */
-.st-key-catbar {{
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
-    margin-bottom: 4px;
-}}
-.st-key-catbar {{
-    gap: 6px !important;
-}}
-.st-key-catbar .stButton > button {{
-    min-height: 30px !important;
-    padding: 2px 9px !important;
-    white-space: nowrap;
-}}
-.st-key-catbar .stButton > button p {{
-    font-size: 12.5px !important;
-    white-space: nowrap;
-}}
-.section-head.slim {{
-    padding-bottom: 8px;
-    margin: 2px 0 10px;
-}}
-.section-head.slim .section-lead {{align-items: center;}}
-.section-head.slim .section-lead > div {{
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    column-gap: 12px;
-}}
-.section-head.slim .section-lead .section-step {{margin-top: 0;}}
-.section-head.slim h2 {{font-size: 18px;}}
-.section-head.slim .section-guide {{margin: 0;}}
-
-/* Centre the category filter under the centred heading.
-   Keyed off the widget's own key rather than a wrapper div, because a div
-   emitted with st.markdown is closed before the next widget renders and so
-   never becomes its ancestor. Streamlit stamps .st-key-<key> on the
-   element container, which does. */
-.st-key-cat_filter div[role="radiogroup"] {{
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 4px;
-}}
-</style>
+/* One switch for all of it: a person who has asked their operating
+   system for less movement gets none of it, and every state change
+   still happens, in a millisecond. */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+    }
+}
 """
+
+
+def _build_css() -> str:
+    return "<style>\n" + _css_tokens() + _CSS + "</style>\n"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -3190,6 +3786,18 @@ def _study_intake_header(step: str, caption: str,
     )
 
 
+def _part_head(number: int, title: str, of: int = 3) -> str:
+    """The heading of one part of the closing questionnaire, as HTML.
+
+    The same words as before ("Part 1 of 3", then the part's name), set
+    as a gold number with the count in small capitals over the name.
+    """
+    return (f'<div class="closing-part"><span class="part-num" '
+            f'aria-hidden="true">{number}</span><div>'
+            f'<div class="part-kicker">Part {number} of {of}</div>'
+            f'<h3 class="part-title">{title}</h3></div></div>')
+
+
 PRIVACY_POLICY_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "docs", "privacy_policy.md")
 
@@ -3333,33 +3941,95 @@ def _thanks_dialog():
 PARTICIPANT_CODES = [f"P{n:02d}" for n in range(1, 22)]
 
 
+# The example on the sign in hero: one suggested question of a corpus video
+# and the frame it is answered from, so the first screen shows what the
+# system does instead of only saying it. Decoration, not a control.
+HERO_EXAMPLE_VIDEO = "10_skills_that_make_you_a_good_player"
+HERO_EXAMPLE_QUESTION = ("Why should you cut across a defender after you "
+                         "get past them?")
+HERO_EXAMPLE_AT = "0:01:06"   # timestamp_str of the frame in frame_metadata
+
+
+@st.cache_data(show_spinner=False)
+def _hero_example_frame():
+    """(JPEG bytes, seconds) of the hero's example frame, or None.
+
+    Found through the catalogue rather than a fixed path, so the hero
+    simply goes without its picture on a machine where the corpus lives
+    somewhere else or the video is not there.
+    """
+    try:
+        for group in scan_demo_videos().values():
+            for video in group:
+                if Path(video["path"]).name != HERO_EXAMPLE_VIDEO:
+                    continue
+                with open(Path(video["path"]) / "frame_metadata.json",
+                          encoding="utf-8") as fh:
+                    frames = json.load(fh)
+                hit = next((f for f in frames
+                            if f.get("timestamp_str") == HERO_EXAMPLE_AT),
+                           None)
+                if hit:
+                    shot = _frame_jpeg(hit["file_path"], (), 720)
+                    if shot:
+                        return shot, float(hit.get("timestamp_sec", 0.0))
+    except Exception:
+        pass
+    return None
+
+
+def _signin_hero_html() -> str:
+    """The navy band across the top of the sign in page."""
+    example = _hero_example_frame()
+    preview = ""
+    if example:
+        shot, at = example
+        src = "data:image/jpeg;base64," + base64.b64encode(shot).decode()
+        preview = (
+            f'<div class="signin-preview" aria-hidden="true">'
+            f'<div class="pv-q"><span class="user-avatar">{_icon("person")}'
+            f'</span>{html.escape(HERO_EXAMPLE_QUESTION)}</div>'
+            f'<div class="pv-frame"><img src="{src}" alt="">'
+            f'<span class="frame-rank">1</span>'
+            f'<span class="frame-stamp">{_fmt_ts(at)}</span></div>'
+            f'<div class="pv-row"><span class="found-chip">{_icon("check")}'
+            f'Found in the video</span><span class="pv-play">'
+            f'<span class="pv-tri">{_icon("play_arrow")}</span>'
+            f'Play from {_fmt_ts(at)}</span></div></div>')
+    check = f'<i>{_icon("check")}</i>'
+    return (
+        f'<div class="signin-hero"><div class="signin-hero-inner">'
+        f'<span class="lab-mark">MRAG<span class="lab-dot">.</span></span>'
+        f'<div class="signin-hero-grid"><div>'
+        f'<div class="signin-eyebrow">Master&#39;s thesis · University of '
+        f'Bremen</div>'
+        f'<h1 class="signin-title">{APP_TITLE_HTML}</h1>'
+        f'<span class="signin-rule"></span>'
+        f'<p class="signin-sub">Ask a video a question in your own words. '
+        f'Get an answer back with the exact moments it came from.</p>'
+        f'<div class="signin-chips">'
+        f'<span>{check}Frames are cited</span>'
+        f'<span>{check}Jump to any moment</span>'
+        f'<span>{check}Says when it cannot answer</span>'
+        f'</div></div>{preview}</div></div></div>'
+    )
+
+
 def _render_login_page():
     """Collect who is doing this session, before anything else happens.
 
-    One tile rather than two columns. A split panel has to keep both
-    halves the same height, and Streamlit's wrappers swallow a stubborn
-    fourteen pixels between a column and the div inside it, so the two
-    sides never quite met. Stacking the brand over the form makes that
-    impossible to get wrong, because there is only one container.
+    A navy hero across the window names the system and shows an example,
+    and the sign in card overlaps its lower edge. The card is one
+    container: a split panel has to keep both halves the same height, and
+    Streamlit's wrappers swallow a stubborn fourteen pixels between a
+    column and the div inside it, so the two sides never quite met.
     """
-    _, mid, _ = st.columns([1, 3.2, 1])
+    st.markdown(_signin_hero_html(), unsafe_allow_html=True)
+    _, mid, _ = st.columns([1, 2.6, 1])
     with mid:
         with st.container(key="signincard"):
             st.markdown(
-                f"""
-                <div class="signin-hero">
-                  <div class="signin-eyebrow">Master's thesis · University of Bremen</div>
-                  <h1 class="signin-title">{APP_TITLE_HTML}</h1>
-                  <p class="signin-sub">
-                    Ask a video a question in your own words. Get an answer
-                    back with the exact moments it came from.
-                  </p>
-                  <div class="signin-chips">
-                    <span><i>{_icon("check")}</i> Frames are cited</span>
-                    <span><i>{_icon("check")}</i> Jump to any moment</span>
-                    <span><i>{_icon("check")}</i> Says when it cannot answer</span>
-                  </div>
-                </div>
+                """
                 <div class="signin-formhead">
                   <div class="signin-form-title">Sign in to begin</div>
                   <p class="signin-form-note">
@@ -3452,9 +4122,10 @@ def _render_login_page():
                 # "recorded". The full policy is a page of its own,
                 # opened in a dialog so the sign in card stays short.
                 st.markdown(
-                    """
+                    f"""
                     <div class="privacy-box">
-                      <div class="privacy-title">Data security and privacy</div>
+                      <div class="privacy-title">{_icon("verified_user")}
+                        Data security and privacy</div>
                       <ul>
                         <li><b>Recorded:</b> your participant code, your
                           age and gender if you give them, your
@@ -3482,7 +4153,8 @@ def _render_login_page():
                     """,
                     unsafe_allow_html=True,
                 )
-                if st.button("Read the full privacy policy", type="tertiary",
+                if st.button("Read the full privacy policy "
+                             ":material/arrow_forward:", type="tertiary",
                              key="privacy_link"):
                     _privacy_dialog()
                 consent = st.checkbox(
@@ -3585,31 +4257,46 @@ def _ask_items(items, prefix, horizontal=False):
     for key, question, options, hint, kind in items:
         likert = horizontal and kind == "one" and options == AGREE_SCALE
         widget_key = f"likert_{prefix}_{key}" if likert else f"{prefix}_{key}"
-        if kind == "many":
-            chosen = st.pills(question, options, selection_mode="multi",
-                              key=widget_key)
-            picked[key] = "; ".join(o for o in options if o in (chosen or []))
-        elif kind == "text":
-            picked[key] = (st.text_area(question, key=widget_key,
-                                        height=110, placeholder=hint or None)
-                           or "").strip()
-        else:
-            picked[key] = st.radio(question, options, index=None,
-                                   key=widget_key, captions=None,
-                                   horizontal=horizontal)
-        if likert:
-            st.markdown('<div class="likert-ends"><span>Strongly disagree'
-                        '</span><span>Strongly agree</span></div>',
-                        unsafe_allow_html=True)
-        elif hint and kind != "text":
-            st.caption(hint)
-        st.markdown('<div style="height:2px;"></div>', unsafe_allow_html=True)
+        # One block per question, so the stylesheet can rule a hairline
+        # between them (see .st-key-qblock_).
+        with st.container(key=f"qblock_{prefix}_{key}"):
+            if kind == "many":
+                chosen = st.pills(question, options, selection_mode="multi",
+                                  key=widget_key)
+                picked[key] = "; ".join(o for o in options
+                                        if o in (chosen or []))
+            elif kind == "text":
+                # The label is drawn here so "(optional)" can be set
+                # quieter than the question. The widget keeps the whole
+                # question as its hidden label, for a screen reader, and
+                # the question stored with the answer is unchanged.
+                optional = question.endswith(" (optional)")
+                shown = html.escape(question.removesuffix(" (optional)"))
+                if optional:
+                    shown += ' <span class="q-optional">(optional)</span>'
+                st.markdown(f'<div class="q-label">{shown}</div>',
+                            unsafe_allow_html=True)
+                picked[key] = (st.text_area(question, key=widget_key,
+                                            height=110,
+                                            placeholder=hint or None,
+                                            label_visibility="collapsed")
+                               or "").strip()
+            else:
+                picked[key] = st.radio(question, options, index=None,
+                                       key=widget_key, captions=None,
+                                       horizontal=horizontal)
+            if likert:
+                st.markdown('<div class="likert-ends"><span>Strongly '
+                            'disagree</span><span>Strongly agree</span>'
+                            '</div>', unsafe_allow_html=True)
+            elif hint and kind != "text":
+                st.caption(hint)
     return picked
 
 
 def _render_background_page():
     """Six short questions, then straight into the system."""
-    _render_floating_clock()
+    _render_header()
     _study_intake_header(
         "Step 2 of 2",
         "Six quick questions about what you watch and how. There are no "
@@ -3847,8 +4534,10 @@ def _ask_tlx(items):
     100.
     """
     picked = {}
-    for key, question, hint, low, high in items:
-        st.markdown(f'<div class="closing-q">{question}</div>'
+    for i, (key, question, hint, low, high) in enumerate(items):
+        # A hairline above every question but the first.
+        sep = " sep" if i else ""
+        st.markdown(f'<div class="closing-q{sep}">{question}</div>'
                     f'<div class="closing-hint">{hint}</div>',
                     unsafe_allow_html=True)
         # Stretched, so the line spans the column; sized to its content
@@ -3922,7 +4611,7 @@ def _render_closing_page():
     score cannot be computed from part of its items.
     """
     _install_tlx_drag()
-    _render_floating_clock()
+    _render_header()
     _study_intake_header(
         "Almost done",
         "Sixteen quick questions about the system you just used, then one "
@@ -3932,37 +4621,41 @@ def _render_closing_page():
 
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
-        with st.form("study_closing", clear_on_submit=False):
-            st.markdown('<div class="closing-part">Part 1 of 3 · Finding '
-                        'information with the system</div>'
-                        '<div class="closing-instr">Think about the videos '
-                        'you used today. <b>On every line, left means it '
-                        'went well, right means it was hard.</b> Click or '
-                        'drag on each line to place your answer.</div>',
-                        unsafe_allow_html=True)
-            picked = _ask_tlx(TLX_ITEMS)
-            st.markdown(f'<div class="closing-part">Part 2 of 3 · The '
-                        f'system and its answers</div>'
-                        f'<div class="closing-instr"><b>Here the words show '
-                        f'the direction:</b> for each pair, click the circle '
-                        f'closest to the word that fits better. The middle '
-                        f'circle means neither.</div>'
-                        f'<div class="closing-sub">A · Using the system</div>'
-                        f'<div class="closing-q">{UEQ_INTRO}</div>',
-                        unsafe_allow_html=True)
-            picked.update(_ask_ueq(UEQ_ITEMS))
-            # Two questionnaires share this part, the UEQ-S about the system
-            # as a tool and the trust scale about its answers. Each gets a
-            # sub-heading, because one run of twelve word pairs read as a
-            # single list, and the switch from "the system" to "its
-            # information" went unnoticed.
-            st.markdown(f'<div class="closing-sub" style="margin-top:22px;">'
-                        f"B · The system's answers</div>"
-                        f'<div class="closing-q">{TRUST_INTRO}</div>',
-                        unsafe_allow_html=True)
-            picked.update(_ask_ueq(TRUST_ITEMS))
-            submitted = st.form_submit_button("Continue", type="primary",
-                                              width="stretch")
+        # One form, so working down the page does not rerun it on every
+        # click, drawn as two cards, one per part.
+        with st.form("study_closing", clear_on_submit=False, border=False):
+            with st.container(key="qcard_closing1"):
+                st.markdown(_part_head(1, "Finding information with the "
+                                          "system")
+                            + '<div class="closing-instr">Think about the '
+                            'videos you used today. <b>On every line, left '
+                            'means it went well, right means it was hard.'
+                            '</b> Click or drag on each line to place your '
+                            'answer.</div>',
+                            unsafe_allow_html=True)
+                picked = _ask_tlx(TLX_ITEMS)
+            with st.container(key="qcard_closing2"):
+                st.markdown(_part_head(2, "The system and its answers")
+                            + f'<div class="closing-instr"><b>Here the words '
+                            f'show the direction:</b> for each pair, click the '
+                            f'circle closest to the word that fits better. The '
+                            f'middle circle means neither.</div>'
+                            f'<div class="closing-sub">A · Using the system'
+                            f'</div><div class="closing-q">{UEQ_INTRO}</div>',
+                            unsafe_allow_html=True)
+                picked.update(_ask_ueq(UEQ_ITEMS))
+                # Two questionnaires share this part, the UEQ-S about the
+                # system as a tool and the trust scale about its answers.
+                # Each gets a sub-heading, because one run of twelve word
+                # pairs read as a single list, and the switch from "the
+                # system" to "its information" went unnoticed.
+                st.markdown(f'<div class="closing-sub" style="margin-top:22px;">'
+                            f"B · The system's answers</div>"
+                            f'<div class="closing-q">{TRUST_INTRO}</div>',
+                            unsafe_allow_html=True)
+                picked.update(_ask_ueq(TRUST_ITEMS))
+                submitted = st.form_submit_button("Continue", type="primary",
+                                                  width="stretch")
 
         if submitted:
             # The question and the pair are stored as the question text, so
@@ -4009,7 +4702,7 @@ def _render_final_page():
     a participant who stops after the questionnaire is not counted as
     having finished.
     """
-    _render_floating_clock()
+    _render_header()
     _study_intake_header(
         "Last step",
         "One more question and, if you like, a last comment. Then you are "
@@ -4023,8 +4716,8 @@ def _render_final_page():
             st.warning("Your answers on the previous page could not be "
                        "fully saved. Tell the facilitator before you leave.")
         with st.form("study_final", clear_on_submit=False):
-            st.markdown('<div class="closing-part">Part 3 of 3 · Looking '
-                        'ahead</div>', unsafe_allow_html=True)
+            st.markdown(_part_head(3, "Looking ahead"),
+                        unsafe_allow_html=True)
             picked = _ask_items(FINAL_ITEMS, "final", horizontal=True)
             submitted = st.form_submit_button("Finish", type="primary",
                                               width="stretch")
@@ -4450,9 +5143,9 @@ def _category_feedback_dialog():
             f'You are leaving the <b>{html.escape(cat)}</b> videos. Four '
             f'quick questions about this video category. Please answer them.')
     st.markdown(
-        f'<div class="catfb-chip">{_icon(style["icon"])} '
-        f'{html.escape(cat)}</div>'
-        f'<div class="catfb-lead">{lead}</div>',
+        f'<span class="chip catfb-chip">{_cat_dot(cat)}{html.escape(cat)}'
+        f'</span>'
+        f'<div class="catfb-lead">{_icon("info")}<span>{lead}</span></div>',
         unsafe_allow_html=True,
     )
     with st.form(f"catfb_form_{slug}", clear_on_submit=False, border=False):
@@ -4502,8 +5195,8 @@ def _render_done_page():
     a fresh session id, an empty question box and the login page, without
     the facilitator having to reload the browser and hope.
     """
-    _render_floating_clock(final=True)
-    _, mid, _ = st.columns([1, 2.6, 1])
+    _render_header(final=True)
+    _, mid, _ = st.columns([1, 2.2, 1])
     with mid:
         st.markdown(
             f"""
@@ -4517,10 +5210,16 @@ def _render_done_page():
             """,
             unsafe_allow_html=True,
         )
-        if st.button("Start the next session", type="primary",
-                     width="stretch", key="next_session"):
-            st.session_state.clear()
-            st.rerun()
+        # The reset is the facilitator's, so it sits in a strip of its own
+        # under the participant's last card, not as that card's button.
+        with st.container(horizontal=True, key="facilstrip",
+                          vertical_alignment="center"):
+            st.markdown('<span class="facil-text">For the facilitator</span>',
+                        unsafe_allow_html=True)
+            if st.button("Start the next session", width="content",
+                         key="next_session"):
+                st.session_state.clear()
+                st.rerun()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -4606,59 +5305,39 @@ def _install_session_clock():
     )
 
 
-def _render_floating_clock(final: bool = False):
-    """The clock in the top corner, on the pages without the header band.
+def _render_header(final: bool = False):
+    """The masthead, on every page after sign in.
 
-    The sign in page has none, because the clock starts when it is left.
-    The questions before and after the videos show it ticking, and the
-    Thank you page shows the total, stopped.
-    """
-    clock = _session_clock(final)
-    if not clock:
-        return
-    st.markdown(f'<div class="session-clock-float">{clock}</div>',
-                unsafe_allow_html=True)
-    if not final:
-        _install_session_clock()
-
-
-def _render_header():
-    """The masthead.
+    The portfolio's mark on the left with the name of the system, and on
+    the right how long the session has run, at the supervisor's request,
+    so a participant can pace an hour that has no clock of its own. Time
+    so far, in whole minutes, counted from sign in: not a countdown and
+    not seconds, because a running clock or a deadline would put time
+    pressure on tasks that are meant to be self-paced, and the closing
+    questionnaire leaves temporal demand out for that reason. The page
+    script moves it on every few seconds without a rerun. With final it is
+    stopped and reads as the total, for the Thank you page.
 
     No status chips. Whether the backend is online and which model is
     generating are facts for whoever is running the study, not for the
     participant sitting in front of it, and both are already in Settings.
-
-    The one thing on the right is how long the session has run, at the
-    supervisor's request, so a participant can pace an hour that has no
-    clock of its own. Time so far, in whole minutes, counted from sign in:
-    not a countdown and not seconds, because a running clock or a deadline
-    would put time pressure on tasks that are meant to be self-paced, and
-    the closing questionnaire leaves temporal demand out for that reason.
-    The page script moves it on every few seconds without a rerun.
     """
     st.session_state.setdefault("session_started_at", time.time())
-    timer = _session_clock()
+    timer = _session_clock(final)
     st.markdown(
-        f"""
-        <div class="lab-header">
-            {timer}
-            <div class="lab-brand">
-                <div class="lab-titlerow">
-                    <span class="lab-logo">MRAG</span>
-                    <h1 class="lab-title">{APP_TITLE_HTML}</h1>
-                </div>
-                <div class="lab-subtitle">
-                    Multimodal video question answering
-                    <span class="lab-byline">· Master&#39;s thesis by
-                    <b>{AUTHOR}</b> · University of Bremen</span>
-                </div>
-            </div>
-        </div>
-        """,
+        f'<div class="lab-header">'
+        f'<div class="lab-brand">'
+        f'<span class="lab-mark">MRAG<span class="lab-dot">.</span></span>'
+        f'<span class="lab-vbar" aria-hidden="true"></span>'
+        f'<div style="min-width:0;">'
+        f'<h1 class="lab-title">{APP_TITLE_HTML}</h1>'
+        f'<div class="lab-subtitle">Multimodal video question answering · '
+        f'Master&#39;s thesis by {AUTHOR} · University of Bremen</div>'
+        f'</div></div>{timer}</div>',
         unsafe_allow_html=True,
     )
-    _install_session_clock()
+    if not final:
+        _install_session_clock()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -5022,10 +5701,8 @@ def _render_video_card(video: dict, container, show_category: bool = False):
                 )
 
             badge = (
-                f'<span class="card-badge" style="background: {accent["bg"]};'
-                f' color: {accent["fg"]}; border-color: {accent["line"]};">'
-                f'{_icon(accent["icon"])} {accent["label"]}</span>'
-                if show_category else "<span></span>"
+                f'<span class="chip">{_cat_dot(cat_key)}{accent["label"]}'
+                f'</span>' if show_category else "<span></span>"
             )
             # The loaded video needs no label of its own: its button reads
             # "Back to this video", and a label row would make that one
@@ -5058,15 +5735,26 @@ def _render_video_card(video: dict, container, show_category: bool = False):
                             "path": video["path"], "name": video["name"]}
                         st.rerun()
 
+            # A link at the foot of the card, and the whole card is its
+            # target: the stylesheet stretches the button's click area over
+            # the card (see "The layer that makes the whole card the link").
             if is_loaded:
                 # The loaded video's card takes the participant back to it,
                 # rather than sitting there as a greyed out "Active".
-                if st.button(":material/undo: Back to this video",
-                             key=f"back_{uid}", width="stretch"):
+                if st.button("Back to this video :material/undo:",
+                             key=f"back_{uid}", type="tertiary",
+                             width="content"):
                     st.session_state.view = "session"
+                    # The same request "Open video" makes (see
+                    # _load_demo_video). Without it the session page kept
+                    # the library's scroll offset, and on that shorter page
+                    # the player sat half under the masthead or out of
+                    # sight above it.
+                    _request_scroll("player")
                     st.rerun()
-            elif st.button("Open video", key=f"open_{uid}", type="primary",
-                           width="stretch"):
+            elif st.button("Open video :material/arrow_forward:",
+                           key=f"open_{uid}", type="tertiary",
+                           width="content"):
                 _load_demo_video(video)
                 st.rerun()
 
@@ -5132,38 +5820,26 @@ def _render_video_player_column():
 
     # The video's name, directly under the video. Full length rather than
     # truncated, because down here it has the width of the column and a
-    # participant reading it should not have to guess at an ellipsis.
+    # participant reading it should not have to guess at an ellipsis. Its
+    # category and what the index holds follow on one line.
     cat = st.session_state.get("demo_category", "")
     cat_style = category_style(cat)
     title = st.session_state.get("demo_video_name", "")
-    if title:
-        st.markdown(
-            f'<div class="video-title-block">'
-            f'<h3 class="video-title">{html.escape(title)}</h3>'
-            f'<span class="video-title-cat" style="background:{cat_style["bg"]};'
-            f'color:{cat_style["fg"]};border-color:{cat_style["line"]};">'
-            f'{_icon(cat_style["icon"])} {cat_style["label"]}</span>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-
-    # Metadata chips below player
     meta = st.session_state.demo_video_metadata
     fm = st.session_state.demo_frame_metadata
-    fc = len(fm)
-    wt = sum(1 for m in fm if m.get("has_text"))
+    facts = [f"{len(fm)} frames",
+             f"{sum(1 for m in fm if m.get('has_text'))} with OCR"]
     tlen = len(meta.get("transcription", ""))
-    chips = [
-        f"{fc} frames",
-        f"{wt} with OCR",
-    ]
     if tlen > 0:
-        chips.append(f"audio: {tlen} chars")
-    chips_html = "".join(
-        f'<span class="video-meta-chip">{c}</span>' for c in chips
-    )
+        facts.append(f"audio: {tlen} chars")
+    chip = (f'<span class="chip">{_cat_dot(cat)}{cat_style["label"]}</span>'
+            if cat else "")
     st.markdown(
-        f'<div class="video-meta-strip">{chips_html}</div>',
+        f'<div class="video-title-block">'
+        + (f'<h3 class="video-title">{html.escape(title)}</h3>' if title
+           else "")
+        + f'<div class="video-meta">{chip}<span>{" · ".join(facts)}</span>'
+        f'</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -5519,13 +6195,10 @@ def _render_ask_column():
 
     # Header for suggestion section
     st.markdown(
-        f"""
-        <div class="suggest-hint">
-            <span class="suggest-hint-icon">{_icon("lightbulb")}</span>
-            <span class="suggest-hint-label">Suggested questions</span>
-        </div>
-        <p class="suggest-hint-desc">Click a question to start, or write your own below.</p>
-        """,
+        f'<div class="suggest-hint eyebrow">{_icon("lightbulb")}'
+        f'<span>Suggested questions</span></div>'
+        f'<p class="suggest-hint-desc">Click a question to start, or write '
+        f'your own below.</p>',
         unsafe_allow_html=True,
     )
 
@@ -5546,23 +6219,20 @@ def _render_ask_column():
             sug,
             key=f"sug_btn_{i}",
             width="stretch",
+            # The search mark in front says "ask this"; the stylesheet
+            # sets it in a small tinted square and adds an arrow at the
+            # end of the row.
+            icon=":material/search:",
             # Default type="secondary" so it picks up the card style.
         ):
             if not _hold_for_rating():
                 st.session_state[_query_key()] = sug
                 suggested = sug
 
-    # Spacer
-    st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
-
     # Custom question label
     st.markdown(
-        f"""
-        <div class="suggest-hint">
-            <span class="suggest-hint-icon">{_icon("edit")}</span>
-            <span class="suggest-hint-label">Your question</span>
-        </div>
-        """,
+        f'<div class="suggest-hint eyebrow second">{_icon("edit")}'
+        f'<span>Your question</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -5598,7 +6268,7 @@ def _render_ask_column():
     # when the box commits, so a button disabled on the previous run's value
     # can be greyed out at the exact moment the user wants to press it. The
     # emptiness check happens when the click is handled instead.
-    cta1, cta2 = st.columns([2, 1])
+    cta1, cta2 = st.columns([3, 1])
     with cta1:
         ask_clicked = st.button(
             "Get answer →",
@@ -5654,50 +6324,51 @@ def _render_answer_section():
     st.markdown(f'<div class="step-label">Answer{meta}</div>',
                 unsafe_allow_html=True)
 
-    with st.container(border=True):
-        # User bubble
+    with st.container(border=True, key="answercard"):
+        # The question, as the participant asked it.
         safe_q = (user_q.replace("&", "&amp;")
                        .replace("<", "&lt;").replace(">", "&gt;"))
         st.markdown(
-            f"""
-            <div class="user-bubble">
-                <div class="user-avatar">{_icon("person")}</div>
-                <div class="user-content">
-                    <div class="answer-label">You</div>
-                    <div class="user-text">{safe_q}</div>
-                </div>
-            </div>
-            """,
+            f'<div class="user-bubble">'
+            f'<div class="user-avatar">{_icon("person")}</div>'
+            f'<div class="user-content"><div class="answer-label">You</div>'
+            f'<div class="user-text">{safe_q}</div></div></div>',
             unsafe_allow_html=True,
         )
 
-        # Model bubble (head only — frames + feedback rendered as
-        # native Streamlit components below for proper interaction)
+        # The answer. Frames and the play buttons follow as native
+        # Streamlit components, so they can be clicked.
         safe_r = _format_answer_html(response)
         num_frames = sum(1 for p in images if p and os.path.exists(p))
         meta_row = (
             f'<div class="answer-meta-row">'
-            f'<span class="answer-label">Model</span>'
+            f'<span>Model</span>'
             f'<span class="answer-tag">{model}</span>'
-            f'<span class="answer-label">{elapsed:.1f}s · {num_frames} frames</span>'
+            f'<span>{elapsed:.1f}s · {num_frames} frames</span>'
             f'</div>'
         ) if _is_facilitator() else ""
+        # Said only when frames are shown: they are what the answer was
+        # found in. A refusal has its own notice below instead.
+        found = (f'<span class="found-chip">{_icon("check")}Found in the '
+                 f'video</span>' if num_frames > 0 else "")
         # One line, no indentation. With the meta row empty this was a
         # blank line inside an indented block, and Markdown reads four
         # spaces after a blank line as a code block, so the answer came
         # out as its own raw HTML on screen.
         st.markdown(
             f'<div class="answer-bubble">'
-            f'<div class="answer-avatar">MRAG</div>'
-            f'<div class="answer-content">{meta_row}'
+            f'<div class="answer-avatar" aria-hidden="true">M'
+            f'<span class="lab-dot">.</span></div>'
+            f'<div class="answer-content">'
+            f'<div class="answer-label">MRAG{found}</div>{meta_row}'
             f'<div class="answer-text">{safe_r}</div>'
             f'</div></div>',
             unsafe_allow_html=True,
         )
 
         # Frame grid — native Streamlit components so they render reliably.
-        # Each frame gets a "Play this moment" button that seeks the player
-        # above to the segment this frame stands for.
+        # Each frame gets a "Play from" button that plays the video in the
+        # frame's own card, from the moment the frame stands for.
         if num_frames > 0:
             valid_paths = [p for p in images if p and os.path.exists(p)][
                 : st.session_state.max_display_frames
@@ -5706,32 +6377,36 @@ def _render_answer_section():
             # introduced as evidence rather than left as images trailing
             # after the text.
             st.markdown(
-                f'''<div class="evidence-head">
-                     <span class="evidence-title">Where this came from</span>
-                     <span class="evidence-count">{len(valid_paths)} moment{"s" if len(valid_paths) != 1 else ""}</span>
-                   </div>''',
+                f'<div class="evidence-head"><span class="eyebrow">'
+                f'{_icon("photo_library")}<span>Where this came from</span>'
+                f'</span><span class="evidence-count">{len(valid_paths)} '
+                f'moment{"s" if len(valid_paths) != 1 else ""}</span></div>',
                 unsafe_allow_html=True,
             )
             video_playable = bool(
                 st.session_state.get("demo_video_file")
                 and os.path.exists(st.session_state.get("demo_video_file", ""))
             )
-            # A single frame in a full-width column dominates the page, so one
-            # and two results are laid out in the same grid the three-result
-            # case uses. Every answer then shows frames at a similar size.
-            n = len(valid_paths)
-            if n == 1:
-                cols = st.columns([1, 2, 1])[1:2]
-            elif n == 2:
-                cols = st.columns([2, 2, 1])[:2]
+            # A grid of three, so a frame is the same size whether one, two
+            # or three were found. A single frame across the full width
+            # dominated the page. Fewer than three sit in the middle of the
+            # row, as one frame did in the version participants used, rather
+            # than at its left edge beside empty slots. More than three (the
+            # facilitator's "Frames to show" goes up to five) share the row,
+            # so none is dropped.
+            n_frames = len(valid_paths)
+            if n_frames == 1:
+                cols = st.columns(3, gap="medium")[1:2]
+            elif n_frames == 2:
+                cols = st.columns([1, 2, 2, 1], gap="medium")[1:3]
             else:
-                cols = st.columns(n)
+                cols = st.columns(max(n_frames, 3), gap="medium")
             for i, (col, path) in enumerate(zip(cols, valid_paths)):
                 with col:
-                    # Keyed so the timestamp can be laid over the image.
-                    # Streamlit gives st.image no slot for an overlay, and a
-                    # div from st.markdown never becomes its ancestor, so the
-                    # key is the only reliable hook.
+                    # Keyed so the rank and the time can be laid over the
+                    # image. Streamlit gives st.image no slot for an
+                    # overlay, and a div from st.markdown never becomes its
+                    # ancestor, so the key is the only reliable hook.
                     frame_key = f"evframe_{st.session_state.session_query_count}_{i}"
                     playing = st.session_state.get("inline_play") or {}
                     is_playing = playing.get("key") == frame_key
@@ -5740,7 +6415,8 @@ def _render_answer_section():
                             meta = next(
                                 (m for m in fm if m.get("file_path") == path), None,
                             )
-                            ts = (meta or {}).get("timestamp_str", "")
+                            ts = (_fmt_ts(float(meta.get("timestamp_sec", 0.0)))
+                                  if meta else "—")
                             if is_playing:
                                 # The picture gives way to the video, in the
                                 # same card, from the frame's own moment.
@@ -5757,8 +6433,8 @@ def _render_answer_section():
                                 img = Image.open(path)
                                 st.image(img, width="stretch")
                             st.markdown(
-                                f'''<span class="frame-rank">{i + 1}</span>
-                                    <span class="frame-stamp">{ts or "—"}</span>''',
+                                f'<span class="frame-rank">{i + 1}</span>'
+                                f'<span class="frame-stamp">{ts}</span>',
                                 unsafe_allow_html=True,
                             )
                             if meta is not None and video_playable:
@@ -5805,49 +6481,34 @@ def _render_answer_section():
                 unsafe_allow_html=True,
             )
 
-        # Per-answer rating, the study's main quantitative instrument.
-        # Ratings go straight into the database, so the study needs no
-        # separate rating sheet.
-        #
-        # No save button. A set saves itself the moment the last scale is
-        # answered, which removes the one step a participant can forget
-        # while looking at the next question they want to ask.
-        #
-        # The scales stay on screen and stay editable afterwards. Someone
-        # who clicks 4, thinks again and clicks 5 would otherwise be locked
-        # out by their own first answer. Re-saving is safe because the
-        # write is an UPDATE keyed on the query, and it only happens when
-        # the values actually differ from what was stored, so a rerun does
-        # not rewrite the same row.
-        st.markdown('<div style="height: 12px;"></div>', unsafe_allow_html=True)
-        query_id = st.session_state.get("last_query_id", "")
-        already = st.session_state.rated_query_ids
-        n = st.session_state.session_query_count
+    # Per-answer rating, the study's main quantitative instrument, in a card
+    # of its own under the answer: rating is the participant's task, not
+    # part of what the system said. Ratings go straight into the database,
+    # so the study needs no separate rating sheet.
+    query_id = st.session_state.get("last_query_id", "")
+    already = st.session_state.rated_query_ids
+    n = st.session_state.session_query_count
 
-        shown_paths = [p for p in images if p and os.path.exists(p)]
-        frames_shown = bool(shown_paths)
-        # Two or more, so there is something a frame could duplicate.
-        several_frames = len(shown_paths) >= 2
+    shown_paths = [p for p in images if p and os.path.exists(p)]
+    frames_shown = bool(shown_paths)
+    # Two or more, so there is something a frame could duplicate.
+    several_frames = len(shown_paths) >= 2
 
-        saved = bool(query_id and query_id in already)
+    saved = bool(query_id and query_id in already)
+    with st.container(border=True, key=f"ratecard_{n}"):
         if saved:
-            st.markdown(
-                '<div class="rate-prompt done">Ratings saved. Thank you.'
-                '</div>',
-                unsafe_allow_html=True,
-            )
+            prompt = (f'<div class="rate-prompt done">{_icon("check_circle")}'
+                      f'<span>Ratings saved. Thank you.</span></div>')
         elif st.session_state.pop("rating_nag", False):
-            st.markdown(
-                '<div class="rate-prompt nag">Please rate this answer and '
-                'press Submit before asking your next question.</div>',
-                unsafe_allow_html=True,
-            )
+            prompt = (f'<div class="rate-prompt nag">{_icon("info")}'
+                      f'<span>Please rate this answer and press Submit before '
+                      f'asking your next question.</span></div>')
         else:
-            st.markdown(
-                '<div class="rate-prompt">Before your next question, please '
-                'rate this answer and press Submit.</div>',
-                unsafe_allow_html=True,
-            )
+            prompt = (f'<div class="rate-prompt">{_icon("info")}'
+                      f'<span>Before your next question, please rate this '
+                      f'answer and press Submit.</span></div>')
+        st.markdown(f'<div class="rate-head"><h3 class="rate-title">Rate this '
+                    f'answer</h3>{prompt}</div>', unsafe_allow_html=True)
 
         # Set by the Submit handler on the run before this one, so the
         # window opens over the freshly saved state. Popped rather than
@@ -5856,7 +6517,7 @@ def _render_answer_section():
                 and not st.session_state.get("cat_feedback_for")):
             _thanks_dialog()
 
-        # All four questions on one row. The frame question sat on a row
+        # Every question on one row. The frame question once sat on a row
         # of its own, which cost a screen of height between the answer
         # and the next question box and read as a separate task people
         # scrolled past. Its column is a little wider than the scales
@@ -5866,8 +6527,8 @@ def _render_answer_section():
         # frame to judge and an empty fourth column would leave the
         # scales bunched to the left. Five when two or more frames were
         # shown: the duplicates question takes a column of its own beside
-        # the frame question, rather than a second line under it that
-        # broke the one row the ratings are read as.
+        # the frame question. A small capital names each group, The answer
+        # and The frames, and a hairline divides them.
         given = {}
         if several_frames:
             widths = [1, 1, 1, 1.35, 0.95]
@@ -5875,49 +6536,59 @@ def _render_answer_section():
             widths = [1, 1, 1, 1.3]
         else:
             widths = [1, 1, 1]
-        rate_cols = st.columns(widths, gap="medium")
-        for (key, question, anchors), col in zip(RATING_ITEMS, rate_cols):
-            with col:
-                given[key] = st.radio(
-                    question,
-                    options=list(range(1, RATING_SCALE_MAX + 1)),
-                    index=None,
-                    horizontal=True,
-                    help=anchors,
-                    key=f"rate_{key}_{n}",
-                    disabled=saved,
-                )
-                st.caption(anchors)
+        with st.container(key=f"raterow_{n}"):
+            rate_cols = st.columns(widths, gap="small")
+            for i, ((key, question, anchors), col) in enumerate(
+                    zip(RATING_ITEMS, rate_cols)):
+                with col:
+                    st.markdown(
+                        f'<div class="rate-group">'
+                        f'{"The answer" if i == 0 else "&nbsp;"}</div>',
+                        unsafe_allow_html=True)
+                    given[key] = st.radio(
+                        question,
+                        options=list(range(1, RATING_SCALE_MAX + 1)),
+                        index=None,
+                        horizontal=True,
+                        help=anchors,
+                        key=f"rate_{key}_{n}",
+                        disabled=saved,
+                    )
+                    st.caption(anchors)
 
-        frames_right = None
-        duplicates = None
-        if frames_shown:
-            with rate_cols[3]:
-                frame_help = (FRAME_RATING_HELP_MANY if several_frames
-                              else FRAME_RATING_HELP)
-                frames_right = st.radio(
-                    FRAME_RATING_QUESTION_MANY if several_frames
-                    else FRAME_RATING_QUESTION,
-                    options=FRAME_RATING_OPTIONS,
-                    index=None,
-                    horizontal=True,
-                    help=frame_help,
-                    key=f"rate_frames_{n}",
-                    disabled=saved,
-                )
-                st.caption(frame_help)
-        if several_frames:
-            with rate_cols[4]:
-                duplicates = st.radio(
-                    DUPLICATE_RATING_QUESTION,
-                    options=DUPLICATE_RATING_OPTIONS,
-                    index=None,
-                    horizontal=True,
-                    help=DUPLICATE_RATING_HELP,
-                    key=f"rate_dupes_{n}",
-                    disabled=saved,
-                )
-                st.caption(DUPLICATE_RATING_HELP)
+            frames_right = None
+            duplicates = None
+            if frames_shown:
+                with rate_cols[3]:
+                    st.markdown('<div class="rate-group">The frames</div>',
+                                unsafe_allow_html=True)
+                    frame_help = (FRAME_RATING_HELP_MANY if several_frames
+                                  else FRAME_RATING_HELP)
+                    frames_right = st.radio(
+                        FRAME_RATING_QUESTION_MANY if several_frames
+                        else FRAME_RATING_QUESTION,
+                        options=FRAME_RATING_OPTIONS,
+                        index=None,
+                        horizontal=True,
+                        help=frame_help,
+                        key=f"rate_frames_{n}",
+                        disabled=saved,
+                    )
+                    st.caption(frame_help)
+            if several_frames:
+                with rate_cols[4]:
+                    st.markdown('<div class="rate-group">&nbsp;</div>',
+                                unsafe_allow_html=True)
+                    duplicates = st.radio(
+                        DUPLICATE_RATING_QUESTION,
+                        options=DUPLICATE_RATING_OPTIONS,
+                        index=None,
+                        horizontal=True,
+                        help=DUPLICATE_RATING_HELP,
+                        key=f"rate_dupes_{n}",
+                        disabled=saved,
+                    )
+                    st.caption(DUPLICATE_RATING_HELP)
 
         complete = (
             all(given[k] is not None for k, _, _ in RATING_ITEMS)
@@ -5931,60 +6602,51 @@ def _render_answer_section():
         # Written when Submit is pressed, not the moment the last scale is
         # clicked. The supervisor asked for the press: a participant should
         # know the point at which their answer is recorded and be able to
-        # change their mind before it. The button stays disabled until all
-        # four are answered, which says what is missing without an error.
-        # Once saved the scales lock and the button is replaced by the two
-        # next steps. There is no Save changes: the press is the point at
-        # which the rating is recorded, and a scale that could still be
-        # clicked afterwards, with nothing to save it, would only mislead.
-        # Centred under the four scales, and only as wide as its label
-        # needs. In the first column of a three column row it sat hard
-        # against the left edge at nearly twice the width of any other
-        # button in the study, which read as the page's main action
-        # rather than as the last step of rating an answer.
+        # change their mind before it. The button stays disabled until
+        # every question is answered, and the line beside it says how many
+        # that is, which says what is missing without an error. Once saved
+        # the scales lock and the button is replaced by the next steps.
+        # There is no Save changes: the press is the point at which the
+        # rating is recorded, and a scale that could still be clicked
+        # afterwards, with nothing to save it, would only mislead.
         #
-        # Before saving there is one thing to do, so it is alone in the
-        # middle. After saving there are two, centred as a group, with the
-        # next question taking the accent because that is what follows.
-        #
-        # Once the category has two videos with three questions each and
-        # more categories are planned, Switch to next category joins
-        # them and takes the accent.
-        st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
+        # After saving, the next question takes the navy, because that is
+        # what follows; once the category has two videos with three
+        # questions each and more categories are planned, Switch to next
+        # category joins them and takes it instead.
         pressed = False
         switch = saved and _can_switch()
-        if switch:
-            _, b2, b4, b3, _ = st.columns([0.45, 1.35, 1.45, 1.0, 0.45])
-        elif saved:
-            _, b2, b3, _ = st.columns([1, 1.35, 1.0, 1])
-        else:
-            _, b1, _ = st.columns([2, 1, 2])
-            with b1:
+        needed = {3: "three", 4: "four", 5: "five"}[
+            3 + frames_shown + several_frames]
+        with st.container(horizontal=True, key=f"ratefoot_{n}",
+                          vertical_alignment="center",
+                          horizontal_alignment="right" if saved else "left"):
+            if not saved:
+                st.markdown(
+                    f'<span class="rate-foot-note">All {needed} are needed '
+                    f'before you can submit.</span>',
+                    unsafe_allow_html=True, width="stretch")
                 pressed = st.button(
                     "Submit ratings", type="primary",
-                    width="stretch", key=f"submit_rating_{n}",
+                    width=260, key=f"submit_rating_{n}",
                     disabled=not (complete and changed),
                 )
-        if saved:
-            with b2:
+            else:
                 if st.button("Ask the next question ↑",
                              type="secondary" if switch else "primary",
-                             width="stretch", key=f"next_q_{n}"):
+                             width="content", key=f"next_q_{n}"):
                     # A moment still playing in a frame card kept talking
                     # over the next question. Back to the picture.
                     st.session_state.inline_play = None
                     _clear_question_box()
                     _request_scroll("ask")
                     st.rerun()
-            if switch:
-                with b4:
-                    if st.button("Switch to next category →",
-                                 type="primary", width="stretch",
-                                 key=f"switch_{n}"):
-                        _switch_category()
-                        st.rerun()
-            with b3:
-                if st.button("Finish session", width="stretch",
+                if switch and st.button("Switch to next category →",
+                                        type="primary", width="content",
+                                        key=f"switch_{n}"):
+                    _switch_category()
+                    st.rerun()
+                if st.button("Finish session", width="content",
                              key=f"finish_{n}",
                              help="Opens the closing questionnaire."):
                     _ask_to_finish()
@@ -6124,48 +6786,40 @@ def _render_watch_and_ask():
         _render_library_view(catalog, all_videos, cat_options)
 
 
-def _category_css(cat_options: list) -> str:
-    """Per-category colour for the filter pills and the jump bar.
+def _category_css(cat_options: list, current: str = "") -> str:
+    """Each category's dot on the filter pills and the jump bar.
 
     Emitted at render time rather than in the startup stylesheet, because
-    the colours have to bind to positions and keys that only exist once the
+    the dots have to bind to positions and keys that only exist once the
     catalogue has been scanned. Filter pills are addressed by position,
     since a radio option carries no key of its own and CSS cannot match on
     text. Jump buttons are addressed by their widget key, which is stable.
+
+    In the jump bar the category on screen is filled navy, like a chosen
+    option anywhere else, so the bar also says where you are.
     """
     rules = []
     for i, option in enumerate(cat_options):
         pos = i + 1
         if option == "All":
             continue
-        c = category_style(option)
+        dot = category_style(option)["dot"]
         rules.append(
-            f'.st-key-cat_filter div[role="radiogroup"] > label:nth-child({pos}) '
-            f'{{background:{c["bg"]} !important;'
-            f'border-color:{c["line"]} !important;color:{c["fg"]} !important;}}'
-        )
-        # The chosen category in its own colour, filled. Without this the
-        # rule above outranked the general "checked" style, and the pill
-        # for the category on screen looked the same as all the others.
-        rules.append(
-            f'.st-key-cat_filter div[role="radiogroup"] > '
-            f'label:nth-child({pos}):has(input:checked) '
-            f'{{background:{c["fg"]} !important;'
-            f'border-color:{c["fg"]} !important;color:#FFFFFF !important;'
-            f'font-weight:600 !important;}}'
-            f'.st-key-cat_filter div[role="radiogroup"] > '
-            f'label:nth-child({pos}):has(input:checked) * '
-            f'{{color:#FFFFFF !important;}}'
+            f'.st-key-cat_filter div[role="radiogroup"] > label:nth-child({pos})'
+            f'{{--dot:{dot};}}'
+            f'.st-key-cat_filter div[role="radiogroup"] > label:nth-child({pos})'
+            f'::before{{display:block;}}'
         )
         slug = category_slug(option)
-        rules.append(
-            f'.st-key-jumpcat_{slug} button {{background:{c["bg"]} !important;'
-            f'border-color:{c["line"]} !important;color:{c["fg"]} !important;'
-            f'font-weight:600 !important;}}'
-            f'.st-key-jumpcat_{slug} button:hover {{'
-            f'border-color:{c["fg"]} !important;'
-            f'box-shadow:var(--e-2) !important;}}'
-        )
+        rules.append(f'.st-key-jumpcat_{slug} button{{--dot:{dot};}}')
+        if option == current:
+            rules.append(
+                f'.st-key-jumpcat_{slug} button{{background:{BRAND} !important;'
+                f'border-color:{BRAND} !important;color:{ON_BRAND} !important;}}'
+                f'.st-key-jumpcat_{slug} button p{{font-weight:600 !important;}}'
+                f'.st-key-jumpcat_{slug} button::before{{'
+                f'box-shadow:0 0 0 2px {ON_BRAND};}}'
+            )
     return "<style>" + "".join(rules) + "</style>"
 
 
@@ -6260,38 +6914,6 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     category shows its own videos in full, and a title search narrows
     whichever of the two is showing.
     """
-    st.markdown(
-        f"""
-        <div class="section-head">
-          <div class="section-lead">
-            <span class="section-step">Step 1</span>
-            <div>
-              <h2>Choose a video</h2>
-              <p class="section-guide">Pick a kind of video, then open one to watch it and ask about it.</p>
-            </div>
-          </div>
-          {_progress_html()}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # The loaded video, if any, is offered at the top. It used to be a
-    # button under the last card, sixteen screens down.
-    if st.session_state.demo_loaded and st.session_state.demo_video_name:
-        with st.container(horizontal=True, key="resume_bar",
-                          vertical_alignment="center"):
-            st.markdown(
-                f'<div class="resume-text">{_icon("play_circle")} You were '
-                f'watching <b>{html.escape(st.session_state.demo_video_name)}'
-                f'</b></div>', unsafe_allow_html=True)
-            if st.button(":material/undo: Back to it", key="back_to_session",
-                         width="content"):
-                st.session_state.view = "session"
-                st.rerun()
-
-    _render_finish_bar()
-
     # A filter set from code (a category button, the end of a feedback
     # window, a "See all" button) is applied here, before the radio is
     # drawn. Once it is drawn its own state wins over index, so without
@@ -6304,11 +6926,56 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
     # index as well, which Streamlit warns about when both are given.
     if st.session_state.get("cat_filter") not in cat_options:
         st.session_state.cat_filter = st.session_state.selected_category
+    # A search belongs to the category it was typed in. Carried over, it
+    # greeted the next category with "0 videos match". Decided here, from
+    # the radio's state, because the search box is drawn above the radio
+    # and a widget's value cannot be changed once it is on the page.
+    if st.session_state.cat_filter != st.session_state.selected_category:
+        st.session_state.video_search = ""
+
+    # The step heading, with the title search between the step and the
+    # progress, so the row of categories underneath has the width to
+    # itself and stays on one line.
+    with st.container(horizontal=True, key="libhead",
+                      vertical_alignment="center"):
+        st.markdown(
+            '<div class="section-lead">'
+            '<span class="section-step"><span class="sr-only">Step </span>1'
+            '</span><div><h2>Choose a video</h2>'
+            '<p class="section-guide">Pick a kind of video, then open one to '
+            'watch it and ask about it.</p></div></div>',
+            unsafe_allow_html=True, width="stretch")
+        search = st.text_input(
+            "Search videos", key="video_search",
+            placeholder="Search titles",
+            label_visibility="collapsed", width=230,
+            icon=":material/search:",
+        )
+        st.markdown(_progress_html(), unsafe_allow_html=True,
+                    width="content")
+
+    # The loaded video, if any, is offered at the top. It used to be a
+    # button under the last card, sixteen screens down.
+    if st.session_state.demo_loaded and st.session_state.demo_video_name:
+        with st.container(horizontal=True, key="resume_bar",
+                          vertical_alignment="center"):
+            st.markdown(
+                f'<div class="resume-text">{_icon("play_circle")} You were '
+                f'watching <b>{html.escape(st.session_state.demo_video_name)}'
+                f'</b></div>', unsafe_allow_html=True)
+            if st.button("Back to it :material/arrow_forward:",
+                         key="back_to_session", type="tertiary",
+                         width="content"):
+                st.session_state.view = "session"
+                # Lands on the player, as "Back to this video" does.
+                _request_scroll("player")
+                st.rerun()
+
+    _render_finish_bar()
 
     st.markdown(_category_css(cat_options), unsafe_allow_html=True)
     with st.container(horizontal=True, key="library_tools",
                       vertical_alignment="center"):
-        # Centred by CSS keyed on "cat_filter", see .st-key-cat_filter.
         selected_cat = st.radio(
             "Category",
             options=cat_options,
@@ -6316,16 +6983,6 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
             key="cat_filter",
             label_visibility="collapsed",
             width="stretch",
-        )
-        # A search belongs to the category it was typed in. Carried over,
-        # it greeted the next category with "0 videos match".
-        if selected_cat != st.session_state.selected_category:
-            st.session_state.video_search = ""
-        search = st.text_input(
-            "Search videos", key="video_search",
-            placeholder="Search titles",
-            label_visibility="collapsed", width=220,
-            icon=":material/search:",
         )
     # Picking a different category in the filter is moving on too, so the
     # category being left is asked about first. "All" is not a category
@@ -6361,18 +7018,18 @@ def _render_library_view(catalog: dict, all_videos: list, cat_options: list):
             videos = catalog.get(cat, [])
             if not videos:
                 continue
-            style = category_style(cat)
             with st.container(horizontal=True, key=f"shelf_{category_slug(cat)}",
                               vertical_alignment="center"):
                 st.markdown(
-                    f'<div class="shelf-title">{_icon(style["icon"])} '
-                    f'{html.escape(cat)} <span class="shelf-count">'
+                    f'<div class="shelf-title">{_cat_dot(cat, 10)}'
+                    f'{html.escape(cat)}<span class="shelf-count">'
                     f'{len(videos)} videos</span></div>',
                     unsafe_allow_html=True)
                 if len(videos) > LIBRARY_COLS:
                     st.button(
                         f"See all {len(videos)} :material/arrow_forward:",
-                        key=f"seeall_{category_slug(cat)}", width="content",
+                        key=f"seeall_{category_slug(cat)}", type="tertiary",
+                        width="content",
                         on_click=_go_to_category, args=(cat,))
             _render_video_grid(videos[:LIBRARY_COLS])
     else:
@@ -6393,8 +7050,6 @@ def _render_session_view(catalog: dict, cat_options: list):
     """One video, its questions, and its answers. No grid."""
     title = st.session_state.demo_video_name or ""
     cat = st.session_state.demo_category
-    cat_style = category_style(cat)
-    cat_label = f"{_icon(cat_style['icon'])} {html.escape(cat)}"
 
     # Top bar. The category buttons return to the library already filtered,
     # so a different kind of video is always one click away. Each button
@@ -6406,17 +7061,23 @@ def _render_session_view(catalog: dict, cat_options: list):
     # column each. In columns a long name broke over three lines on a
     # laptop screen; here a name stays on one line and, if the screen is
     # too narrow for all eight, the last ones move to a second row.
-    st.markdown(_category_css(cat_options), unsafe_allow_html=True)
+    st.markdown(_category_css(cat_options, current=cat),
+                unsafe_allow_html=True)
     with st.container(horizontal=True, gap="small", key="catbar"):
         if st.button(":material/arrow_back: All videos", key="back_to_library",
-                     width="content"):
+                     type="tertiary", width="content"):
             st.session_state.view = "library"
             st.session_state.selected_category = "All"
             st.session_state.filter_request = "All"
+            # The library opens at its top, as it does from every other way
+            # in. It used to keep the video page's scroll offset, so
+            # somebody who had scrolled down to "More in" met the library
+            # halfway down, below the search and the filter.
+            _request_scroll("top")
             st.rerun()
         # Names without icons: with an icon each, the eight buttons came to
         # 1117 pixels on a 1440 pixel laptop and the last one scrolled out
-        # of sight. The category colours still tell them apart.
+        # of sight. Each carries its category's dot instead (_category_css).
         for option in cat_options[1:]:
             if st.button(option,
                          key=f"jumpcat_{category_slug(option)}",
@@ -6429,9 +7090,9 @@ def _render_session_view(catalog: dict, cat_options: list):
     # player, where it labels the thing it names and can be read in full.
     st.markdown(
         f"""
-        <div class="section-head slim">
+        <div class="section-head">
           <div class="section-lead">
-            <span class="section-step">Step 2</span>
+            <span class="section-step"><span class="sr-only">Step </span>2</span>
             <div>
               <h2>Watch and ask</h2>
               <p class="section-guide">Watch the video, then ask a question about it in your own words.</p>
@@ -6444,9 +7105,11 @@ def _render_session_view(catalog: dict, cat_options: list):
     )
     _render_finish_bar()
 
-    with st.container(border=True):
-        # 45/55 split — video player vs ask interface
-        video_col, ask_col = st.columns([45, 55])
+    with st.container(border=True, key="sessioncard"):
+        # The player takes the larger share: the video is what the
+        # questions are about, and the frames under an answer are read
+        # against it.
+        video_col, ask_col = st.columns([54, 46], gap="medium")
         with video_col:
             _render_video_player_column()
         with ask_col:
@@ -6456,26 +7119,48 @@ def _render_session_view(catalog: dict, cat_options: list):
     _render_answer_section()
 
     # Other videos of the same kind, so a related one can be opened without
-    # going back to the library first.
+    # going back to the library first. Small cards with their picture, the
+    # whole card a link like the cards in the library.
     siblings = [
         v for v in catalog.get(cat, []) if v["name"] != title
     ]
     if siblings:
         st.markdown(
-            # One span, so the label's flex layout keeps "More in", the
-            # icon and the name together instead of spreading them across
-            # the width.
-            f'<div class="step-label"><span>More in {cat_label}</span></div>',
+            f'<div class="more-head">{_cat_dot(cat)}<span>More in '
+            f'{html.escape(cat)}</span></div>',
             unsafe_allow_html=True,
         )
-        cols = st.columns(min(len(siblings), 3))
+        cols = st.columns(3, gap="medium")
         for col, video in zip(cols, siblings[:3]):
+            uid = hashlib.md5(video["path"].encode("utf-8")).hexdigest()[:10]
             with col:
-                name = video["name"]
-                short = name if len(name) <= 44 else name[:41] + "…"
-                if st.button(short, key=f"sib_{name}", width="stretch"):
-                    _load_demo_video(video)
-                    st.rerun()
+                with st.container(border=True, horizontal=True,
+                                  key=f"sibcard_{uid}",
+                                  vertical_alignment="center"):
+                    # The picture as inline HTML rather than st.image, so
+                    # the running time can sit on it without the zero
+                    # height tricks the large cards need. Three small
+                    # JPEGs, a few tens of kilobytes each.
+                    thumb = _card_thumbnail(video["path"],
+                                            _thumbnail_stamp(video["path"]))
+                    if thumb:
+                        length = format_duration(video.get("duration_sec", 0))
+                        stamp = (f'<span class="card-duration">{length}</span>'
+                                 if length else "")
+                        st.markdown(
+                            f'<div class="sib-thumb"><img alt="" src="data:'
+                            f'image/jpeg;base64,'
+                            f'{base64.b64encode(thumb).decode()}">{stamp}'
+                            f'</div>', unsafe_allow_html=True, width="content")
+                    with st.container(key=f"sibtext_{uid}"):
+                        name = html.escape(video["name"])
+                        st.markdown(f'<div class="sib-title" title="{name}">'
+                                    f'{name}</div>', unsafe_allow_html=True)
+                        if st.button("Open video :material/arrow_forward:",
+                                     key=f"sib_{video['name']}",
+                                     type="tertiary", width="content"):
+                            _load_demo_video(video)
+                            st.rerun()
 
     # Scroll and playback requested during this run are emitted last,
     # once every section above exists in the page.
@@ -7351,6 +8036,7 @@ def _render_footer():
         <div class="lab-footer">
           <div class="lab-footer-grid">
             <div>
+              <span class="lab-mark">MRAG<span class="lab-dot">.</span></span>
               <div class="lab-footer-title">{APP_TITLE_HTML}</div>
               <p>Ask a video a question in your own words and get the
                  answer with the exact moments it came from.</p>
@@ -7373,9 +8059,8 @@ def _render_footer():
             </div>
           </div>
           <div class="lab-footer-rule">
-            <span>Research prototype under evaluation. Answers are generated
-                  and can be wrong, so check the frames.</span>
-            <span class="lab-footer-mark">MRAG</span>
+            Research prototype under evaluation. Answers are generated
+            and can be wrong, so check the frames.
           </div>
         </div>
         """,
@@ -7391,10 +8076,11 @@ def main():
         st.error("Set GWDG_API_KEY, GOOGLE_API_KEY, or MISTRAL_API_KEY in your .env file.")
         st.stop()
 
-    # Intake gate. Neither page shows the app header, the sidebar or the
-    # tabs, so a participant cannot reach the system before consenting, and
-    # the first screen they see is one question at a time rather than a
-    # status bar and a wall of settings.
+    # Intake gate. The pages before and after the videos show no sidebar
+    # and no tabs, so a participant cannot reach the system before
+    # consenting, and the first screen they see is one question at a time
+    # rather than a status bar and a wall of settings. All but sign in
+    # carry the masthead with the clock, which the page draws itself.
     if st.session_state.study_stage == "login":
         _render_login_page()
         _emit_page_actions()
