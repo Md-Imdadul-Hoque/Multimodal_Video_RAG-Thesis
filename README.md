@@ -305,8 +305,8 @@ fast videos are *indexed*.
 ### Install
 
 ```bash
-git clone https://github.com/Md-Imdadul-Hoque/Multimodal_Video_RAG-Thesis-.git
-cd Multimodal_Video_RAG-Thesis-
+git clone https://github.com/Md-Imdadul-Hoque/Multimodal_Video_RAG-Thesis.git
+cd Multimodal_Video_RAG-Thesis
 python -m venv venv
 venv\Scripts\activate          # Windows;  source venv/bin/activate on macOS/Linux
 pip install -r requirements.txt
@@ -533,7 +533,7 @@ of 5**, judged the frames fully correct for **75 %** of the answers with evidenc
 played the cited moment for **70 %** of the answers with frames.
 
 The code the participants used carries the tag
-[`study-version`](https://github.com/Md-Imdadul-Hoque/Multimodal_Video_RAG-Thesis-/tree/study-version).
+[`study-version`](https://github.com/Md-Imdadul-Hoque/Multimodal_Video_RAG-Thesis/tree/study-version).
 `main` adds the redesigned interface shown above, a fix in how session time is counted,
 and the documentation; the pipeline itself is unchanged.
 
