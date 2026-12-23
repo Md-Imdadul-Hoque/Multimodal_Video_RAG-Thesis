@@ -1,4 +1,4 @@
-r"""Turn the two pipeline guides in docs/ into self-rendering HTML pages.
+r"""Turn the three guides in docs/ into self-rendering HTML pages.
 
 The page renders the Markdown with marked and every ```mermaid block with
 Mermaid, both from jsDelivr at pinned versions. Clicking a diagram opens it
@@ -254,6 +254,10 @@ hr { border: none; border-top: 1px solid var(--line); margin: 32px 0; }
 for name, title in PAGES.items():
     md = (DOCS / name).read_text(encoding="utf-8")
     assert "</script" not in md.lower() and "<!--" not in md and "<script" not in md.lower()
+    # The guides link to each other's Markdown, which GitHub shows as a page.
+    # In the built pages the same links lead to the HTML versions.
+    for other in PAGES:
+        md = md.replace("](" + other, "](" + other.replace(".md", ".html"))
     # Raw on purpose: a script element does not decode HTML entities.
     out = TEMPLATE.replace("__TITLE__", title).replace("__MARKDOWN__", md)
     target = DOCS / name.replace(".md", ".html")

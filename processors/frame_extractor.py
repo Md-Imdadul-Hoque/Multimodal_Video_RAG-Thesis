@@ -173,14 +173,14 @@ class ImprovedFrameExtractor:
         words count as the same when they are character similar rather than
         byte identical.
 
-        Comparing the words as a set, rather than as the raw token list, is
-        load bearing. A whiteboard reads "how many do you have how many
-        more", and counting "how" and "many" twice on each side inflates the
-        union and drags the score down: text that is word for word identical
-        scored 0.60 instead of 1.00, fell under the change threshold, and
-        triggered a save. Measured on a maths lesson, that alone took the
-        OCR-change trigger from 95 fires to 179 and left the video with more
-        frames after the redundancy work than before it.
+        Comparing the words as a set, rather than as the raw token list,
+        keeps repeated words from lowering the score. When every occurrence
+        counts, "how many how many more" against "how many more" scores
+        0.60, although both hold the same words. As sets they score 1.00.
+
+        The rise from 95 to 180 saves on a maths lesson had another cause:
+        removing frequent words such as "how" and "the" before the
+        comparison, which was withdrawn again (commit 6944c69).
         """
         tokens_a = list(dict.fromkeys(cls.ocr_tokens(text_a)))
         tokens_b = list(dict.fromkeys(cls.ocr_tokens(text_b)))

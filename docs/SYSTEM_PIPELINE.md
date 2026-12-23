@@ -2,7 +2,7 @@
 
 This guide follows **one video** and **one question** from the beginning to the end. Every step has a small picture and a short explanation. The example is the lecture *Cybersecurity Fundamentals* from the category *Lessons and lectures*.
 
-> Want every detail, with file names and line numbers? See the [technical version](SYSTEM_PIPELINE_TECHNICAL.html). You do not need it to understand the system.
+> Want every detail, with file names and line numbers? See the [technical version](SYSTEM_PIPELINE_TECHNICAL.md). You do not need it to understand the system.
 
 **Colours in the pictures**
 
@@ -131,7 +131,7 @@ Before a candidate is saved, the system checks whether it already has the same c
 
 *In the code:* `processors/video_processor.py` (the repeat check) and `processors/frame_extractor.py` (fingerprints).
 
-> How the fingerprint is made, step by step, with pictures: see [How perceptual hashing works](PERCEPTUAL_HASHING.html).
+> How the fingerprint is made, step by step, with pictures: see [How perceptual hashing works](PERCEPTUAL_HASHING.md).
 
 ### Step 3. Read the text on screen
 
@@ -432,14 +432,14 @@ The answer text is correct: it says the price is not mentioned. But because Judg
 
 ## Part 4. The four problems, in plain words
 
-| | What happens | What it means for the thesis |
+| | What happens | What it means for the results |
 |---|---|---|
-| **1. Picture numbers not used** | The frame pictures were turned into numbers and saved, but the picture search never found anything. The saved numbers were not loaded when a video was opened, and even when they are loaded, the library cannot find them, because with Chroma it does not record which entries exist. | The search in the study used the moments' **text** (screen text + speech) only. The pictures were still used by Judge 2 and by the answer model. The thesis must describe it that way. It may also help explain why Sports, where much is only *shown*, had among the most refusals. A test on two refused Sports questions: a working picture search would have found the cricket scoreboard ("241") and answered with it, but not the Götze caption. |
-| **2. Whole transcript in the prompt** | The answer model always received the full transcript, not only the 5 moments. | Answers can use any spoken sentence of the video, not only the 5 moments. The description of answer generation needs one more sentence. |
-| **3. A failure can look like a refusal** | If something breaks during the search, the system shows no frame, and the study log records that as a refusal. | One refusal in the data (2.68 seconds, far faster than all others) is probably such a failure. It should be marked in the refusal check. All other numbers stay as they are. |
-| **4. Some slides saved several times** | A small loop in Step 2 saved the same slide again every 3 seconds in some cases (frames 45 to 51 in this lecture). | Step 4 (pick different frames) removed these copies before participants saw them, so no reported number changes. It becomes a measured recommendation for RQ2. |
+| **1. Picture numbers not used** | The frame pictures were turned into numbers and saved, but the picture search never found anything. The saved numbers were not loaded when a video was opened, and even when they are loaded, the library cannot find them, because with Chroma it does not record which entries exist. | The search in the study used the moments' **text** (screen text + speech) only. The pictures were still used by Judge 2 and by the answer model. It may also help explain why Sports, where much is only *shown*, had among the most refusals. A test on two refused Sports questions: a working picture search would have found the cricket scoreboard ("241") and answered with it, but not the Götze caption. |
+| **2. Whole transcript in the prompt** | The answer model always received the full transcript, not only the 5 moments. | Answers can use any spoken sentence of the video, not only the 5 moments. |
+| **3. A failure can look like a refusal** | If something breaks during the search, the system shows no frame, and the study log records that as a refusal. | One refusal in the data (2.68 seconds, far faster than all others) is probably such a failure. |
+| **4. Some slides saved several times** | A small loop in Step 2 saved the same slide again every 3 seconds in some cases (frames 45 to 51 in this lecture). | Step 4 (pick different frames) removed these copies before participants saw them, so no reported number changes. The fix is recommendation 4 of the thesis. |
 
-The [technical version](SYSTEM_PIPELINE_TECHNICAL.html#8-weak-points-duplicate-frames-bugs-and-dead-code) has the evidence for each problem.
+The [technical version](SYSTEM_PIPELINE_TECHNICAL.md#8-weak-points-duplicate-frames-bugs-and-dead-code) has the evidence for each problem.
 
 ---
 

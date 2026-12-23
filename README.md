@@ -508,15 +508,18 @@ explains every table, view and command.
 
 ## Known limitations
 
-A review of the code after the study found four faults in the version the participants
+A review of the code after the study found five faults in the version the participants
 used. They are documented with their evidence in
 [the technical reference, section 8](docs/SYSTEM_PIPELINE_TECHNICAL.md):
 
-- **The picture search returned nothing.** The frame vectors were stored, but the search
-  never found them, so frames were found through their text alone. The frames still
-  reached the vision judge and the answer model.
+- **The frames were found through their text alone.** The frame vectors were stored, but
+  the search did not reach them. The frames still reached the vision judge and the answer
+  model.
 - **The answer model also receives the whole transcript**, so an answer can use any
   spoken sentence of the video, not only the retrieved moments.
+- **The text judge reads only the first 400 characters of each moment.** On-screen text
+  comes before speech, so the judge saw only part of the speech in 26.9 % of the moments
+  with speech, and none of it in 2.5 %.
 - **A failure during the search looks like a refusal**: no frame is shown, and the log
   records it as one.
 - **A small loop in extraction** stored the same slide again every few seconds in some

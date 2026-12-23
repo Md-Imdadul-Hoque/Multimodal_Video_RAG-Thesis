@@ -4,7 +4,7 @@ This guide explains perceptual hashing from the beginning to the end. It covers 
 
 Every picture comes from `docs/make_phash_figures.py`. The slides in the pictures are drawn by that script, so the guide contains no frame of any real video and can be published with the code. The hash, however, is the system's own code (`compute_phash` in `processors/frame_extractor.py`), so every bit you see is a bit the pipeline would compute. Only Part 7 uses the real corpus, and it reads nothing but the stored hashes.
 
-> Where this fits: in the [simple pipeline guide](SYSTEM_PIPELINE.html#step-2-do-not-keep-the-same-frame-twice) this is Step 2, "Do not keep the same frame twice". The [technical reference](SYSTEM_PIPELINE_TECHNICAL.html#3b-duplicate-detection-and-on-screen-spans) has the code details in section 3b.
+> Where this fits: in the [simple pipeline guide](SYSTEM_PIPELINE.md#step-2-do-not-keep-the-same-frame-twice) this is Step 2, "Do not keep the same frame twice". The [technical reference](SYSTEM_PIPELINE_TECHNICAL.md#3b-duplicate-detection-and-on-screen-spans) has the code details in section 3b.
 
 **Shapes in the diagrams.** Blue boxes are steps the system does, yellow cylinders are things it stores, green diamonds are decisions, and purple rounded boxes stand for a frame, a person or the screen.
 
@@ -77,7 +77,7 @@ There is a whole family of perceptual hashes. They all start the same way, by th
 | **wHash**, wavelet hash | like pHash, but with a wavelet transform instead of the DCT | 64 bits | similar behaviour to pHash |
 | **PDQ**, released by Facebook in 2019 | a larger DCT hash with a quality score | 256 bits | built for matching at very large scale |
 
-A different approach altogether is a **learned embedding**, for example from CLIP. A neural network turns the picture into a long vector that captures its *meaning*, so two photos of different dogs can come out close. It is much slower, and it reads dense text poorly, so two different slides with the same layout look alike to it. The thesis discusses this alternative in Chapter 4 (*Three cheap signals rather than a learned image model*).
+A different approach altogether is a **learned embedding**, for example from CLIP. A neural network turns the picture into a long vector that captures its *meaning*, so two photos of different dogs can come out close. It is much slower, and it reads dense text poorly, so two different slides with the same layout look alike to it. The thesis discusses this alternative in Chapter 4.
 
 **Why pHash here:** it runs in real time on a normal processor, it ignores what a viewer ignores (Part 5), and published benchmarks give thresholds to start from (Zauner 2010). Part 5 also measures aHash and dHash on the same test pictures.
 
@@ -252,7 +252,7 @@ The other two hashes behave differently. aHash, the coarsest, barely notices the
 
 This is the reason for the gray zone. The hand and the new slide are equally far from the slide, 20 bits each. Their colours do not separate them either, 0.995 against 1.000. Colour only recognises a completely different scene. The **on-screen text** is the one signal that differs: unchanged under the hand, changed on the new slide.
 
-The thesis measured the same on the project's own synthetic test videos (Chapter 4, Table 4.1). A hand moving across a scene flipped 18 to 30 bits, and a different slide with the same colours 20 to 32. The ranges overlap, so no limit on the hash alone can keep both cases right.
+The thesis measured the same on the project's own synthetic test videos (Chapter 4, Table 4.2). A hand moving across a scene flipped 18 to 30 bits, and a different slide with the same colours 20 to 32. The ranges overlap, so no limit on the hash alone can keep both cases right.
 
 ---
 
@@ -331,7 +331,7 @@ flowchart TB
 
 The test is looser here than during preparation, 10 bits instead of 4, because a wrong skip does no harm: the next distinct frame simply moves up. The time rule catches what no hash can. Three frames from one second of a fast animation can be completely different pictures, yet they tell the viewer nothing new.
 
-In the study, no two frames shown together were within 10 bits of each other. Participants still called 13 of 60 answers with several frames duplicates. Those frames were not closer by hash than the others (25.7 against 26.3 bits), but they were closer in time, a median of 19 against 69 seconds (thesis, Chapter 6). To people, *duplicate* means "the same moment", not "the same pixels".
+In the study, no two frames shown together were within 10 bits of each other. Participants still called 13 of 60 answers with several frames duplicates. Those frames were not closer by hash than the others (25.7 against 26.3 bits), but they were closer in time, a median of 19 against 69 seconds (thesis, Chapter 7). To people, *duplicate* means "the same moment", not "the same pixels".
 
 ### 6c. A known fault: the same slide stored again
 

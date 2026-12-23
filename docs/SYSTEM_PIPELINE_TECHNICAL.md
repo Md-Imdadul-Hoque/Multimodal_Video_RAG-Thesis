@@ -1,6 +1,6 @@
 # What's in That Frame: the system pipeline from video file to answer (technical reference)
 
-> This is the detailed version, with every file, function and line number. For an easy introduction, read [SYSTEM_PIPELINE.html](SYSTEM_PIPELINE.html) first.
+> This is the detailed version, with every file, function and line number. For an easy introduction, read [the guide in plain words](SYSTEM_PIPELINE.md) first.
 
 A complete technical walk through the multimodal video RAG system in `D:\RAG_openai_gemini`: how a video becomes searchable moments, how a question finds the exact frame, its on-screen text and its speech, and how the answer and the evidence reach the screen.
 
@@ -14,11 +14,11 @@ A complete technical walk through the multimodal video RAG system in `D:\RAG_ope
 
 **How to read it.** Each part starts with a figure and explains it underneath. `file.py:120-140` means file and line range. **⚠ ISSUE** marks behaviour that differs from what the code or the thesis intends, with the evidence. **⚠ UNCLEAR** marks something the code alone cannot settle.
 
-> **Four findings came out of writing this document.** They matter for the thesis text and are explained in [section 8](#8-weak-points-duplicate-frames-bugs-and-dead-code).
-> 1. **The image vectors are never used at question time.** All 46,884 frame-image vectors are on disk, and none of them is loaded when a video is opened. Loading them would not be enough either: with Chroma as the text store, LlamaIndex records no node ids, so its image search finds nothing even in a freshly built index. The search therefore runs on moment text alone (OCR plus speech), in the user study as well. See [3f](#3f-indexing-and-storage) and [⚠ ISSUE 1](#issue-1).
+> **Four findings came out of writing this document.** They are explained in [section 8](#8-weak-points-duplicate-frames-bugs-and-dead-code).
+> 1. **The image vectors are never used at question time.** All 43,144 frame-image vectors of the corpus are on disk, and none of them is loaded when a video is opened. Loading them would not be enough either: with Chroma as the text store, LlamaIndex records no node ids, so its image search finds nothing even in a freshly built index. The search therefore runs on moment text alone (OCR plus speech), in the user study as well. See [3f](#3f-indexing-and-storage) and [⚠ ISSUE 1](#issue-1).
 > 2. **Every answer prompt carries the whole transcript**, not just the retrieved moments: 37,777 characters for the example video. See [5d](#5d-context-construction) and [⚠ ISSUE 2](#issue-2).
 > 3. **A failure inside retrieval is logged as a refusal.** One refusal in the study took 2.68 s, too fast for both judges to have run. See [⚠ ISSUE 3](#issue-3).
-> 4. **A loop in duplicate detection saves the same slide again every 3 seconds.** 529 frames in the corpus practically repeat both the picture and the text of an earlier frame. See [3b](#3b-duplicate-detection-and-on-screen-spans).
+> 4. **A loop in duplicate detection saves the same slide again every 3 seconds.** 379 frames in the corpus practically repeat both the picture and the text of an earlier frame. See [3b](#3b-duplicate-detection-and-on-screen-spans).
 
 ## Contents
 
@@ -359,7 +359,7 @@ flowchart TB
 5. **Merge** (`450-471`). A duplicate writes no file. The matched frame's `spans` grow instead: if the last span ended at most `2 × max_interval` = 4.0 s ago (`span_merge_gap_sec`, line `313`) it is stretched to `t`, otherwise a new span `[t, t]` opens. The merge counts as a *virtual save*: the save clock restarts, the histogram baseline moves to this frame, and `last_saved_ocr_text` becomes the matched frame's text.
 6. **Save** (`472-520`). Otherwise the frame is written as `frame_{saved_count:04d}.png` (an `OSError` is raised if OpenCV cannot write, which on Windows happens for non-ASCII paths), the OCR result is reused or produced ([3c](#3c-ocr)), and a record is appended to `frame_metadata` ([section 4](#4-data-model-and-time-alignment)).
 
-**Why spans matter.** A merged duplicate is not thrown away. Its time on screen becomes part of the surviving frame, so the speech spoken over it can still be attached to that frame ([3f](#3f-indexing-and-storage)). Chapter 6 of the thesis counts 4,510 such reappearances over the 105 study videos.
+**Why spans matter.** A merged duplicate is not thrown away. Its time on screen becomes part of the surviving frame, so the speech spoken over it can still be attached to that frame ([3f](#3f-indexing-and-storage)). Chapter 7 of the thesis counts 4,510 such reappearances over the 105 study videos.
 
 
 #### Figure 6. Real spans of one slide build (cybersecurity lecture, 8:05 to 10:00)
@@ -404,7 +404,7 @@ Frames 40 to 51 all show the slide *CIA Triad Broken Down* while its bullet poin
 
 Frame 44 is the same story with a 2-bit difference: its candidate tied between frames 41 and 43 at 2 bits, matched 41 (text similarity 0.38), and was saved although its text matches frame 43 at 0.82.
 
-**How common is this?** Over all 116 videos with stored hashes, 47,057 frames, *measured* on 31 October 2026 from every `frame_metadata.json`: 6,476 frames (13.8 %) lie within 4 bits of an earlier frame and were saved only through the banner exception. Most of them really carry new text (subtitles, tickers, slide builds). But **972 of them match the text of one of those close earlier frames (≥ 0.6), and 529 carry practically the same text (≥ 0.95)**. These are duplicates in both picture and text that a rule comparing *all* close frames, rather than only the oldest one, would have merged. In the worked example ([section 6](#6-worked-example-end-to-end)) three of the five search hits, frames 43, 44 and 47, are this one slide. The display step removes them before a participant sees them ([5c](#5c-frame-selection)), but they occupy search and judge slots that other moments could have had.
+**How common is this?** Over the 105 study videos, 43,144 frames, *measured* from every `frame_metadata.json`: 5,716 frames (13.3 % of those with an earlier frame in their video) lie within 4 bits of an earlier frame and were saved only through the banner exception. Most of them really carry new text (subtitles, tickers, slide builds). But **676 of them, in 70 videos, match the text of one of those close earlier frames (≥ 0.6), and 379 carry practically the same text (≥ 0.95)**. These are duplicates in both picture and text that a rule comparing *all* close frames, rather than only the oldest one, would have merged. In the worked example ([section 6](#6-worked-example-end-to-end)) three of the five search hits, frames 43, 44 and 47, are this one slide. The display step removes them before a participant sees them ([5c](#5c-frame-selection)), but they occupy search and judge slots that other moments could have had.
 
 **A frame whose content came back.** Frame 12, the agenda slide, has the spans `[39.8, 40.1]`, `[60.6, 60.6]` and `[273.0, 273.0]`. It was on screen at 0:39 and returned at 1:00 and at 4:32, each time after more than 4 s of other content, so each return opened a new span. This is the intended behaviour: one frame, three sightings, the speech of all three attached.
 
@@ -505,7 +505,7 @@ flowchart TB
 
 **Example.** 156 segments, the first from 0.00 to 17.08 s (*"Today's interconnected world makes everyone more susceptible to cyber attacks. Whether you"*), the last ending at 890.96 s. The full transcript is 14,773 characters.
 
-**Edge cases.** Without an audio track, or on an exception, the function returns a message string *as the transcript* and no segments. Without segments, `_build_documents` would index that string as a "Full Audio Transcription" document (`indexer.py:158-167`). In the corpus this never happened: every one of the 118 processed folders has a `transcription_segments.json` (*measured*).
+**Edge cases.** Without an audio track, or on an exception, the function returns a message string *as the transcript* and no segments. Without segments, `_build_documents` would index that string as a "Full Audio Transcription" document (`indexer.py:158-167`). In the corpus this never happened: every one of the 105 study videos has a `transcription_segments.json` (*measured*).
 
 ### 3e. Embeddings
 
@@ -681,13 +681,13 @@ flowchart TB
 
 | | |
 |---|---|
-| indexed video folders | 117 |
-| image vectors in `image__vector_store.json`, all folders | 46,884 |
-| image vectors in the loaded index, all folders | **0** |
+| indexed study videos | 105 |
+| image vectors in `image__vector_store.json`, all study videos | 43,144 |
+| image vectors in the loaded index, all study videos | **0** |
 | files opened while loading an index | `docstore.json`, `index_store.json`, `graph_store.json` (plus a probe for a property graph store), never `image__vector_store.json` |
 | text hits and image hits for the two example questions | 5 and 0 each |
 
-**Consequences.** Every question in the user study was answered with text-only retrieval over moments. The image half of the search returned nothing, so the fusion rules of [5b](#5b-retrieval-and-score-fusion) never added an image boost or an image-only frame, and the second query embedding per question is wasted. Frames still reach the screen, because each moment is tied to its frame, and the vision judge and the answer model still *look at* the frames. The thesis currently describes image matches as part of the running search (Chapter 2 at the end of the vector-search section, Chapter 4 *Multimodal Search* and the paragraph *One multimodal space rather than separate indexes*, the Chapter 5 parameter table row on image matches, and the Chapter 5 paragraph *Slow opening of an index*). The code comment at `indexer.py:302-303` about parsing the image file is outdated for the same reason.
+**Consequences.** Every question in the user study was answered with text-only retrieval over moments. The image half of the search returned nothing, so the fusion rules of [5b](#5b-retrieval-and-score-fusion) never added an image boost or an image-only frame, and the second query embedding per question is wasted. Frames still reach the screen, because each moment is tied to its frame, and the vision judge and the answer model still *look at* the frames. The code comment at `indexer.py:302-303` about parsing the image file is outdated for the same reason.
 
 **A second cause: no node ids with Chroma.** *Tested* on 31 October 2026. Loading the image store is not enough. `MultiModalVectorStoreIndex._add_nodes_to_index` records nodes in `index_struct.nodes_dict` and in the docstore only when the text store does not keep text itself (`stores_text`) or `store_nodes_override` is set. Chroma keeps text, so both stay empty, for text and image nodes alike (0 and 0 for the cricket video). `as_retriever` then passes `node_ids=list(index_struct.nodes_dict.values())`, an empty list, and `SimpleVectorStore.query` searches no vectors at all. Measured:
 
@@ -699,7 +699,7 @@ flowchart TB
 
 So image search has never returned a hit with Chroma as the text store, whether the index was loaded or built in the same session. The code comments still describe an earlier case in which an image match brought the wrong frame (the "BBC headline vs. iceberg" case); the git history starts on 15 July 2026 with the fusion already in place, so the setup of that case cannot be traced.
 
-**What a working image search would do.** The vectors and everything needed to use them are saved: `image__vector_store.json` keeps `frame_number`, `file_path` and `timestamp` beside every vector in its `metadata_dict`. A script in the scratchpad searched the saved vectors directly (cosine), turned the three nearest frames into `ImageNode`s from that metadata, added them to the study's five text hits and ran `retrieve_context` with the study settings and judges, for the two wrongly refused Sports questions:
+**What a working image search would do.** The vectors and everything needed to use them are saved: `image__vector_store.json` keeps `frame_number`, `file_path` and `timestamp` beside every vector in its `metadata_dict`. A test script searched the saved vectors directly (cosine), turned the three nearest frames into `ImageNode`s from that metadata, added them to the study's five text hits and ran `retrieve_context` with the study settings and judges, for the two wrongly refused Sports questions:
 
 | question | where the answer is | rank of the first answer frame in the image search | outcome with image search |
 |---|---|---|---|
@@ -710,7 +710,7 @@ Image scores are bunched. All 863 cricket frames lie between 0.37 and 0.48 and 8
 
 The reruns also show how close these questions sit to the refusal limit. Rerun with the study's own five candidates, the cricket question scored 4 again and was refused, while the football question, refused in the study, scored 5 and was not (it then showed frame 1083 at 9:25, five seconds before the caption).
 
-A fix would search `image__vector_store.json` directly and map hits through `metadata_dict`, or rebuild the indexes with `store_nodes_override=True`. Either changes the system the participants used. If the offline run is meant to describe the study system, run it unchanged, and treat a working image search as a separate condition.
+A fix would search `image__vector_store.json` directly and map hits through `metadata_dict`, or rebuild the indexes with `store_nodes_override=True`. Either changes the system the participants used, so a working image search belongs in a separate condition.
 
 ---
 
@@ -1162,7 +1162,7 @@ JSON output:
 
 The first JSON array in the reply is parsed. The best score among the candidates goes into `relevance_report["text"]`, the candidates are sorted by score, and the **keep band** decides what survives (`_keep_by_relative_score`, `242-266`): if the best score is below 5 nothing is kept and *all* candidates pass on unchanged (the refusal gate decides later), otherwise every candidate within 2 points of the best and at least 5 is kept. The comparative band replaced two fixed tiers (7, then 5) whose cliff made the same question return one frame once and three the next time.
 
-**⚠ The 400-character window.** The header and the OCR text come first, so a long slide pushes the speech out of the judge's view. For frame 44 the judge saw *no speech at all* (the cut falls inside the website address on the slide), and for frame 43 only five words of it. Over the whole corpus, of 46,047 moments with speech the judge sees all of it for 70.9 %, part of it for 26.5 % and **none of it for 2.5 %** (*measured* by rebuilding every moment text locally). Questions about what was *said* during text-heavy slides are judged mostly on the slide.
+**⚠ The 400-character window.** The header and the OCR text come first, so a long slide pushes the speech out of the judge's view. For frame 44 the judge saw *no speech at all* (the cut falls inside the website address on the slide), and for frame 43 only five words of it. Over the whole corpus, of 42,026 moments with speech the judge sees all of it for 70.5 %, part of it for 26.9 % and **none of it for 2.5 %** (*measured* by rebuilding every moment text locally). Questions about what was *said* during text-heavy slides are judged mostly on the slide.
 
 **Step 2, the vision judge** (`_rerank_frames_with_vision`, `837-961`). It receives the top `2 × max_display_frames = 6` survivors of step 1, so often only one or two frames. All images go into **one** message after an instruction with the same 0-10 rubric (`871-888`). Each image is a 1024-pixel JPEG data URL (`image_data_url`, `rag/image_payload.py:80-92`): Pillow thumbnail with Lanczos resampling, JPEG quality 82, cached by path, modification time and size. The comment there records the effect on eight frames: 14.46 MB, 8.47 s and 19,644 input tokens as PNG, against 0.76 MB, 1.41 s and 5,588 tokens as JPEG, with the same ranking. The reply is a list of `{frame_index, relevance}` in image order. An unrated image gets a neutral 4, and the same keep band applies. If the band is empty, the text judge's list stands.
 
@@ -1267,12 +1267,12 @@ Answer:
 - **`{query_str}`** is the question as typed.
 - The frames are attached as images, at most 5 (`generator.py:160`), in practice the 0 to 3 chosen frames.
 
-<a id="issue-2"></a>**⚠ ISSUE 2: the whole transcript is in every answer prompt.** *Measured*: the metadata string is 37,777 characters for the example video (the 14,773-character transcript plus the 156 segments with their times), with a median of 20,062 and a maximum of 56,313 characters over the 118 processed folders. The prompt of the first example question had 42,820 characters, of which the five moment texts and the template were about 5,000. Consequences:
+<a id="issue-2"></a>**⚠ ISSUE 2: the whole transcript is in every answer prompt.** *Measured*: the metadata string is 37,777 characters for the example video (the 14,773-character transcript plus the 156 segments with their times), with a median of 21,259 and a maximum of 56,313 characters over the 105 study videos. The prompt of the first example question had 42,820 characters, of which the five moment texts and the template were about 5,000. Consequences:
 
 - The answer model can use speech that retrieval never selected. Answers are grounded in the video, but not only in the retrieved moments. Answers to refused questions are written from the retrieved moment texts (passed on by design) and the complete transcript, so a refusal withholds the frames but not necessarily the answer. In the two refusals of answerable questions that participants rated 5, the answer was right and its fact is on screen in the video (the cricket total 241 on the scoreboard at 2:55, "GOETZE" in the full-time caption at 9:30). Neither fact is in the five retrieved moment texts (*checked* 31 October 2026). 241 is not in the transcript or the metadata either, so gpt-5.4-mini wrote it from its own knowledge of the match, which the file name in the metadata identifies. The transcript names the scorer only as "Mario got to smile for the world" (segment at 492 s, a misrecognition of "Mario Götze"), and the model completed the surname from the same knowledge.
 - On-screen text, by contrast, reaches the model only through the 5 moment texts and the attached frames.
 - Cost and latency: at about 4 characters per token, roughly 9,000 extra input tokens per answer for the example video and 5,000 for the median video, which the retrieval design was meant to avoid (estimate).
-- Chapter 4 of the thesis says the answer is generated "from the text of all retrieved moments and from the selected frames". That is incomplete, and the refusal notice in the interface ("The answer above comes from the transcript and the on-screen text") is accurate only because the whole transcript is present.
+- The refusal notice in the interface ("The answer above comes from the transcript and the on-screen text") is accurate only because the whole transcript is present.
 
 A fix would pass only `filename` and `frame_count`. As with ISSUE 1, that changes the study system and belongs in a separate condition.
 
@@ -1468,7 +1468,7 @@ The question was written to be unanswerable. The agenda slide's text includes *C
 >
 > If you want, I can also tell you what the video **does** say about the course topic and agenda.
 
-The interface nevertheless presents frame 12 under *Where this came from*. The text refuses while the evidence panel suggests support. This is the price of the cutoff at 4, which was set to keep wrong refusals of answerable questions at zero (`retriever.py:85-112`). In the study, the system declined 18 of the 22 unanswerable suggestions that participants asked, and 1 of the 32 answerable ones (thesis, Chapter 6).
+The interface nevertheless presents frame 12 under *Where this came from*. The text refuses while the evidence panel suggests support. This is the price of the cutoff at 4, which was set to keep wrong refusals of answerable questions at zero (`retriever.py:85-112`). In the study, the system declined 18 of the 22 unanswerable suggestions that participants asked, and 1 of the 32 answerable ones (thesis, Chapter 7).
 
 ---
 
@@ -1565,10 +1565,10 @@ flowchart LR
 
 Duplicates are fought twice, and the two stages answer different questions. **Extraction** asks "is this the same content as a saved frame?" and decides with the hash and the on-screen text. **Display** asks "would this frame tell the viewer anything new next to the ones already chosen?" and decides with the hash, the colour, the text and the time.
 
-- **By design.** A picture whose words changed is new content to the extractor. Over the corpus, 6,476 frames (13.8 %) lie within 4 bits of an earlier frame and were saved only because their text differed (*measured*, [3b](#3b-duplicate-detection-and-on-screen-spans)). For a ticker or a slide build that is right. To a viewer, two such frames side by side may still look the same, which is why display tests the picture first.
-- **By fault.** 972 of those frames match an earlier frame within 4 bits on text as well, and 529 carry practically the same text. They exist because of the tie and the text-baseline loop shown with frames 45 to 51.
+- **By design.** A picture whose words changed is new content to the extractor. Over the corpus, 5,716 frames (13.3 %) lie within 4 bits of an earlier frame and were saved only because their text differed (*measured*, [3b](#3b-duplicate-detection-and-on-screen-spans)). For a ticker or a slide build that is right. To a viewer, two such frames side by side may still look the same, which is why display tests the picture first.
+- **By fault.** 676 of those frames match an earlier frame within 4 bits on text as well, and 379 carry practically the same text. They exist because of the tie and the text-baseline loop shown with frames 45 to 51.
 - **At retrieval.** Neighbouring frames share most of their speech, so near-duplicates come back together. Three of the five hits of the worked example were one slide.
-- **At display.** No pair of frames shown together in the study was within 10 bits (thesis, Chapter 6). The duplicates participants still reported most likely come from frames that differ in pixels but not in meaning. **⚠ UNCLEAR:** the examples in Figure 26 are likely causes, not measured ones, and some participants may also have counted repeated information rather than repeated pictures.
+- **At display.** No pair of frames shown together in the study was within 10 bits (thesis, Chapter 7). The duplicates participants still reported most likely come from frames that differ in pixels but not in meaning. **⚠ UNCLEAR:** the examples in Figure 26 are likely causes, not measured ones, and some participants may also have counted repeated information rather than repeated pictures.
 
 ### Figure 27. Two ways a refusal is logged although no judge refused
 
@@ -1596,17 +1596,17 @@ flowchart TB
     classDef issue fill:#FFF4E5,stroke:#E8710A,color:#5C2B00,stroke-dasharray:4 3
 ```
 
-<a id="issue-3"></a>**⚠ ISSUE 3: a failure inside retrieval is logged as a refusal.** `retrieve_context` catches every exception, shows `st.error` and returns `([], [])` (`retriever.py:458-462`). `_run_query` cannot tell that from a refusal and logs `abstained = 1`, because the field means "no frame shown while refusal is enabled" (`app.py:6697-6698`). The answer is still written, from the full transcript in the prompt. The study data contain one candidate: a refusal that took **2.68 s**, for a question not asked before in that session or any earlier one, so no memo could have skipped the judges. The other 87 refusals took at least 4.89 s (median of all 88: 6.98 s), because a real refusal needs the search, both judges and the answer. Its answer states facts from the video, which fits an answer written from the full transcript without retrieved evidence. **⚠ UNCLEAR:** the logs cannot tell whether retrieval raised an exception or found no candidate above 0.25. The case should be checked against the facilitator's notes and marked in the refusal analysis.
+<a id="issue-3"></a>**⚠ ISSUE 3: a failure inside retrieval is logged as a refusal.** `retrieve_context` catches every exception, shows `st.error` and returns `([], [])` (`retriever.py:458-462`). `_run_query` cannot tell that from a refusal and logs `abstained = 1`, because the field means "no frame shown while refusal is enabled" (`app.py:6697-6698`). The answer is still written, from the full transcript in the prompt. The study data contain one candidate: a refusal that took **2.68 s**, for a question not asked before in that session or any earlier one, so no memo could have skipped the judges. The other 87 refusals took at least 4.89 s (median of all 88: 6.98 s), because a real refusal needs the search, both judges and the answer. Its answer states facts from the video, which fits an answer written from the full transcript without retrieved evidence. **⚠ UNCLEAR:** the logs cannot tell whether retrieval raised an exception or found no candidate above 0.25. The thesis reports it as a probable failure (Chapter 7).
 
 ### All issues found
 
 | ID | Severity | Where | What | Evidence | Suggested fix |
 |---|---|---|---|---|---|
-| 1 | High | `indexer.py:321-327`; LlamaIndex `_add_nodes_to_index` and `as_retriever` | Image search returns nothing: the image vectors are not loaded, and with Chroma no node ids are recorded, so even loaded vectors are never searched | 46,884 on disk, 0 loaded; loaded, still 0 image hits | search the saved vectors directly and map hits through `metadata_dict`, or rebuild with `store_nodes_override=True` ([3f](#3f-indexing-and-storage)); evaluate as a separate condition |
-| 2 | High | `generator.py:60`, `demo_manager.py:397-409` | The whole transcript is in every answer prompt | 37,777 characters for the example video, median 20,062 | pass only `filename` and `frame_count`, or describe it in the thesis |
+| 1 | High | `indexer.py:321-327`; LlamaIndex `_add_nodes_to_index` and `as_retriever` | Image search returns nothing: the image vectors are not loaded, and with Chroma no node ids are recorded, so even loaded vectors are never searched | 43,144 on disk, 0 loaded; loaded, still 0 image hits | search the saved vectors directly and map hits through `metadata_dict`, or rebuild with `store_nodes_override=True` ([3f](#3f-indexing-and-storage)); evaluate as a separate condition |
+| 2 | High | `generator.py:60`, `demo_manager.py:397-409` | The whole transcript is in every answer prompt | 37,777 characters for the example video, median 21,259 | pass only `filename` and `frame_count` |
 | 3 | Medium | `retriever.py:458-462`, `app.py:6697-6698` | A retrieval failure, or zero candidates, is logged as a refusal | one refusal at 2.68 s | return an error flag and write it to the `error` column |
-| 4 | Medium | `video_processor.py:394-398`, `437-448`, `468-469` | Duplicate loop at extraction: oldest-frame tie and text baseline reset | frames 45 to 51; 972 text-matching and 529 practically identical frames in the corpus | compare with every frame within 4 bits and merge into the best text match; keep the candidate's own OCR as the text baseline after a merge |
-| 5 | Medium | `retriever.py:762` | The text judge reads only 400 characters per moment | speech unseen for 2.5 % of moments with speech, partly seen for 26.5 % | put the speech before the OCR, shorten the OCR, or raise the limit |
+| 4 | Medium | `video_processor.py:394-398`, `437-448`, `468-469` | Duplicate loop at extraction: oldest-frame tie and text baseline reset | frames 45 to 51; 676 text-matching and 379 practically identical frames in the corpus | compare with every frame within 4 bits and merge into the best text match; keep the candidate's own OCR as the text baseline after a merge |
+| 5 | Medium | `retriever.py:762` | The text judge reads only 400 characters per moment | speech unseen for 2.5 % of moments with speech, partly seen for 26.9 % | put the speech before the OCR, shorten the OCR, or raise the limit |
 | 6 | Low | `indexer.py:137-138` | "on screen until" uses the end of the last span | frame 12: "until 273.0s" for three short sightings | list the spans, or write "seen at" |
 | 7 | Low, latent | `retriever.py:319`, `369`, `376-383` | Text and image scores on different scales under one threshold | `exp(2·cos - 2)` against cosine | convert both to cosine; matters once ISSUE 1 is fixed |
 | 8 | Low, latent | `retriever.py:890-907`, `944-946` | Vision scores are matched to candidates by position even when an image was skipped | `valid_indices` is built but never used | map the reply through `valid_indices` |
@@ -1630,13 +1630,6 @@ flowchart TB
 | image fusion and image-only frames | `retriever.py:326-330`, `367-386` | never reached because of ISSUE 1 |
 | "Full Audio Transcription" document | `indexer.py:158-167` | never created, every video has segments |
 | `duration` in `demo_metadata.json` | `demo_manager.py:367` | always "unknown"; the app reads the length from the video file (`video_duration_sec`, `179-197`) |
-
-### What this means for the thesis
-
-1. **Describe the system as it ran.** Retrieval in the study was text-only over moments, and the answer prompt held the full transcript. Chapters 2, 4 and 5 should say so, and the image-search fault can be reported as a finding of the final code review.
-2. **Keep the offline run comparable.** Run it on the unchanged code so that it describes the system the participants used. A version with ISSUE 1 and ISSUE 2 fixed would be a second condition, not a replacement.
-3. **Refusal analysis.** Mark the 2.68 s refusal as a possible system failure.
-4. **RQ2 recommendations.** ISSUE 4 (compare with every close frame, keep the text baseline) and ISSUE 5 (put the speech where the judge can read it) are concrete, measured recommendations about reliable, duplicate-free evidence.
 
 ---
 

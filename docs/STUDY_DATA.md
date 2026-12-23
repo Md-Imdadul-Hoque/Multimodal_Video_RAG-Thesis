@@ -5,7 +5,7 @@ git ignored and stays on university machines.
 
 | file | what it is |
 |---|---|
-| `study.db` | SQLite. Six tables, six views. This is what the analysis reads. |
+| `study.db` | SQLite. Seven tables, eight views. This is what the analysis reads. |
 | `study_events.jsonl` | The same events as plain text, one JSON object per line. |
 
 Two copies on purpose. The database is what you query; the text file is what
@@ -60,7 +60,7 @@ database every five seconds, so a session in progress fills it in as it
 happens and nothing has to be re-run. Best on a second screen while a
 participant works.
 
-It shows progress against the twelve participants the counterbalancing plans
+It shows progress against the 21 participants the counterbalancing plans
 for, the three ratings and their distributions, response times, a per
 category table with a note saying which genres nobody has seen yet, the
 abstention split, and every answer newest first.
@@ -77,9 +77,11 @@ the difference between it and DB Browser, which takes a write lock.
 venv/Scripts/python.exe analyze_study.py
 ```
 
-Prints the three ratings overall and per category, abstention behaviour,
-playback usage, a per participant breakdown, the background questionnaire,
-and the closing questionnaire with each participant's SUS score. It also writes two files you can open in anything:
+Prints the three ratings overall and per category, the judgements of the
+frames and the reported duplicates, abstention behaviour, playback usage, a
+per participant breakdown, the background questionnaire, and the closing
+questionnaire with each participant's Raw TLX, UEQ-S and trust scores. It
+also writes two files you can open in anything:
 
 - `study_logs/study_data.csv` — one row per answer, opens in Excel, R or SPSS
 - `study_logs/study_data.xlsx` — one sheet per table, only when pandas is installed
@@ -145,9 +147,10 @@ UPDATE interactions  SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE playbacks     SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE background_answers SET participant_id = 'P07' WHERE participant_id = 'P7';
 UPDATE post_study_answers SET participant_id = 'P07' WHERE participant_id = 'P7';
+UPDATE category_feedback  SET participant_id = 'P07' WHERE participant_id = 'P7';
 ```
 
-A participant code appears in five tables. Changing it in one leaves the
+A participant code appears in six tables. Changing it in one leaves the
 others pointing at a person who no longer exists, and `v_participants` will
 then show two half participants instead of one.
 
@@ -245,7 +248,9 @@ study_logs/backups/<timestamp>-before-delete-P07.jsonl
 | `v_participants` | Who took part, and what did each of them think on average? One row per person. |
 | `v_frames` | Which frames were shown as evidence, at what second, and did the participant play them? |
 | `v_background` | The six intake questions, one row per person. |
-| `v_post_study` | The closing questionnaire, one row per person, with the SUS score already computed. |
+| `v_post_study` | The closing questionnaire, one row per person, with the Raw TLX, UEQ-S and trust scores already computed. |
+| `v_category_feedback` | The feedback window after each category, one row per person and category. |
+| `v_category_feedback_summary` | The same feedback, averaged per category. |
 
 ## `v_answers`, column by column
 
@@ -261,6 +266,8 @@ study_logs/backups/<timestamp>-before-delete-P07.jsonl
 | `frames_shown` | how many frames were offered as evidence |
 | `moments_played` | how many times they clicked play on one |
 | `correctness`, `trust`, `helpfulness` | the three ratings, 1 to 5, empty when not rated |
+| `frames_right` | whether the frames were correctly retrieved: `Yes`, `Partly correct` or `No`, empty when no frame was shown |
+| `duplicates` | `Yes` or `No`, whether any of the frames were duplicates, empty when fewer than two were shown |
 | `seconds` | how long the answer took |
 | `model` | which model produced it |
 | `error` | set only when the question failed and no answer came back |
@@ -296,6 +303,6 @@ venv/Scripts/python.exe -c "import sqlite3; c=sqlite3.connect('study_logs/study.
 `ok` and `foreign keys clean` means the file is fine. Anything else, restore
 the newest file from `study_logs/backups/`.
 
-Schema version lives in `PRAGMA user_version` and is currently **5**. The app
+Schema version lives in `PRAGMA user_version` and is currently **7**. The app
 migrates an older file forward when it opens it, so a backup from an earlier
 version can be restored without editing anything.
