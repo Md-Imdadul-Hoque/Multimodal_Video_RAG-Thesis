@@ -111,7 +111,7 @@ not cover.
 </p>
 
 *Left, the processing phase, once for each video. Right, the question phase, for every
-question. The shaded steps are those the thesis evaluates for its second research question.*
+question. The steps shaded in blue are those the thesis evaluates for its second research question.*
 
 **Processing, once per video**
 
